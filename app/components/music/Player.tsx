@@ -448,7 +448,7 @@ export default function Player() {
     const { art } = origin.get() ?? fallback;
     const box = artworkSize * artScale.get();
     const size = box * coverScale.get();
-    const top = insets.top + PLAYER_HEADER_HEIGHT + (coverTop.get() >= 0 ? coverTop.get() : 24);
+    const top = insets.top + PLAYER_HEADER_HEIGHT + (coverMeasured.get() ? coverTop.get() : 24);
     const x = lerp(art.x, (screenWidth - size) / 2, p);
     const y = lerp(art.y, top + (box - size) / 2 + dragY.get(), p);
     const width = lerp(art.width, size, p);
@@ -470,8 +470,9 @@ export default function Player() {
   });
   const onArtLayout = useCallback(
     (top: number) => {
+      // Only called once the art area has been laid out, so this is the real place.
       coverTop.set(top);
-      if (top >= 0) coverMeasured.set(true);
+      coverMeasured.set(true);
     },
     [coverMeasured, coverTop]
   );
