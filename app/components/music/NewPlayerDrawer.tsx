@@ -315,13 +315,11 @@ const NewPlayerDrawer: React.FC<PlayerDrawerProps> = ({
         subtitle={song.name}
         onPick={handleSendTo}
       />
-      {playlistModal && (
-        <AddToPlaylist
-          dialogOpen={playlistModal}
-          setDialogOpen={() => setPlaylistModal(false)}
-          song={song}
-        />
-      )}
+      <AddToPlaylist
+        dialogOpen={playlistModal}
+        setDialogOpen={() => setPlaylistModal(false)}
+        song={song}
+      />
     </>
   );
 };
