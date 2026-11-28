@@ -92,6 +92,21 @@ const formatFullDateTime = (dateString?: string | null) => {
   });
 };
 
+/** The local calendar day, as a number: cheap to compare. */
+const dayKey = (dateString: string) => {
+  const date = new Date(dateString);
+  return date.getFullYear() * 10000 + date.getMonth() * 100 + date.getDate();
+};
+
+/** Photos the gallery shows: GIFs and stickers play in the chat instead. */
+const isGalleryPhoto = (m: ChatMessage) =>
+  Boolean(m.attachment?.url) &&
+  m.id != null &&
+  m.type !== 'gif' &&
+  (m.attachment?.kind ?? 'image') === 'image';
+
+const NO_PHOTOS: (GalleryPhoto & { id: number | null })[] = [];
+
 const formatDate = (dateString: string) => {
   const date = new Date(dateString);
   const today = new Date();
@@ -340,25 +355,33 @@ const ChatWithUser = () => {
   );
 
   // Newest first, for the inverted list. Items keep the same message objects between renders, so
-  // only rows whose message changed draw again.
+  // only rows whose message changed draw again. Dates are compared as numbers; only the date rows
+  // are formatted, because the phone's date formatting is slow enough to notice in a long chat.
   const rows = useMemo(() => {
-    const sameRun = (a?: ChatMessage, b?: ChatMessage) =>
-      Boolean(
-        a &&
-        b &&
-        a.type !== 'call' &&
-        b.type !== 'call' &&
-        a.senderId === b.senderId &&
-        formatDate(a.createdAt) === formatDate(b.createdAt) &&
-        Math.abs(Date.parse(a.createdAt) - Date.parse(b.createdAt)) < GROUP_GAP_MS
+    const days = messages.map((m) => dayKey(m.createdAt));
+    const times = messages.map((m) => Date.parse(m.createdAt));
+    const sameRun = (a: number, b: number) => {
+      const first = messages[a];
+      const second = messages[b];
+      return Boolean(
+        first &&
+        second &&
+        first.type !== 'call' &&
+        second.type !== 'call' &&
+        first.senderId === second.senderId &&
+        days[a] === days[b] &&
+        Math.abs(times[a] - times[b]) < GROUP_GAP_MS
       );
+    };
 
     const result: Row[] = [];
     messages.forEach((message, i) => {
-      const before = messages[i - 1];
-      const date = formatDate(message.createdAt);
-      if (!before || formatDate(before.createdAt) !== date) {
-        result.push({ type: 'date', id: `date-${message.clientId}`, date });
+      if (i === 0 || days[i - 1] !== days[i]) {
+        result.push({
+          type: 'date',
+          id: `date-${message.clientId}`,
+          date: formatDate(message.createdAt),
+        });
       }
       if (firstUnreadId != null && message.id === firstUnreadId) {
         result.push({ type: 'unread', id: 'unread', count: unreadCountAtOpen });
@@ -366,8 +389,8 @@ const ChatWithUser = () => {
       result.push({
         type: 'message',
         message,
-        startsGroup: !sameRun(before, message),
-        endsGroup: !sameRun(message, messages[i + 1]),
+        startsGroup: !sameRun(i - 1, i),
+        endsGroup: !sameRun(i, i + 1),
       });
     });
     return result.reverse();
@@ -444,47 +467,47 @@ const ChatWithUser = () => {
     return () => clearTimeout(timer);
   }, [activeId, firstUnreadId, unreadCountAtOpen, scrollToRow]);
 
+  // Built when the gallery opens, not on every message: each photo's date is slow to format.
+  const galleryOpen = galleryIndex != null;
   const photos = useMemo(
     () =>
-      messages
-        .filter(
-          (m) =>
-            m.attachment?.url &&
-            m.id != null &&
-            m.type !== 'gif' &&
-            (m.attachment.kind ?? 'image') === 'image'
-        )
-        .map((m): GalleryPhoto & { id: number | null } => ({
-          id: m.id,
-          url: m.attachment!.url!,
-          name: m.attachment!.name,
-          // The size the bubble already downloaded, shown until the full photo arrives.
-          preview:
-            m.localUrl ||
-            (m.attachment!.id
-              ? m.attachment!.url!
-              : getOptimizedImageUrl(m.attachment!.url!, { thumbnail: true })),
-          title: m.senderId === meId ? 'You' : peerName,
-          subtitle: formatFullDateTime(m.createdAt),
-          caption: m.body,
-        })),
-    [messages, meId, peerName]
+      galleryOpen
+        ? messages.filter(isGalleryPhoto).map((m): GalleryPhoto & { id: number | null } => ({
+            id: m.id,
+            url: m.attachment!.url!,
+            name: m.attachment!.name,
+            // The size the bubble already downloaded, shown until the full photo arrives.
+            preview:
+              m.localUrl ||
+              (m.attachment!.id
+                ? m.attachment!.url!
+                : getOptimizedImageUrl(m.attachment!.url!, { thumbnail: true })),
+            title: m.senderId === meId ? 'You' : peerName,
+            subtitle: formatFullDateTime(m.createdAt),
+            caption: m.body,
+          }))
+        : NO_PHOTOS,
+    [galleryOpen, messages, meId, peerName]
   );
 
-  const handleOpenMedia = useCallback(
-    (message: ChatMessage) => {
-      if (message.attachment?.kind === 'video') {
-        // Its links may have run out (a chat kept on the phone): renewed before it plays.
-        freshAttachment(message)
-          .then((attachment) => attachment?.url && setPlaying({ ...message, attachment }))
-          .catch(() => toast("Couldn't open the video. Try again.", { type: 'error' }));
-        return;
-      }
-      const index = photos.findIndex((item) => item.id === message.id);
-      if (index !== -1) setGalleryIndex(index);
-    },
-    [photos]
-  );
+  // Read through a ref so the handler, and with it every bubble, doesn't change with each message.
+  const messagesRef = useRef(messages);
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
+  const handleOpenMedia = useCallback((message: ChatMessage) => {
+    if (message.attachment?.kind === 'video') {
+      // Its links may have run out (a chat kept on the phone): renewed before it plays.
+      freshAttachment(message)
+        .then((attachment) => attachment?.url && setPlaying({ ...message, attachment }))
+        .catch(() => toast("Couldn't open the video. Try again.", { type: 'error' }));
+      return;
+    }
+    const index = messagesRef.current
+      .filter(isGalleryPhoto)
+      .findIndex((item) => item.id === message.id);
+    if (index !== -1) setGalleryIndex(index);
+  }, []);
 
   const handleLongPress = useCallback((message: ChatMessage) => {
     Keyboard.dismiss();
@@ -883,9 +906,10 @@ const ChatWithUser = () => {
               renderItem={renderItem}
               keyExtractor={keyExtractor}
               contentContainerStyle={styles.messageList}
-              initialNumToRender={20}
+              // Fewer rows kept drawn off screen: quicker to open, scroll and leave.
+              initialNumToRender={15}
               maxToRenderPerBatch={10}
-              windowSize={10}
+              windowSize={7}
               showsVerticalScrollIndicator={false}
               // Tapping a bubble's photo or retry works with the keyboard up; dragging puts it away.
               keyboardShouldPersistTaps='handled'

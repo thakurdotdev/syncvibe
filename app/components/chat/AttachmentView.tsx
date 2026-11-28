@@ -24,6 +24,7 @@ import { useAudioPlayer, useAudioPlayerStatus, type AudioPlayer } from 'expo-aud
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import { CachedImage } from '@/components/ui/CachedImage';
+import { Image } from 'expo-image';
 import Svg, { Circle } from 'react-native-svg';
 
 const MEDIA_WIDTH = 240;
@@ -187,19 +188,48 @@ const MediaTile = ({
 
 const GIF_WIDTH = 200;
 
-/** A GIF plays where it is; there is nothing more to open. */
+/** How long a tapped GIF keeps playing before it rests on its frame again. */
+const GIF_PLAY_MS = 10_000;
+/** Stops the GIF that is playing: only one plays at a time. */
+let stopPlayingGif: (() => void) | null = null;
+
+/**
+ * A GIF rests on its first frame until it's tapped, then plays for a while. Every GIF in a chat
+ * playing at once kept the phone busy decoding frames, which made the whole chat stutter.
+ */
 const GifTile = ({ message, corners, onLongPress }: AttachmentViewProps) => {
   const { colors } = useTheme();
   const { url, width, height } = message.attachment!;
   const tall =
     width && height ? Math.min(300, Math.max(100, (GIF_WIDTH * height) / width)) : GIF_WIDTH * 0.75;
+  const image = useRef<Image>(null);
+  const [playing, setPlaying] = useState(false);
+
+  useEffect(() => {
+    if (!playing) return undefined;
+    const stop = () => setPlaying(false);
+    const view = image.current;
+    if (stopPlayingGif) stopPlayingGif();
+    stopPlayingGif = stop;
+    void view?.startAnimating();
+    const timer = setTimeout(stop, GIF_PLAY_MS);
+    return () => {
+      clearTimeout(timer);
+      if (stopPlayingGif === stop) stopPlayingGif = null;
+      void view?.stopAnimating();
+    };
+  }, [playing]);
+
   return (
     <PressableScale
+      onPress={() => setPlaying((on) => !on)}
       onLongPress={() => onLongPress(message)}
       delayLongPress={LONG_PRESS_MS}
       scaleTo={ROW_PRESS_SCALE}
-      accessibilityRole='image'
-      accessibilityLabel='GIF. Hold for options'
+      accessibilityRole='imagebutton'
+      accessibilityLabel={
+        playing ? 'GIF. Tap to stop, hold for options' : 'GIF. Tap to play, hold for options'
+      }
     >
       <View
         style={[
@@ -208,7 +238,23 @@ const GifTile = ({ message, corners, onLongPress }: AttachmentViewProps) => {
           { width: GIF_WIDTH, height: tall, backgroundColor: colors.raised },
         ]}
       >
-        {url ? <CachedImage source={{ uri: url }} style={StyleSheet.absoluteFill} /> : null}
+        {url ? (
+          <Image
+            ref={image}
+            source={{ uri: url }}
+            style={StyleSheet.absoluteFill}
+            cachePolicy='memory-disk'
+            contentFit='cover'
+            autoplay={false}
+          />
+        ) : null}
+        {playing ? null : (
+          <View style={styles.center} pointerEvents='none'>
+            <View style={styles.gifBadge}>
+              <Text style={styles.gifBadgeText}>GIF</Text>
+            </View>
+          </View>
+        )}
       </View>
     </PressableScale>
   );
@@ -541,6 +587,15 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: 'rgba(0,0,0,0.5)',
   },
+  gifBadge: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(0,0,0,0.5)',
+  },
+  gifBadgeText: { color: '#fff', fontSize: 12, fontWeight: '800', letterSpacing: 0.5 },
   duration: {
     position: 'absolute',
     left: 8,

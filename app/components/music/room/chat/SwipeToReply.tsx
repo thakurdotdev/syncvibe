@@ -7,7 +7,6 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   interpolate,
   useAnimatedStyle,
-  useDerivedValue,
   useSharedValue,
   withSpring,
 } from 'react-native-reanimated';
@@ -39,7 +38,6 @@ export const SwipeToReply = memo(function SwipeToReply({
 }) {
   const { colors } = useTheme();
   const x = useSharedValue(0);
-  const armed = useDerivedValue(() => x.get() >= TRIGGER);
 
   const pan = Gesture.Pan()
     .enabled(enabled)
@@ -50,7 +48,7 @@ export const SwipeToReply = memo(function SwipeToReply({
       x.set(resist(e.translationX * 0.75));
     })
     .onEnd((e) => {
-      if (armed.get()) scheduleOnRN(onReply);
+      if (x.get() >= TRIGGER) scheduleOnRN(onReply);
       x.set(withSpring(0, { ...SPRING_SNAP, velocity: e.velocityX }));
     });
 
