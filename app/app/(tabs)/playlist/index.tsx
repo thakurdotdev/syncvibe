@@ -16,7 +16,6 @@ import { CachedImage } from '@/components/ui/CachedImage';
 import Animated from 'react-native-reanimated';
 import { TabLoading } from '@/components/ui/TabLoading';
 import { TabSafeAreaView } from '@/components/ui/TabSafeAreaView';
-import { Aura } from '@/components/shell/Aura';
 import { TabHeader, useTopBarScroll } from '@/components/ui/AppHeader';
 import { DECK_CLEARANCE } from '@/components/music/UnifiedBottomDeck';
 import PressableScale from '@/components/ui/PressableScale';
@@ -215,8 +214,7 @@ const PlaylistScreen = () => {
   );
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
-      <Aura />
+    <View style={styles.container}>
       <TabSafeAreaView edges={['top']} style={styles.container}>
         <TabHeader title='Library' scrollY={scrollY} onTitlePress={scrollToTop} />
 

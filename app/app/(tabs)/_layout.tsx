@@ -1,15 +1,24 @@
 import { TAB_BAR_HEIGHT } from '@/components/music/UnifiedBottomDeck';
+import { Aura } from '@/components/shell/Aura';
 import { useTheme } from '@/context/ThemeContext';
-import { Tabs } from 'expo-router';
+import { useGroupSessionStore } from '@/stores/groupMusic/groupSessionStore';
+import { Tabs, useSegments } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 
 export { TAB_BAR_HEIGHT };
 
 export default function TabLayout() {
   const { colors } = useTheme();
+  const segments = useSegments() as string[];
+  const inRoom = useGroupSessionStore((s) => Boolean(s.currentGroup));
+  const tab = segments[0] === '(tabs)' ? (segments[1] ?? 'home') : null;
+  // Profile has its own header, and a room's screen its own artwork.
+  const auraHidden = tab === 'profile' || (tab === 'group-music' && inRoom);
 
   return (
     <View style={[styles.root, { backgroundColor: colors.background }]}>
+      {/* Behind every tab, mounted once: the tabs' scenes and roots are clear so it shows. */}
+      <Aura hidden={auraHidden} />
       <Tabs
         tabBar={() => null}
         // Back from Profile (reached via the header avatar) returns to the tab you came from.
@@ -19,7 +28,7 @@ export default function TabLayout() {
           lazy: true,
           animation: 'none',
           freezeOnBlur: true,
-          sceneStyle: { backgroundColor: colors.background },
+          sceneStyle: { backgroundColor: 'transparent' },
           tabBarStyle: { display: 'none' },
         }}
       >

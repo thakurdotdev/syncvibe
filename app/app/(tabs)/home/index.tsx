@@ -11,7 +11,6 @@ import {
 } from '@/components/music/home/HomeFeed';
 import { FriendsStrip } from '@/components/music/home/PersonalHome';
 import { DECK_CLEARANCE } from '@/components/music/UnifiedBottomDeck';
-import { Aura } from '@/components/shell/Aura';
 import { TabHeader, useTopBarScroll } from '@/components/ui/AppHeader';
 import PressableScale from '@/components/ui/PressableScale';
 import { TabSafeAreaView } from '@/components/ui/TabSafeAreaView';
@@ -147,8 +146,7 @@ function HomeScreen() {
   const { scrollY, onScroll, listRef, scrollToTop } = useTopBarScroll();
 
   return (
-    <View style={[styles.root, { backgroundColor: colors.background }]}>
-      <Aura />
+    <View style={styles.root}>
       <TabSafeAreaView edges={['top']} style={styles.root}>
         <TabHeader title='Home' scrollY={scrollY} onTitlePress={scrollToTop} />
 

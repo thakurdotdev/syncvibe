@@ -7,7 +7,6 @@ import { QueueSheet } from '@/components/music/group/QueueSheet';
 import { RoomScreen } from '@/components/music/room/RoomScreen';
 import { RoomsWelcome } from '@/components/music/room/RoomsWelcome';
 import { useMyRooms } from '@/components/music/room/useMyRooms';
-import { Aura } from '@/components/shell/Aura';
 import { TabHeader, useTopBarScroll } from '@/components/ui/AppHeader';
 import { TabLoading } from '@/components/ui/TabLoading';
 import { TabSafeAreaView } from '@/components/ui/TabSafeAreaView';
@@ -37,7 +36,6 @@ function Reconnecting() {
 export default function RoomsTab() {
   const { createGroup, joinGroup, leaveGroup, openSavedRoom } = useGroupMusic();
   const { user } = useUser();
-  const { colors } = useTheme();
 
   const currentGroup = useGroupSessionStore((s) => s.currentGroup);
   const isRejoining = useGroupSessionStore((s) => s.isRejoining);
@@ -97,8 +95,7 @@ export default function RoomsTab() {
   }
 
   return (
-    <View style={[styles.root, { backgroundColor: colors.background }]}>
-      {!currentGroup && <Aura />}
+    <View style={styles.root}>
       <TabSafeAreaView edges={['top']} style={styles.root}>
         {!currentGroup && (
           <TabHeader title='Rooms' scrollY={topBar.scrollY} onTitlePress={topBar.scrollToTop} />
