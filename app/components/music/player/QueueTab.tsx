@@ -205,7 +205,7 @@ export const QueueTab = memo(function QueueTab({
         await checkAndFetchRecommendations(target, true);
         toast('Updated recommendations');
       } catch {
-        toast('Failed to fetch recommendations');
+        toast("Couldn't load recommendations. Try again.");
       } finally {
         setIsFetchingRecs(false);
       }
@@ -216,7 +216,7 @@ export const QueueTab = memo(function QueueTab({
   const handleToggleAutoFetch = useCallback(() => {
     const nextVal = !autoFetchRecommendations;
     setAutoFetchRecommendations(nextVal);
-    toast(nextVal ? 'Auto-fetch: On' : 'Auto-fetch: Off');
+    toast(nextVal ? 'Autoplay is on' : 'Autoplay is off');
   }, [autoFetchRecommendations, setAutoFetchRecommendations]);
 
   const handleRemoveBelow = useCallback(

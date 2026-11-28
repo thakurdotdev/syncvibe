@@ -51,7 +51,7 @@ export default function UpdateProfilePictureScreen() {
       }
     } catch (error) {
       console.error(error);
-      toast('Failed to open gallery', { type: 'error' });
+      toast("Couldn't open your photos. Try again.", { type: 'error' });
     }
   };
 
@@ -80,7 +80,7 @@ export default function UpdateProfilePictureScreen() {
       }
     } catch (error) {
       console.error(error);
-      toast('Failed to open camera', { type: 'error' });
+      toast("Couldn't open the camera. Try again.", { type: 'error' });
     }
   };
 
@@ -104,12 +104,12 @@ export default function UpdateProfilePictureScreen() {
 
       if (response.status === 200) {
         setUser((prev) => (prev ? { ...prev, profilepic: response.data.profilepic } : null));
-        toast('Profile picture updated!', { type: 'success' });
+        toast('Profile picture updated', { type: 'success' });
         router.back();
       }
     } catch (error: any) {
       console.error(error);
-      const message = error.response?.data?.message || 'Failed to update profile picture';
+      const message = error.response?.data?.message || "Couldn't update your photo. Try again.";
       toast(message, { type: 'error' });
     } finally {
       setIsUploading(false);

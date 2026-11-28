@@ -114,7 +114,7 @@ const PlaylistScreen = () => {
     setLoading(true);
     try {
       if (!formData.name?.trim()) {
-        toast('Please enter a playlist name');
+        toast('Give the playlist a name');
         setLoading(false);
         return;
       }
@@ -125,13 +125,13 @@ const PlaylistScreen = () => {
           name: formData.name.trim(),
           description: formData.description?.trim(),
         });
-        toast('Playlist updated successfully!');
+        toast('Playlist saved');
       } else {
         await api.post(`/api/playlist/create`, {
           name: formData.name.trim(),
           description: formData.description?.trim(),
         });
-        toast('Playlist created successfully!');
+        toast('Playlist created');
       }
 
       setShowUpdateModal(false);
@@ -152,7 +152,7 @@ const PlaylistScreen = () => {
       await api.delete(`/api/playlist/delete`, {
         data: { playlistId: selectedPlaylist.id },
       });
-      toast('Playlist deleted successfully!');
+      toast('Playlist deleted');
       setShowDeleteModal(false);
       setShowActionsModal(false);
       getPlaylists();

@@ -96,11 +96,11 @@ export default function LanguagePreferenceScreen() {
       setSelectedLanguages(langString);
       // Saved with the account too, so recommendations and the web use them.
       if (user?.userid) saveTaste({ languages: Array.from(selectedLangs) });
-      toast('Preferences updated successfully!', { type: 'success' });
+      toast('Music languages saved', { type: 'success' });
       router.back();
     } catch (error) {
       console.error(error);
-      toast('Failed to save preferences', { type: 'error' });
+      toast("Couldn't save your languages. Try again.", { type: 'error' });
     }
   };
 
