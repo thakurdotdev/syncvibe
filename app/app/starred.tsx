@@ -13,6 +13,8 @@ import { useQuery } from '@tanstack/react-query';
 import React, { useCallback, useMemo } from 'react';
 import { ActivityIndicator, FlatList, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import Animated from 'react-native-reanimated';
+import { useArrival } from '@/hooks/useArrival';
 
 const formatWhen = (iso: string) => {
   const date = new Date(iso);
@@ -48,6 +50,7 @@ export default function StarredScreen() {
 
   // Unstarred here or on another device: it leaves the list straight away.
   const shown = messages?.filter((m) => m.id != null && starred[m.id]) ?? null;
+  const arrival = useArrival(messages == null);
 
   const byId = useMemo(() => new Map(conversations.map((c) => [c.id, c])), [conversations]);
 
@@ -125,30 +128,32 @@ export default function StarredScreen() {
           </PressableScale>
         </View>
       ) : (
-        <FlatList
-          data={shown ?? []}
-          keyExtractor={(m) => String(m.id)}
-          renderItem={renderItem}
-          contentContainerStyle={[styles.list, { paddingBottom: DECK_CLEARANCE }]}
-          refreshControl={
-            <RefreshControl
-              refreshing={isRefetching}
-              onRefresh={() => void refetch()}
-              tintColor={colors.mutedForeground}
-            />
-          }
-          ListEmptyComponent={
-            <View style={styles.empty}>
-              <Ionicons name='star-outline' size={28} color={colors.mutedForeground} />
-              <Text style={[styles.emptyTitle, { color: colors.foreground }]}>
-                No starred messages
-              </Text>
-              <Text style={[styles.emptyText, { color: colors.mutedForeground }]}>
-                Hold a message and tap Star to find it here later.
-              </Text>
-            </View>
-          }
-        />
+        <Animated.View entering={arrival} style={styles.root}>
+          <FlatList
+            data={shown ?? []}
+            keyExtractor={(m) => String(m.id)}
+            renderItem={renderItem}
+            contentContainerStyle={[styles.list, { paddingBottom: DECK_CLEARANCE }]}
+            refreshControl={
+              <RefreshControl
+                refreshing={isRefetching}
+                onRefresh={() => void refetch()}
+                tintColor={colors.mutedForeground}
+              />
+            }
+            ListEmptyComponent={
+              <View style={styles.empty}>
+                <Ionicons name='star-outline' size={28} color={colors.mutedForeground} />
+                <Text style={[styles.emptyTitle, { color: colors.foreground }]}>
+                  No starred messages
+                </Text>
+                <Text style={[styles.emptyText, { color: colors.mutedForeground }]}>
+                  Hold a message and tap Star to find it here later.
+                </Text>
+              </View>
+            }
+          />
+        </Animated.View>
       )}
     </SafeAreaView>
   );
