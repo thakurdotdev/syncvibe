@@ -121,6 +121,12 @@ export default function Player() {
   /** Mounted and drawn from the first frame of opening until the last of closing. */
   const shown = useSharedValue(false);
   /**
+   * Whether the cover's place in the player has been measured. Until it has, the closed player
+   * stays laid out (invisible: at rest its opacity is 0), so the very first open already knows
+   * where the cover lands instead of finding out mid-flight and veering.
+   */
+  const coverMeasured = useSharedValue(false);
+  /**
    * Bumped when the player finishes closing, so its styles are applied again even if nothing
    * else changed. If the view and the values ever disagree (the player showing while the values
    * say it's closed), closing then puts the view right instead of being a no-op.
@@ -416,7 +422,9 @@ export default function Player() {
       borderRadius: lerp(box.radius, interpolate(drag, [0, 120], [0, DRAG_RADIUS], 'clamp'), p),
       // Fades over the orb as it lands, so the orb shows before the spring has fully settled.
       opacity: interpolate(p, [0, LANDED], [0, 1], 'clamp'),
-      display: shown.get() ? 'flex' : 'none',
+      display: shown.get() || !coverMeasured.get() ? 'flex' : 'none',
+      // Laid out but closed (being measured), it must not take taps meant for the orb under it.
+      pointerEvents: shown.get() ? 'auto' : 'none',
     };
   });
   const sheetContentStyle = useAnimatedStyle(() => {
@@ -430,7 +438,10 @@ export default function Player() {
       ],
     };
   });
-  // The cover flies between the deck's artwork and its place in the player.
+  // The cover flies between the deck's artwork and its place in the player. It is laid out once
+  // at its full size and only moved and scaled: animating its size made every frame a layout
+  // pass that a React render mid-open could hold up (the cover lagged behind, then jumped), and
+  // the image was decoded at the orb's size, so it arrived soft and sharpened at the hand-off.
   const flyingCoverStyle = useAnimatedStyle(() => {
     redraw.get();
     const p = progress.get();
@@ -438,20 +449,32 @@ export default function Player() {
     const box = artworkSize * artScale.get();
     const size = box * coverScale.get();
     const top = insets.top + PLAYER_HEADER_HEIGHT + (coverTop.get() >= 0 ? coverTop.get() : 24);
-    const target = {
-      x: (screenWidth - size) / 2,
-      y: top + (box - size) / 2 + dragY.get(),
-    };
+    const x = lerp(art.x, (screenWidth - size) / 2, p);
+    const y = lerp(art.y, top + (box - size) / 2 + dragY.get(), p);
+    const width = lerp(art.width, size, p);
+    const height = lerp(art.height, size, p);
+    const scaleX = width / artworkSize;
+    const scaleY = height / artworkSize;
     return {
       opacity: shown.get() && p < 1 ? interpolate(p, [0, LANDED], [0, 1], 'clamp') : 0,
-      left: lerp(art.x, target.x, p),
-      top: lerp(art.y, target.y, p),
-      width: lerp(art.width, size, p),
-      height: lerp(art.height, size, p),
-      borderRadius: lerp(art.radius, COVER_RADIUS, p),
+      // Corners before the scale, so they come out at the size they should look.
+      borderRadius: lerp(art.radius, COVER_RADIUS, p) / Math.max(Math.min(scaleX, scaleY), 0.01),
+      transform: [
+        // Scaling is about the centre: move the centre to where the box's centre goes.
+        { translateX: x + width / 2 - artworkSize / 2 },
+        { translateY: y + height / 2 - artworkSize / 2 },
+        { scaleX },
+        { scaleY },
+      ],
     };
   });
-  const onArtLayout = useCallback((top: number) => coverTop.set(top), [coverTop]);
+  const onArtLayout = useCallback(
+    (top: number) => {
+      coverTop.set(top);
+      if (top >= 0) coverMeasured.set(true);
+    },
+    [coverMeasured, coverTop]
+  );
   // The song is gone early in the move, so it never shows through the rising queue.
   const playerLayerStyle = useAnimatedStyle(() => {
     const shown = clamp(queueShown.get(), 0, 1);
@@ -481,7 +504,10 @@ export default function Player() {
     () => ({ width: screenWidth, height: screenHeight, paddingTop: insets.top }),
     [insets.top, screenHeight, screenWidth]
   );
-  const coverColors = useMemo(() => ({ backgroundColor: colors.raised }), [colors.raised]);
+  const coverFrame = useMemo(
+    () => ({ backgroundColor: colors.raised, width: artworkSize, height: artworkSize }),
+    [artworkSize, colors.raised]
+  );
 
   if (!currentSong) return null;
 
@@ -552,7 +578,7 @@ export default function Player() {
       {/* Above the sheet: the cover on its way between the deck and the player. */}
       <Animated.View
         pointerEvents='none'
-        style={[styles.flyingCover, coverColors, flyingCoverStyle]}
+        style={[styles.flyingCover, coverFrame, flyingCoverStyle]}
       >
         {coverUri ? (
           <CachedImage source={{ uri: coverUri }} style={StyleSheet.absoluteFill} />
@@ -580,7 +606,15 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   sheetContent: { position: 'absolute', left: 0, top: 0 },
-  flyingCover: { position: 'absolute', zIndex: 1000, elevation: 41, overflow: 'hidden' },
+  // Laid out at the player's cover size in the corner; the animation moves and scales it.
+  flyingCover: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    zIndex: 1000,
+    elevation: 41,
+    overflow: 'hidden',
+  },
   content: { flex: 1 },
   layer: { ...StyleSheet.absoluteFill },
 });
