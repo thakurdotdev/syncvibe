@@ -1,5 +1,6 @@
 import { UnifiedBottomDeck } from '@/components/music/UnifiedBottomDeck';
 import { useTheme } from '@/context/ThemeContext';
+import { useUser } from '@/context/UserContext';
 import { useKeyboardVisible } from '@/hooks/useKeyboardVisible';
 import { useSegments } from 'expo-router';
 import { memo, useEffect, useState } from 'react';
@@ -46,10 +47,22 @@ function GlobalBottomDeck() {
   // Step aside while typing so the deck never sits on top of a composer or search field.
   const visible = !keyboardVisible && (inTabs || DECK_PAGES.has(segments[0] ?? ''));
 
-  if (!visible) return null;
+  // Once it has shown it stays mounted, hidden when it steps aside. Unmounting it built the
+  // whole deck again (orb, rings, tabs, gestures) each time the keyboard closed and on every
+  // way back from a chat, in the same frame as the screen coming back: it held that screen up.
+  // Signing out lets it go, so nothing of it runs without an account.
+  const { user } = useUser();
+  const signedIn = Boolean(user?.userid);
+  const [kept, setKept] = useState(false);
+  if (visible && signedIn && !kept) setKept(true);
+  if (!signedIn && kept) setKept(false);
+  if (!kept && !visible) return null;
 
   return (
-    <View pointerEvents='box-none' style={styles.host}>
+    <View
+      pointerEvents={visible ? 'box-none' : 'none'}
+      style={[styles.host, !visible && styles.hidden]}
+    >
       <UnifiedBottomDeck colors={colors} insets={insets} activeSegment={activeTab} />
     </View>
   );
@@ -58,6 +71,8 @@ function GlobalBottomDeck() {
 const styles = StyleSheet.create({
   // Below the full-screen player (zIndex 999) so it always covers the deck.
   host: { ...StyleSheet.absoluteFill, zIndex: 50 },
+  // Not drawn or laid out, but kept: showing it again is instant.
+  hidden: { display: 'none' },
 });
 
 export default memo(GlobalBottomDeck);
