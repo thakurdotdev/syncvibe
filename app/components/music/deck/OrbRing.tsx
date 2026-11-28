@@ -55,7 +55,15 @@ type RingProps = {
   /** Draw round from 12 o'clock as it appears (first launch, or the orb changing what it holds). */
   drawIn: boolean;
   drawDelay?: number;
+  /**
+   * The music plays on another of your devices: the ring's track is dashed in the ring's colour,
+   * as if the sound came from somewhere else, while the arc still shows how far along it is.
+   */
+  remote?: boolean;
 };
+
+/** Dashes round the track for another device: short, with gaps a little over twice as long. */
+const REMOTE_DASH = [2.2, 4.6];
 
 /** Progress round the orb. While syncing, a circling arc instead. */
 const RingView = memo(function RingView({
@@ -66,6 +74,7 @@ const RingView = memo(function RingView({
   syncing,
   drawIn,
   drawDelay = 0,
+  remote = false,
 }: RingProps & { fraction: number; duration: number }) {
   const shown = useSharedValue(fraction);
   const lap = useSharedValue(0);
@@ -181,7 +190,21 @@ const RingView = memo(function RingView({
   return (
     <Animated.View style={[styles.ring, trackStyle]} pointerEvents='none'>
       <Svg width={58} height={58} viewBox='0 0 58 58'>
-        <Circle cx={29} cy={29} r={RING_R} stroke={trackColor} strokeWidth={2.5} fill='none' />
+        {remote ? (
+          <Circle
+            cx={29}
+            cy={29}
+            r={RING_R}
+            stroke={color}
+            strokeOpacity={0.55}
+            strokeWidth={2.5}
+            strokeLinecap='round'
+            strokeDasharray={REMOTE_DASH}
+            fill='none'
+          />
+        ) : (
+          <Circle cx={29} cy={29} r={RING_R} stroke={trackColor} strokeWidth={2.5} fill='none' />
+        )}
       </Svg>
       <NativeAnimated.View style={[StyleSheet.absoluteFill, { opacity: progressOpacity }]}>
         <Svg width={58} height={58} viewBox='0 0 58 58'>

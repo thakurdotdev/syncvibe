@@ -6,7 +6,6 @@ import { BUTTON_PRESS_SCALE, EASE_OUT, PRESS_IN, SPRING_PRESS } from '@/lib/moti
 import { EDGE_GUARD } from '@/lib/swipe';
 import { useGroupPlaybackStore } from '@/stores/groupMusic/groupPlaybackStore';
 import { useFullPlayerOpen } from '@/stores/playerStore';
-import { Feather } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
@@ -14,6 +13,7 @@ import { CachedImage } from '@/components/ui/CachedImage';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   cancelAnimation,
+  cubicBezier,
   Easing,
   FadeIn,
   FadeOut,
@@ -86,26 +86,39 @@ const ORB_OPEN = new Keyframe({
   .duration(340)
   .reduceMotion(ReduceMotion.System);
 
-/**
- * The badge on the orb: the device playing when it isn't this phone (for as long as it is), a
- * check for a moment once synced, or the room you're in. It grows in from a little smaller,
- * without overshoot, a beat after the ring starts drawing; a different icon cross-fades inside.
+/*
+ * What the orb is doing besides playing here shows in the ring, with no badge or label on it:
+ *  - catching up with your other devices: a short arc circles (OrbRing), the cover dimmed;
+ *  - caught up: the whole ring lights once, for the moment the deck says so;
+ *  - playing on another device: the track is dashed (OrbRing `remote`);
+ *  - that device went offline: the same, greyed, with the cover paused;
+ *  - a room: the live colour, and while it plays the cover pumps like a speaker cone. In Mono
+ *    the live colour is the accent, so the pumping is what tells a room from your own song.
  */
-const BADGE_IN = new Keyframe({
-  0: { opacity: 0, transform: [{ scale: 0.6 }] },
-  100: { opacity: 1, transform: [{ scale: 1 }], easing: Easing.out(Easing.cubic) },
-})
-  .duration(220)
-  .delay(120)
-  .reduceMotion(ReduceMotion.System);
-const BADGE_OUT = new Keyframe({
-  0: { opacity: 1, transform: [{ scale: 1 }] },
-  100: { opacity: 0, transform: [{ scale: 0.6 }], easing: Easing.in(Easing.cubic) },
-})
-  .duration(160)
-  .reduceMotion(ReduceMotion.System);
-const BADGE_ICON_IN = FadeIn.duration(160).reduceMotion(ReduceMotion.System);
-const BADGE_ICON_OUT = FadeOut.duration(120).reduceMotion(ReduceMotion.System);
+const SYNCED_IN = FadeIn.duration(200).reduceMotion(ReduceMotion.System);
+const SYNCED_OUT = FadeOut.duration(450).reduceMotion(ReduceMotion.System);
+/**
+ * The woofer: a quick push out and a slower return, at a steady 92 beats a minute (the room's
+ * real beat isn't known). A CSS animation, so the UI thread runs it with nothing from React.
+ */
+const WOOFER = {
+  animationName: {
+    '0%': { transform: [{ scale: 1 }] },
+    '14%': { transform: [{ scale: 1.08 }] },
+    '100%': { transform: [{ scale: 1 }] },
+  },
+  animationDuration: '650ms',
+  animationIterationCount: 'infinite',
+  animationTimingFunction: cubicBezier(0.23, 1, 0.32, 1),
+} as const;
+
+/** What a screen reader hears after Play or Pause, since the ring alone says it. */
+const SPOKEN: Record<OrbBadge, string> = {
+  check: 'Caught up with your other devices',
+  monitor: 'Playing on the web',
+  smartphone: 'Playing on your other phone',
+  'wifi-off': 'The device that was playing went offline',
+};
 
 /**
  * Playing, the cover turns slowly like a record; paused, it eases to a stop, a touch smaller and
@@ -441,6 +454,8 @@ export const Orb = memo(function Orb({
   const reduceMotion = useReducedMotion();
   const covered = useFullPlayerOpen((st) => st.open);
   const spinning = kind !== 'idle' && isPlaying && !covered && !reduceMotion;
+  // A room playing pumps as well as turning.
+  const woofing = spinning && kind === 'room';
   const angle = useSharedValue(0);
   useEffect(() => {
     const from = angle.get() % 360;
@@ -467,11 +482,12 @@ export const Orb = memo(function Orb({
     }
   }, [spinning, reduceMotion, angle]);
 
-  const pausedLook = useSharedValue(kind !== 'idle' && !isPlaying ? 1 : 0);
+  // Paused, or still catching up: the cover rests smaller and dimmer.
+  const resting = kind !== 'idle' && (!isPlaying || (kind === 'song' && syncing));
+  const pausedLook = useSharedValue(resting ? 1 : 0);
   useEffect(() => {
-    const paused = kind !== 'idle' && !isPlaying;
-    pausedLook.set(paused ? withTiming(1, PLAY_STATE) : withSpring(0, PLAY_LIFT));
-  }, [kind, isPlaying, pausedLook]);
+    pausedLook.set(resting ? withTiming(1, PLAY_STATE) : withSpring(0, PLAY_LIFT));
+  }, [resting, pausedLook]);
   const pausedStyle = useAnimatedStyle(() => ({
     opacity: interpolate(pausedLook.get(), [0, 1], [1, PAUSED_ART_OPACITY], 'clamp'),
     // Not clamped: the spring's overshoot lifts the cover a touch past full size.
@@ -485,18 +501,22 @@ export const Orb = memo(function Orb({
     transform: [{ translateX: x.get() }],
   }));
 
-  const label =
-    kind === 'idle' ? 'Search' : kind === 'room' ? 'Back to room' : isPlaying ? 'Pause' : 'Play';
+  const songBadge = kind === 'song' ? badge : null;
+  const remote = songBadge === 'monitor' || songBadge === 'smartphone' || songBadge === 'wifi-off';
+  const offline = songBadge === 'wifi-off';
+  const synced = songBadge === 'check' && !syncing;
 
-  // The room wears its own badge, the Rooms icon in the theme's live colour. The icon is what
-  // says "a room": in Mono the live colour is the same as the accent, so colour alone can't.
-  const shownBadge = kind === 'room' ? 'radio' : kind === 'song' ? badge : null;
-  const badgeLook =
-    shownBadge === 'radio'
-      ? { box: colors.live, icon: colors.liveForeground }
-      : shownBadge === 'wifi-off'
-        ? { box: colors.muted, icon: colors.mutedForeground }
-        : { box: colors.foreground, icon: colors.background };
+  const action =
+    kind === 'idle' ? 'Search' : kind === 'room' ? 'Back to room' : isPlaying ? 'Pause' : 'Play';
+  const state =
+    kind === 'room'
+      ? 'In a live room'
+      : kind === 'song' && syncing
+        ? 'Catching up with your other devices'
+        : songBadge
+          ? SPOKEN[songBadge]
+          : null;
+  const label = state ? `${action}. ${state}` : action;
   // Draw the ring round as it appears, except when the deck just comes back (after the keyboard).
   const drawIn = entering || kindChanged;
   const drawDelay = kindChanged ? 120 : 380;
@@ -562,11 +582,12 @@ export const Orb = memo(function Orb({
                 {kind === 'song' ? (
                   <SongOrbRing
                     key='song'
-                    color={colors.primary}
+                    color={offline ? colors.mutedForeground : colors.primary}
                     trackColor={colors.hairline}
                     syncing={syncing}
                     drawIn={drawIn}
                     drawDelay={drawDelay}
+                    remote={remote}
                   />
                 ) : (
                   <RoomOrbRing
@@ -581,24 +602,26 @@ export const Orb = memo(function Orb({
                 {kind === 'song' && (
                   <ChargeRing charge={charge} shown={chargeShown} color={colors.primary} />
                 )}
-                <Animated.View style={[styles.orbArtBox, pausedStyle]}>
-                  <Animated.View
-                    key={`${kind}:${songId}`}
-                    entering={
-                      enter === 'none'
-                        ? undefined
-                        : enter === 'open'
-                          ? ORB_OPEN
-                          : ORB_TURN_IN[enter]
-                    }
-                    style={styles.orbArt}
-                  >
-                    <Animated.View style={[styles.orbArt, artStyle]}>
-                      <Animated.View style={[styles.orbArt, turnStyle]}>
-                        <CachedImage
-                          source={{ uri: artworkUri }}
-                          style={[styles.orbArt, { backgroundColor: colors.raised }]}
-                        />
+                <Animated.View style={woofing ? WOOFER : null}>
+                  <Animated.View style={[styles.orbArtBox, pausedStyle]}>
+                    <Animated.View
+                      key={`${kind}:${songId}`}
+                      entering={
+                        enter === 'none'
+                          ? undefined
+                          : enter === 'open'
+                            ? ORB_OPEN
+                            : ORB_TURN_IN[enter]
+                      }
+                      style={styles.orbArt}
+                    >
+                      <Animated.View style={[styles.orbArt, artStyle]}>
+                        <Animated.View style={[styles.orbArt, turnStyle]}>
+                          <CachedImage
+                            source={{ uri: artworkUri }}
+                            style={[styles.orbArt, { backgroundColor: colors.raised }]}
+                          />
+                        </Animated.View>
                       </Animated.View>
                     </Animated.View>
                   </Animated.View>
@@ -606,28 +629,23 @@ export const Orb = memo(function Orb({
               </>
             )}
           </GlassSurface>
-          {shownBadge && (
+          {synced && (
             <Animated.View
-              entering={BADGE_IN}
-              exiting={BADGE_OUT}
+              entering={SYNCED_IN}
+              exiting={SYNCED_OUT}
               pointerEvents='none'
-              style={[
-                styles.orbBadge,
-                { backgroundColor: badgeLook.box, borderColor: colors.background },
-              ]}
+              style={styles.ring}
             >
-              <Animated.View
-                key={shownBadge}
-                entering={BADGE_ICON_IN}
-                exiting={BADGE_ICON_OUT}
-                style={styles.orbBadgeIcon}
-              >
-                <Feather
-                  name={shownBadge}
-                  size={shownBadge === 'check' || shownBadge === 'radio' ? 11 : 10}
-                  color={badgeLook.icon}
+              <Svg width={58} height={58} viewBox='0 0 58 58'>
+                <Circle
+                  cx={29}
+                  cy={29}
+                  r={26.5}
+                  stroke={colors.primary}
+                  strokeWidth={2.5}
+                  fill='none'
                 />
-              </Animated.View>
+              </Svg>
             </Animated.View>
           )}
           <GlowSweep
@@ -655,26 +673,6 @@ const styles = StyleSheet.create({
     height: PILL_HEIGHT,
     borderRadius: PILL_HEIGHT / 2,
     borderWidth: 2,
-  },
-  orbBadgeIcon: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  orbBadge: {
-    position: 'absolute',
-    right: -3,
-    bottom: -3,
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    borderWidth: 2,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   orbArtBox: { width: ORB_ART, height: ORB_ART, borderRadius: ORB_ART / 2, overflow: 'hidden' },
   orbArt: { width: ORB_ART, height: ORB_ART },
