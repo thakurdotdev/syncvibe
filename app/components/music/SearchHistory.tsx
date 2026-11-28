@@ -4,7 +4,8 @@ import { useTheme } from '@/context/ThemeContext';
 import { SearchHistoryItem, searchHistoryManager } from '@/utils/searchHistory';
 import { Feather } from '@expo/vector-icons';
 import React, { useCallback, useEffect, useState } from 'react';
-import { Alert, ScrollView, Text, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
+import { toast } from '@/context/ToastContext';
 import Animated, { LinearTransition } from 'react-native-reanimated';
 import SearchSuggestions from './SearchSuggestions';
 
@@ -54,26 +55,20 @@ const SearchHistory: React.FC<SearchHistoryProps> = ({ onHistoryItemPress, curre
     [loadHistory]
   );
 
-  const handleClearHistory = useCallback(() => {
-    Alert.alert('Clear Search History', 'Are you sure you want to clear all your search history?', [
-      {
-        text: 'Cancel',
-        style: 'cancel',
-      },
-      {
-        text: 'Clear',
-        style: 'destructive',
-        onPress: async () => {
-          try {
-            await searchHistoryManager.clearHistory();
-            setSearchHistory([]);
-          } catch (error) {
-            console.error('Error clearing history:', error);
-          }
+  // Clears at once and offers Undo, instead of asking first: easy to take back, nothing to confirm.
+  const handleClearHistory = useCallback(async () => {
+    const saved = await searchHistoryManager.getHistory();
+    await searchHistoryManager.clearHistory();
+    setSearchHistory([]);
+    toast('Search history cleared', {
+      action: {
+        label: 'Undo',
+        onPress: () => {
+          void searchHistoryManager.restoreHistory(saved).then(loadHistory);
         },
       },
-    ]);
-  }, []);
+    });
+  }, [loadHistory]);
 
   const formatTimeAgo = (timestamp: number): string => {
     const now = Date.now();
