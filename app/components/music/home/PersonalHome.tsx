@@ -2,7 +2,7 @@ import type { FriendActivity } from '@/api/personal';
 import PressableScale from '@/components/ui/PressableScale';
 import { useGroupMusic } from '@/context/GroupMusicContext';
 import { useTheme } from '@/context/ThemeContext';
-import { BUTTON_PRESS_SCALE, ROW_PRESS_SCALE } from '@/lib/motion';
+import { BUTTON_PRESS_SCALE, LIST_PRESS_DELAY, ROW_PRESS_SCALE } from '@/lib/motion';
 import { useFriendsNow, useRecap } from '@/queries/usePersonal';
 import { fonts } from '@/theme/typography';
 import { convertToHttps } from '@/utils/getHttpsUrls';
@@ -118,6 +118,7 @@ export const WeekRow = memo(function WeekRow() {
     <PressableScale
       onPress={() => router.push('/recap')}
       scaleTo={ROW_PRESS_SCALE}
+      unstable_pressDelay={LIST_PRESS_DELAY}
       accessibilityRole='button'
       accessibilityLabel={`Your week in music: ${recap.minutes} minutes`}
       style={styles.weekRow}

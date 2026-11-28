@@ -7,7 +7,7 @@ import Input from '@/components/ui/input';
 import Toggle from '@/components/ui/Toggle';
 import { useTheme } from '@/context/ThemeContext';
 import { toast } from '@/context/ToastContext';
-import { ROW_PRESS_SCALE } from '@/lib/motion';
+import { LIST_PRESS_DELAY, ROW_PRESS_SCALE } from '@/lib/motion';
 import { useSaveTaste, useTaste } from '@/queries/usePersonal';
 import { convertToHttps } from '@/utils/getHttpsUrls';
 import { Ionicons } from '@expo/vector-icons';
@@ -141,6 +141,7 @@ export default function MusicTasteScreen() {
                       onPress={() => add(artist)}
                       disabled={added}
                       scaleTo={ROW_PRESS_SCALE}
+                      unstable_pressDelay={LIST_PRESS_DELAY}
                       accessibilityRole='button'
                       accessibilityLabel={added ? `${artist.name}, added` : `Add ${artist.name}`}
                       style={[styles.result, { opacity: added ? 0.6 : 1 }]}

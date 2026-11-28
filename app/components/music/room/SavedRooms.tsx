@@ -4,7 +4,7 @@ import { Gloss } from '@/components/ui/Finish';
 import PressableScale from '@/components/ui/PressableScale';
 import { CachedImage } from '@/components/ui/CachedImage';
 import { useTheme } from '@/context/ThemeContext';
-import { BUTTON_PRESS_SCALE, ROW_PRESS_SCALE } from '@/lib/motion';
+import { BUTTON_PRESS_SCALE, LIST_PRESS_DELAY, ROW_PRESS_SCALE } from '@/lib/motion';
 import { useForgetSavedRoom, useSavedRooms } from '@/queries/useSavedRooms';
 import { Feather, Ionicons } from '@expo/vector-icons';
 import { memo, useEffect, useState } from 'react';
@@ -167,6 +167,7 @@ export const SavedRooms = memo(function SavedRooms({
             </Text>
             <PressableScale
               scaleTo={ROW_PRESS_SCALE}
+              unstable_pressDelay={LIST_PRESS_DELAY}
               onPress={() => {
                 forget.mutate(menuRoom.id);
                 setMenuRoom(null);

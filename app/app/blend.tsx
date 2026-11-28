@@ -5,7 +5,7 @@ import PressableScale from '@/components/ui/PressableScale';
 import Button from '@/components/ui/button';
 import { useTheme } from '@/context/ThemeContext';
 import { useUser } from '@/context/UserContext';
-import { ROW_PRESS_SCALE } from '@/lib/motion';
+import { LIST_PRESS_DELAY, ROW_PRESS_SCALE } from '@/lib/motion';
 import { useBlend } from '@/queries/usePersonal';
 import { fonts } from '@/theme/typography';
 import { Song } from '@/types/song';
@@ -59,6 +59,7 @@ export default function BlendScreen() {
       <PressableScale
         onPress={() => blend && playStationFrom(blend.songs, index)}
         scaleTo={ROW_PRESS_SCALE}
+        unstable_pressDelay={LIST_PRESS_DELAY}
         accessibilityRole='button'
         accessibilityLabel={`Play ${item.name}${tag ? `, from ${tag}` : ''}`}
         style={styles.row}

@@ -16,7 +16,7 @@ import {
   onDownloaded,
   openFile,
 } from '@/lib/chatFiles';
-import { BUTTON_PRESS_SCALE, ROW_PRESS_SCALE } from '@/lib/motion';
+import { BUTTON_PRESS_SCALE, LIST_PRESS_DELAY, ROW_PRESS_SCALE } from '@/lib/motion';
 import { useChatStore, type ChatMessage } from '@/stores/chatStore';
 import { getOptimizedImageUrl } from '@/utils/Cloudinary';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
@@ -134,6 +134,7 @@ const MediaTile = ({
       onLongPress={() => onLongPress(message)}
       delayLongPress={LONG_PRESS_MS}
       scaleTo={ROW_PRESS_SCALE}
+      unstable_pressDelay={LIST_PRESS_DELAY}
       accessibilityRole={video ? 'button' : 'imagebutton'}
       accessibilityLabel={`${video ? 'Video' : 'Photo'}. Tap to ${video ? 'play' : 'view'}, hold for options`}
     >
@@ -226,6 +227,7 @@ const GifTile = ({ message, corners, onLongPress }: AttachmentViewProps) => {
       onLongPress={() => onLongPress(message)}
       delayLongPress={LONG_PRESS_MS}
       scaleTo={ROW_PRESS_SCALE}
+      unstable_pressDelay={LIST_PRESS_DELAY}
       accessibilityRole='imagebutton'
       accessibilityLabel={
         playing ? 'GIF. Tap to stop, hold for options' : 'GIF. Tap to play, hold for options'
@@ -513,6 +515,7 @@ const FileCard = ({ message, isOwn, sending, onLongPress, onCancel }: Attachment
       onLongPress={() => onLongPress(message)}
       delayLongPress={LONG_PRESS_MS}
       scaleTo={ROW_PRESS_SCALE}
+      unstable_pressDelay={LIST_PRESS_DELAY}
       accessibilityRole='button'
       accessibilityLabel={`${name}, ${typeLabel(name)}, ${formatBytes(attachment.size)}. ${downloaded ? 'Downloaded. ' : ''}Tap to open, hold for options`}
       style={styles.file}

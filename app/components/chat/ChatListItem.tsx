@@ -1,4 +1,5 @@
 import PressableScale from '@/components/ui/PressableScale';
+import { LIST_PRESS_DELAY, ROW_PRESS_SCALE } from '@/lib/motion';
 import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
@@ -43,7 +44,13 @@ const ChatListItem: React.FC<ChatListItemProps> = ({
   const { colors } = useTheme();
 
   return (
-    <PressableScale onPress={onPress} onPressIn={onPressIn} style={styles.container}>
+    <PressableScale
+      onPress={onPress}
+      onPressIn={onPressIn}
+      scaleTo={ROW_PRESS_SCALE}
+      unstable_pressDelay={LIST_PRESS_DELAY}
+      style={styles.container}
+    >
       <Avatar
         name={user.name}
         profilepic={user.profilepic ?? undefined}

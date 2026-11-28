@@ -1,7 +1,7 @@
 import { SwipeToReply } from '@/components/music/room/chat/SwipeToReply';
 import PressableScale from '@/components/ui/PressableScale';
 import { useTheme } from '@/context/ThemeContext';
-import { ROW_PRESS_SCALE } from '@/lib/motion';
+import { LIST_PRESS_DELAY, ROW_PRESS_SCALE } from '@/lib/motion';
 import { replyLabel } from '@/lib/attachments';
 import type { ChatMessage, MessageStatus } from '@/stores/chatStore';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
@@ -196,6 +196,7 @@ const MessageBubble: React.FC<MessageBubbleProps> = ({
               onLongPress={openActions}
               delayLongPress={LONG_PRESS_MS}
               scaleTo={ROW_PRESS_SCALE}
+              unstable_pressDelay={LIST_PRESS_DELAY}
               accessibilityHint='Hold for options, swipe right to reply'
               style={[
                 styles.bubble,
@@ -210,6 +211,7 @@ const MessageBubble: React.FC<MessageBubbleProps> = ({
                   onLongPress={openActions}
                   delayLongPress={LONG_PRESS_MS}
                   scaleTo={ROW_PRESS_SCALE}
+                  unstable_pressDelay={LIST_PRESS_DELAY}
                   disabled={reply.deleted}
                   accessibilityRole='button'
                   accessibilityLabel={`Reply to ${reply.senderId === meId ? 'you' : peerName}: ${
@@ -257,6 +259,7 @@ const MessageBubble: React.FC<MessageBubbleProps> = ({
                   onLongPress={openActions}
                   delayLongPress={LONG_PRESS_MS}
                   scaleTo={ROW_PRESS_SCALE}
+                  unstable_pressDelay={LIST_PRESS_DELAY}
                   accessibilityRole='link'
                   accessibilityLabel={`${message.link.title ?? message.link.siteName}, on ${message.link.siteName}`}
                   style={[styles.preview, { borderLeftColor: textColor }]}

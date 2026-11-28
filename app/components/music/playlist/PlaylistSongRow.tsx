@@ -1,7 +1,7 @@
 import { TrackRow } from '@/components/music/detail/TrackRow';
 import PressableScale from '@/components/ui/PressableScale';
 import { useTheme } from '@/context/ThemeContext';
-import { ROW_PRESS_SCALE, SPRING_PRESS } from '@/lib/motion';
+import { LIST_PRESS_DELAY, ROW_PRESS_SCALE, SPRING_PRESS } from '@/lib/motion';
 import { EDGE_GUARD, SWIPE_ACTIVATE } from '@/lib/swipe';
 import { Song } from '@/types/song';
 import { convertToHttps } from '@/utils/getHttpsUrls';
@@ -100,6 +100,7 @@ export const PlaylistSongRow = memo(function PlaylistSongRow({
       <PressableScale
         onPress={() => onToggle(song.id)}
         scaleTo={ROW_PRESS_SCALE}
+        unstable_pressDelay={LIST_PRESS_DELAY}
         accessibilityRole='checkbox'
         accessibilityState={{ checked: selected }}
         accessibilityLabel={song.name}

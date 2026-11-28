@@ -19,7 +19,12 @@ import { TabSafeAreaView } from '@/components/ui/TabSafeAreaView';
 import { TabHeader, useTopBarScroll } from '@/components/ui/AppHeader';
 import { DECK_CLEARANCE } from '@/components/music/UnifiedBottomDeck';
 import PressableScale from '@/components/ui/PressableScale';
-import { BUTTON_PRESS_SCALE, ROW_PRESS_SCALE, SHEET_CLOSE_WAIT_MS } from '@/lib/motion';
+import {
+  BUTTON_PRESS_SCALE,
+  LIST_PRESS_DELAY,
+  ROW_PRESS_SCALE,
+  SHEET_CLOSE_WAIT_MS,
+} from '@/lib/motion';
 import { Ionicons } from '@expo/vector-icons';
 
 const linkOf = (item: unknown): string => {
@@ -537,6 +542,7 @@ const LikedRow = memo(function LikedRow() {
     <PressableScale
       onPress={() => router.push('/liked')}
       scaleTo={ROW_PRESS_SCALE}
+      unstable_pressDelay={LIST_PRESS_DELAY}
       accessibilityRole='button'
       accessibilityLabel={`Liked songs, ${meta}`}
       style={styles.row}
@@ -583,6 +589,7 @@ const PlaylistRow = memo(function PlaylistRow({
       onLongPress={more}
       delayLongPress={350}
       scaleTo={ROW_PRESS_SCALE}
+      unstable_pressDelay={LIST_PRESS_DELAY}
       accessibilityRole='button'
       accessibilityLabel={`${playlist.name}, ${meta}`}
       accessibilityHint='Long press to edit or delete'

@@ -2,7 +2,7 @@ import SwipeableModal, { SheetFlatList } from '@/components/SwipeableModal';
 import PressableScale from '@/components/ui/PressableScale';
 import { useTheme } from '@/context/ThemeContext';
 import { refreshConversations } from '@/lib/chat';
-import { ROW_PRESS_SCALE } from '@/lib/motion';
+import { LIST_PRESS_DELAY, ROW_PRESS_SCALE } from '@/lib/motion';
 import { useChatStore, type Conversation } from '@/stores/chatStore';
 import { Feather } from '@expo/vector-icons';
 import React, { useEffect, useMemo, useState } from 'react';
@@ -106,6 +106,7 @@ const SendToChatSheet: React.FC<SendToChatSheetProps> = ({
               <PressableScale
                 onPress={() => pick(item)}
                 scaleTo={ROW_PRESS_SCALE}
+                unstable_pressDelay={LIST_PRESS_DELAY}
                 accessibilityRole='button'
                 accessibilityLabel={`${title} ${item.peer.name}`}
                 style={styles.row}

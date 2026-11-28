@@ -4,7 +4,7 @@ import { HeaderOrb, StackHeader } from '@/components/ui/AppHeader';
 import PressableScale from '@/components/ui/PressableScale';
 import Button from '@/components/ui/button';
 import { useTheme } from '@/context/ThemeContext';
-import { ROW_PRESS_SCALE } from '@/lib/motion';
+import { LIST_PRESS_DELAY, ROW_PRESS_SCALE } from '@/lib/motion';
 import { useRecap } from '@/queries/usePersonal';
 import { fonts } from '@/theme/typography';
 import { convertToHttps } from '@/utils/getHttpsUrls';
@@ -120,6 +120,7 @@ export default function RecapScreen() {
               key={song.id}
               onPress={() => playStationFrom(topSongs, index)}
               scaleTo={ROW_PRESS_SCALE}
+              unstable_pressDelay={LIST_PRESS_DELAY}
               accessibilityRole='button'
               accessibilityLabel={`Play ${song.name}, ${plays} plays`}
               style={styles.row}

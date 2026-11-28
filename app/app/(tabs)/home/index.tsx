@@ -16,7 +16,7 @@ import PressableScale from '@/components/ui/PressableScale';
 import { TabSafeAreaView } from '@/components/ui/TabSafeAreaView';
 import { useTheme } from '@/context/ThemeContext';
 import { useUser } from '@/context/UserContext';
-import { ROW_PRESS_SCALE } from '@/lib/motion';
+import { LIST_PRESS_DELAY, ROW_PRESS_SCALE } from '@/lib/motion';
 import { buildStations, uniqueSongs, type Station } from '@/lib/stations';
 import { useHomePageMusic, useRecentMusic } from '@/queries/useMusic';
 import { useLanguageSync, useMoods, useShelves } from '@/queries/usePersonal';
@@ -56,6 +56,7 @@ const BrowseRow = memo(function BrowseRow() {
     <PressableScale
       onPress={goBrowse}
       scaleTo={ROW_PRESS_SCALE}
+      unstable_pressDelay={LIST_PRESS_DELAY}
       accessibilityRole='button'
       style={styles.browseRow}
     >
