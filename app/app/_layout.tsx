@@ -290,6 +290,7 @@ function RootLayoutNav() {
           <Stack.Screen
             name='music-language'
             options={{
+              headerShown: false,
               title: 'Update Language Preferences',
             }}
           />
@@ -352,6 +353,7 @@ function RootLayoutNav() {
           <Stack.Screen
             name='edit-profile'
             options={{
+              headerShown: false,
               title: 'Edit Profile',
             }}
           />
@@ -372,6 +374,7 @@ function RootLayoutNav() {
           <Stack.Screen
             name='update-profile-picture'
             options={{
+              headerShown: false,
               title: 'Profile Picture',
             }}
           />

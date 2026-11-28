@@ -9,6 +9,7 @@ import { useUser } from '@/context/UserContext';
 import { useTheme } from '@/context/ThemeContext';
 import { useToast } from '@/context/ToastContext';
 import { Button } from '@/components/ui/button';
+import { StackHeader } from '@/components/ui/AppHeader';
 import { LANGUAGES, LANGUAGE_STORAGE_KEY } from '@/lib/languages';
 import { useSaveTaste } from '@/queries/usePersonal';
 
@@ -105,6 +106,7 @@ export default function LanguagePreferenceScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
+      <StackHeader title='Music languages' />
       <View style={styles.header}>
         <Text style={[styles.title, { color: colors.foreground }]}>
           Choose your music languages
@@ -152,11 +154,10 @@ export default function LanguagePreferenceScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    justifyContent: 'space-between',
   },
   header: {
     paddingHorizontal: 24,
-    paddingTop: 24,
+    paddingTop: 12,
     paddingBottom: 12,
   },
   title: {

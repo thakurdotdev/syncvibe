@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { StyleSheet, Text, View, ActivityIndicator, Alert } from 'react-native';
+import { StyleSheet, Text, View, ActivityIndicator } from 'react-native';
 import { CachedImage } from '@/components/ui/CachedImage';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import { EASE_OUT } from '@/lib/motion';
@@ -12,6 +12,7 @@ import { useToast } from '@/context/ToastContext';
 import useApi from '@/utils/hooks/useApi';
 import { Button } from '@/components/ui/button';
 import { getOptimizedImageUrl, uploadToCloudinary } from '@/utils/Cloudinary';
+import { StackHeader } from '@/components/ui/AppHeader';
 
 const CONTENT_ENTER = FadeIn.duration(200).easing(EASE_OUT);
 
@@ -29,15 +30,12 @@ export default function UpdateProfilePictureScreen() {
     try {
       const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (status !== 'granted') {
-        Alert.alert(
-          'Permission Denied',
-          'Please allow gallery access to select a profile picture.'
-        );
+        toast('Allow photo access to pick a profile picture.', { type: 'error' });
         return;
       }
 
       const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        mediaTypes: ['images'],
         allowsEditing: true,
         aspect: [1, 1],
         quality: 0.8,
@@ -61,12 +59,12 @@ export default function UpdateProfilePictureScreen() {
     try {
       const { status } = await ImagePicker.requestCameraPermissionsAsync();
       if (status !== 'granted') {
-        Alert.alert('Permission Denied', 'Please allow camera access to take a profile picture.');
+        toast('Allow camera access to take a profile picture.', { type: 'error' });
         return;
       }
 
       const result = await ImagePicker.launchCameraAsync({
-        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        mediaTypes: ['images'],
         allowsEditing: true,
         aspect: [1, 1],
         quality: 0.8,
@@ -121,79 +119,83 @@ export default function UpdateProfilePictureScreen() {
   const imageSourceUri = selectedUri || getOptimizedImageUrl(user?.profilepic);
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
-      <Animated.View entering={CONTENT_ENTER} style={styles.content}>
-        <View style={styles.imageContainer}>
-          {imageSourceUri ? (
-            <CachedImage
-              source={{ uri: imageSourceUri }}
-              style={[styles.avatar, { borderColor: colors.border }]}
-            />
-          ) : (
-            <View
-              style={[
-                styles.avatarFallback,
-                { backgroundColor: colors.secondary, borderColor: colors.border },
-              ]}
+    <View style={[styles.root, { backgroundColor: colors.background }]}>
+      <StackHeader title='Profile picture' />
+      <View style={styles.container}>
+        <Animated.View entering={CONTENT_ENTER} style={styles.content}>
+          <View style={styles.imageContainer}>
+            {imageSourceUri ? (
+              <CachedImage
+                source={{ uri: imageSourceUri }}
+                style={[styles.avatar, { borderColor: colors.border }]}
+              />
+            ) : (
+              <View
+                style={[
+                  styles.avatarFallback,
+                  { backgroundColor: colors.secondary, borderColor: colors.border },
+                ]}
+              >
+                <Text style={[styles.avatarFallbackText, { color: colors.mutedForeground }]}>
+                  {user?.name?.charAt(0).toUpperCase() || 'U'}
+                </Text>
+              </View>
+            )}
+
+            {isUploading && (
+              <View style={styles.loaderOverlay}>
+                <ActivityIndicator size='large' color={colors.primary} />
+              </View>
+            )}
+          </View>
+
+          <Text style={[styles.title, { color: colors.foreground }]}>Your photo</Text>
+          <Text style={[styles.subtitle, { color: colors.mutedForeground }]}>
+            Pick one from your gallery or take a new one. Friends see it in chats and rooms.
+          </Text>
+
+          <View style={styles.pickerButtons}>
+            <Button
+              variant='outline'
+              style={styles.pickerButton}
+              onPress={handlePickImage}
+              disabled={isUploading}
+              icon={<ImageIcon size={18} color={colors.primary} />}
             >
-              <Text style={[styles.avatarFallbackText, { color: colors.mutedForeground }]}>
-                {user?.name?.charAt(0).toUpperCase() || 'U'}
-              </Text>
-            </View>
-          )}
+              Gallery
+            </Button>
 
-          {isUploading && (
-            <View style={styles.loaderOverlay}>
-              <ActivityIndicator size='large' color={colors.primary} />
-            </View>
-          )}
-        </View>
+            <Button
+              variant='outline'
+              style={styles.pickerButton}
+              onPress={handleTakePhoto}
+              disabled={isUploading}
+              icon={<Camera size={18} color={colors.primary} />}
+            >
+              Camera
+            </Button>
+          </View>
 
-        <Text style={[styles.title, { color: colors.foreground }]}>Update Profile Picture</Text>
-        <Text style={[styles.subtitle, { color: colors.mutedForeground }]}>
-          Choose a modern photo that represents you.
-        </Text>
-
-        <View style={styles.pickerButtons}>
-          <Button
-            variant='outline'
-            style={styles.pickerButton}
-            onPress={handlePickImage}
-            disabled={isUploading}
-            icon={<ImageIcon size={18} color={colors.primary} />}
-          >
-            Gallery
-          </Button>
-
-          <Button
-            variant='outline'
-            style={styles.pickerButton}
-            onPress={handleTakePhoto}
-            disabled={isUploading}
-            icon={<Camera size={18} color={colors.primary} />}
-          >
-            Camera
-          </Button>
-        </View>
-
-        <View style={styles.actionContainer}>
-          <Button
-            variant='default'
-            style={[styles.saveButton, { backgroundColor: colors.primary }]}
-            onPress={handleSave}
-            disabled={!selectedUri || isUploading}
-            isLoading={isUploading}
-            icon={<Check size={18} color={colors.primaryForeground} />}
-          >
-            Save Changes
-          </Button>
-        </View>
-      </Animated.View>
+          <View style={styles.actionContainer}>
+            <Button
+              variant='default'
+              style={styles.saveButton}
+              onPress={handleSave}
+              disabled={!selectedUri || isUploading}
+              isLoading={isUploading}
+              icon={<Check size={18} color={colors.primaryForeground} />}
+            >
+              Save photo
+            </Button>
+          </View>
+        </Animated.View>
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  root: { flex: 1 },
   container: {
     flex: 1,
     alignItems: 'center',
@@ -208,11 +210,6 @@ const styles = StyleSheet.create({
   imageContainer: {
     position: 'relative',
     marginBottom: 28,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.15,
-    shadowRadius: 15,
-    elevation: 10,
   },
   avatar: {
     width: 200,
@@ -233,7 +230,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   loaderOverlay: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: 'rgba(0, 0, 0, 0.4)',
     borderRadius: 100,
     alignItems: 'center',
