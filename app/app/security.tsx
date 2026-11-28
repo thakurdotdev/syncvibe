@@ -40,9 +40,10 @@ import {
   Text,
   View,
 } from 'react-native';
+import { SHEET_CLOSE_WAIT_MS } from '@/lib/motion';
 
 // Lets the sheet finish closing before the system passkey prompt slides up over it.
-const SHEET_CLOSE_DELAY_MS = 350;
+const SHEET_CLOSE_DELAY_MS = SHEET_CLOSE_WAIT_MS + 20;
 
 const formatDate = (value: string) =>
   new Date(value).toLocaleDateString(undefined, {
@@ -370,7 +371,9 @@ export default function SecurityScreen() {
         onRename={() => {
           const passkey = actionsTarget;
           setActionsTarget(null);
-          if (passkey) setTimeout(() => openNameSheet({ mode: 'rename', passkey }), 300);
+          if (passkey) {
+            setTimeout(() => openNameSheet({ mode: 'rename', passkey }), SHEET_CLOSE_WAIT_MS);
+          }
         }}
         onRemove={() => (actionsTarget ? removePasskey(actionsTarget) : Promise.resolve())}
       />

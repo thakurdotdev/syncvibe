@@ -47,7 +47,12 @@ import {
   type Picked,
 } from '@/lib/chatFiles';
 import { putConversationOnScreen, registerConversationScreen } from '@/lib/chatScreen';
-import { BUTTON_PRESS_SCALE, EASE_OUT, ROW_PRESS_SCALE } from '@/lib/motion';
+import {
+  BUTTON_PRESS_SCALE,
+  EASE_OUT,
+  ROW_PRESS_SCALE,
+  SHEET_CLOSE_WAIT_MS as SHEET_CLOSE_MS,
+} from '@/lib/motion';
 import {
   messageStatus,
   previewOf,
@@ -121,9 +126,6 @@ const formatDate = (dateString: string) => {
     year: date.getFullYear() !== today.getFullYear() ? 'numeric' : undefined,
   });
 };
-
-/** How long the bottom sheet takes to close before a picker opens over it. */
-const SHEET_CLOSE_MS = 260;
 
 /** A gap this long starts a new run of messages, even from the same person. */
 const GROUP_GAP_MS = 5 * 60 * 1000;

@@ -1,6 +1,15 @@
-import React, { useEffect, useCallback, useMemo, useRef, useState } from 'react';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   Dimensions,
+  type FlatListProps,
   Keyboard,
   KeyboardAvoidingView,
   type LayoutChangeEvent,
@@ -37,6 +46,11 @@ import {
 } from '@/lib/motion';
 
 const DRAG_REGION_HEIGHT = 72;
+/**
+ * Settling back after a drag that didn't close it: critically damped, so it eases into place.
+ * A bouncier spring had to be clamped at the top, where it stopped dead mid-motion.
+ */
+const SPRING_SETTLE = { ...SPRING_SNAP, duration: 350, dampingRatio: 1 } as const;
 /** A sheet can't be flicked further than this before it dismisses, however tall it is. */
 const MAX_DISMISS_DISTANCE = 220;
 /** Pulling a sheet up past its resting place barely moves it: nothing is underneath to show. */
@@ -50,6 +64,11 @@ interface SwipeableModalProps {
   hideHandle?: boolean;
   backdropOpacity?: number;
   style?: ViewStyle;
+  /**
+   * The content scrolls (with `useScrollView`, or a list reporting `scrollOffset`): pulling down
+   * anywhere on it moves the sheet once it's scrolled to the top. Lists can use `SheetFlatList`
+   * instead, which needs neither.
+   */
   scrollable?: boolean;
   useScrollView?: boolean;
   /** Shared scroll offset for FlatList/ScrollView content rendered by the caller. */
@@ -64,6 +83,40 @@ interface SwipeableModalProps {
   dismissible?: boolean;
 }
 
+/** What a list inside the sheet reports, so a pull at its top can move the sheet. */
+type SheetList = { offset: SharedValue<number>; attached: SharedValue<boolean> };
+const SheetListContext = createContext<SheetList | null>(null);
+
+/**
+ * A FlatList for inside a sheet. Scrolled to its top, pulling down on it drags the sheet down
+ * and away, as native sheets do; scrolled down, the same pull scrolls the list. Outside a sheet
+ * it is an ordinary list.
+ */
+export function SheetFlatList<T>(
+  props: Omit<FlatListProps<T>, 'CellRendererComponent' | 'onScroll' | 'scrollEventThrottle'>
+) {
+  const sheet = useContext(SheetListContext);
+  const unused = useSharedValue(0);
+  const offset = sheet?.offset ?? unused;
+  const attached = sheet?.attached;
+
+  useEffect(() => {
+    if (!attached) return undefined;
+    offset.set(0);
+    attached.set(true);
+    return () => {
+      attached.set(false);
+      offset.set(0);
+    };
+  }, [attached, offset]);
+
+  const onScroll = useAnimatedScrollHandler((event) => {
+    offset.set(event.contentOffset.y);
+  });
+
+  return <Animated.FlatList<T> {...props} onScroll={onScroll} scrollEventThrottle={16} />;
+}
+
 /**
  * Screens keep many closed sheets around, so a closed one holds no shared values, animated styles
  * or gestures. It opens each time `isVisible` turns true and stays closed until then, even if the
@@ -71,8 +124,11 @@ interface SwipeableModalProps {
  */
 /** Longer than any close animation; see `armCloseGuard`. */
 const CLOSE_GUARD_MS = 900;
-/** How long an open waits for the Modal to be shown at its real size before it goes ahead anyway. */
-const READY_FALLBACK_MS = 250;
+/**
+ * How long an open waits for the Modal to be shown at its real size before it goes ahead anyway.
+ * Usually it's ready in a couple of frames; this only bounds the wait a tap can feel.
+ */
+const READY_FALLBACK_MS = 160;
 
 const SwipeableModal: React.FC<SwipeableModalProps> = (props) => {
   const { isVisible } = props;
@@ -130,6 +186,14 @@ const Sheet: React.FC<SwipeableModalProps & { onClosed: () => void }> = ({
   const sheetTop = useSharedValue(0);
   const sheetHeight = useSharedValue(windowHeight);
   const dragEligible = useSharedValue(false);
+  // The touch began on the sheet's top edge (handle, title), which always pulls the sheet.
+  const fromEdge = useSharedValue(false);
+  const listOffset = useSharedValue(0);
+  const listAttached = useSharedValue(false);
+  const sheetList = useMemo(
+    () => ({ offset: listOffset, attached: listAttached }),
+    [listOffset, listAttached]
+  );
   const gestureActive = useSharedValue(false);
   const dragOrigin = useSharedValue(0);
   const closing = useSharedValue(0);
@@ -328,8 +392,14 @@ const Sheet: React.FC<SwipeableModalProps & { onClosed: () => void }> = ({
           'worklet';
           const touch = event.allTouches[0];
           touchStartY.set(touch?.absoluteY ?? 0);
+          const onEdge = !!touch && touch.absoluteY <= sheetTop.get() + DRAG_REGION_HEIGHT;
+          fromEdge.set(onEdge);
+          // A sheet already on its way out can't be caught: its close would finish under the
+          // finger and it would vanish mid-drag.
           dragEligible.set(
-            !!touch && (dragAnywhere || touch.absoluteY <= sheetTop.get() + DRAG_REGION_HEIGHT)
+            !!touch &&
+              closing.get() === 0 &&
+              (onEdge || dragAnywhere || scrollable || listAttached.get())
           );
           gestureActive.set(false);
         })
@@ -344,17 +414,16 @@ const Sheet: React.FC<SwipeableModalProps & { onClosed: () => void }> = ({
           if (!touch) return;
 
           const translationY = touch.absoluteY - touchStartY.get();
-          const isAtTop = activeScrollOffset.get() <= 1;
+          // Content that scrolls keeps the drag until it's back at its top. The top edge always
+          // pulls the sheet, wherever the content is scrolled to.
+          const followsContent = !fromEdge.get() && (scrollable || listAttached.get());
+          const contentOffset = listAttached.get() ? listOffset.get() : activeScrollOffset.get();
+          const atTop = contentOffset <= 1;
 
-          // Let the list own upward scrolling and all drags that begin below its top.
-          // The sheet can take over only for a downward pull from the top edge.
-          if (!scrollable && translationY > 4) {
+          if (translationY > 4 && (!followsContent || atTop)) {
             stateManager.activate();
             gestureActive.set(true);
-          } else if (scrollable && isAtTop && translationY > 4) {
-            stateManager.activate();
-            gestureActive.set(true);
-          } else if (translationY < -4 || (scrollable && !isAtTop)) {
+          } else if (translationY < -4 || (followsContent && !atTop)) {
             stateManager.fail();
           }
         })
@@ -395,9 +464,9 @@ const Sheet: React.FC<SwipeableModalProps & { onClosed: () => void }> = ({
               )
             );
           } else {
-            // Clamped: an overshoot would lift the sheet off the bottom of the screen.
+            // Clamped too, for a hard flick upward: lifting off the bottom would show a gap.
             offset.set(
-              withSpring(0, { ...SPRING_SNAP, overshootClamping: true, velocity: e.velocityY })
+              withSpring(0, { ...SPRING_SETTLE, overshootClamping: true, velocity: e.velocityY })
             );
           }
         }),
@@ -410,7 +479,10 @@ const Sheet: React.FC<SwipeableModalProps & { onClosed: () => void }> = ({
       dragEligible,
       dragOrigin,
       finishClose,
+      fromEdge,
       gestureActive,
+      listAttached,
+      listOffset,
       offset,
       scrollable,
       sheetHeight,
@@ -507,21 +579,23 @@ const Sheet: React.FC<SwipeableModalProps & { onClosed: () => void }> = ({
                   <View style={[styles.handle, { backgroundColor: colors.mutedForeground }]} />
                 </View>
               )}
-              {scrollable && useScrollView ? (
-                <Animated.ScrollView
-                  onScroll={internalScrollHandler}
-                  scrollEventThrottle={16}
-                  style={styles.scrollView}
-                  contentContainerStyle={styles.scrollContent}
-                  showsVerticalScrollIndicator={false}
-                  keyboardShouldPersistTaps='handled'
-                  keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
-                >
-                  {children}
-                </Animated.ScrollView>
-              ) : (
-                children
-              )}
+              <SheetListContext.Provider value={sheetList}>
+                {scrollable && useScrollView ? (
+                  <Animated.ScrollView
+                    onScroll={internalScrollHandler}
+                    scrollEventThrottle={16}
+                    style={styles.scrollView}
+                    contentContainerStyle={styles.scrollContent}
+                    showsVerticalScrollIndicator={false}
+                    keyboardShouldPersistTaps='handled'
+                    keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+                  >
+                    {children}
+                  </Animated.ScrollView>
+                ) : (
+                  children
+                )}
+              </SheetListContext.Provider>
             </Animated.View>
           </GestureDetector>
         </KeyboardAvoidingView>

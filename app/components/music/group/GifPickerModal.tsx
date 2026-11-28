@@ -1,20 +1,12 @@
 import PressableScale from '@/components/ui/PressableScale';
 import { fetchTrendingMedia, searchMedia, type KlipyMediaItem, type MediaType } from '@/api/gifs';
-import SwipeableModal from '@/components/SwipeableModal';
+import SwipeableModal, { SheetFlatList } from '@/components/SwipeableModal';
 import { Tabs, type TabItem } from '@/components/ui/tabs';
 import { useTheme } from '@/context/ThemeContext';
 import { Feather } from '@expo/vector-icons';
 import type { ImageLoadEventData } from 'expo-image';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  ActivityIndicator,
-  Dimensions,
-  FlatList,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { ActivityIndicator, Dimensions, StyleSheet, Text, TextInput, View } from 'react-native';
 import { CachedImage } from '@/components/ui/CachedImage';
 
 const COLUMN_GAP = 8;
@@ -402,7 +394,7 @@ export const GifPickerModal: React.FC<GifPickerModalProps> = ({ isOpen, onClose,
             )}
           </View>
         ) : (
-          <FlatList
+          <SheetFlatList
             key={`grid-${numColumns}`}
             data={items}
             renderItem={renderItem}
