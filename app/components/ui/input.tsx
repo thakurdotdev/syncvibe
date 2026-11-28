@@ -44,6 +44,8 @@ const Input = forwardRef<TextInput, InputProps>(
       iconClassName,
       labelText,
       placeholderTextColor,
+      onFocus,
+      onBlur,
       ...props
     },
     ref
@@ -166,7 +168,10 @@ const Input = forwardRef<TextInput, InputProps>(
                 color: props.editable === false ? colors.mutedForeground : colors.foreground,
                 flex: 1,
                 minWidth: 0,
-                height: sizeStyles.height,
+                // A multiline field grows with its text instead of scrolling inside one line.
+                ...(props.multiline
+                  ? { minHeight: sizeStyles.height }
+                  : { height: sizeStyles.height }),
                 paddingLeft: leftIcon ? sizeStyles.height : sizeStyles.paddingHorizontal,
                 paddingRight: rightIcon ? sizeStyles.height : sizeStyles.paddingHorizontal,
                 fontSize: sizeStyles.fontSize,
@@ -177,15 +182,17 @@ const Input = forwardRef<TextInput, InputProps>(
             ]}
             placeholderTextColor={placeholderTextColor || defaultPlaceholderColor}
             className={cn('flex-1 outline-none', props.editable === false && 'opacity-70')}
+            {...props}
+            // After the spread: a caller's own handlers used to replace these, and the field
+            // never showed that it had focus.
             onFocus={(e) => {
               setIsFocused(true);
-              props.onFocus && props.onFocus(e);
+              onFocus?.(e);
             }}
             onBlur={(e) => {
               setIsFocused(false);
-              props.onBlur && props.onBlur(e);
+              onBlur?.(e);
             }}
-            {...props}
           />
 
           {rightIcon && (
