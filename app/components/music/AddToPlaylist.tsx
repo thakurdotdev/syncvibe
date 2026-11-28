@@ -3,11 +3,11 @@ import { usePlaylistState } from '@/stores/playerStore';
 import { Song } from '@/types/song';
 import useApi from '@/utils/hooks/useApi';
 import { useTheme } from '@/context/ThemeContext';
+import { toast } from '@/context/ToastContext';
 import { MaterialIcons } from '@expo/vector-icons';
 import React, { useState, useEffect } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   FlatList,
   NativeScrollEvent,
   NativeSyntheticEvent,
@@ -118,7 +118,9 @@ const AddToPlaylist: React.FC<AddToPlaylistProps> = ({ dialogOpen, setDialogOpen
         setNewPlaylistName('');
       }
     } catch (error: any) {
-      Alert.alert(error.response?.data.message || 'Failed to create playlist');
+      toast(error.response?.data.message || "Couldn't create the playlist. Try again.", {
+        type: 'error',
+      });
     } finally {
       setLoading(false);
     }
@@ -139,7 +141,7 @@ const AddToPlaylist: React.FC<AddToPlaylistProps> = ({ dialogOpen, setDialogOpen
         await getPlaylists();
       }
     } catch (error: any) {
-      Alert.alert(error.response?.data.message || 'Failed to add song to playlist');
+      toast(error.response?.data.message || "Couldn't add the song. Try again.", { type: 'error' });
       setSelectedPlaylistId(null);
     } finally {
       setAddingSong(false);

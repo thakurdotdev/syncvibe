@@ -8,6 +8,7 @@ import { RoomScreen } from '@/components/music/room/RoomScreen';
 import { RoomsWelcome } from '@/components/music/room/RoomsWelcome';
 import { useMyRooms } from '@/components/music/room/useMyRooms';
 import { TabHeader, useTopBarScroll } from '@/components/ui/AppHeader';
+import { ConfirmSheet } from '@/components/ui/ConfirmSheet';
 import { TabLoading } from '@/components/ui/TabLoading';
 import { TabSafeAreaView } from '@/components/ui/TabSafeAreaView';
 import { startRoomFromMusic } from '@/lib/roomSeed';
@@ -18,7 +19,7 @@ import { useUser } from '@/context/UserContext';
 import { useGroupInviteStore } from '@/stores/groupMusic/groupInviteStore';
 import { useGroupSessionStore } from '@/stores/groupMusic/groupSessionStore';
 import { useCallback, useState } from 'react';
-import { ActivityIndicator, Alert, Share, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Share, StyleSheet, Text, View } from 'react-native';
 
 function Reconnecting() {
   const { colors } = useTheme();
@@ -65,16 +66,10 @@ export default function RoomsTab() {
     }).catch(() => {});
   }, [currentGroup]);
 
-  const confirmLeave = useCallback(() => {
-    Alert.alert(
-      'Leave room?',
-      `You'll stop listening along in ${currentGroup?.name || 'this room'}.`,
-      [
-        { text: 'Stay', style: 'cancel' },
-        { text: 'Leave', style: 'destructive', onPress: leaveGroup },
-      ]
-    );
-  }, [currentGroup, leaveGroup]);
+  const [confirmingLeave, setConfirmingLeave] = useState(false);
+  const confirmLeave = useCallback(() => setConfirmingLeave(true), []);
+  // The room ended (or you were removed) while the question was open: nothing left to leave.
+  if (confirmingLeave && !currentGroup) setConfirmingLeave(false);
 
   // Signed out only for a moment: the auth gate sends you to sign in.
   if (!user) return <TabLoading title='Rooms' />;
@@ -152,6 +147,18 @@ export default function RoomsTab() {
         )}
 
         <GlobalSoundAnimation currentUserId={user?.userid} />
+
+        <ConfirmSheet
+          isVisible={confirmingLeave}
+          onClose={() => setConfirmingLeave(false)}
+          onConfirm={leaveGroup}
+          icon='log-out'
+          destructive
+          title='Leave room?'
+          description={`You'll stop listening along in ${currentGroup?.name || 'this room'}.`}
+          confirmLabel='Leave'
+          cancelLabel='Stay'
+        />
       </TabSafeAreaView>
     </View>
   );
