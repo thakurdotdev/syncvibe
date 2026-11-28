@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { DECK_CLEARANCE } from '@/components/music/UnifiedBottomDeck';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -51,6 +51,43 @@ const ConversationSkeleton = ({ color }: { color: string }) => (
     ))}
   </View>
 );
+
+/**
+ * One conversation in the list. Memoised with its own tap handlers, so a draft, a typing dot or a
+ * new message elsewhere redraws only the rows it changes, not the whole list on coming back.
+ */
+const ConversationRow = memo(function ConversationRow({
+  conversation,
+  meId,
+  isOnline,
+  isTyping,
+  draft,
+}: {
+  conversation: Conversation;
+  meId: number | null;
+  isOnline: boolean;
+  isTyping: boolean;
+  draft?: string;
+}) {
+  const { id } = conversation;
+  const open = useCallback(() => openConversation(id), [id]);
+  // Starts loading the messages while the finger is still down.
+  const preload = useCallback(() => void loadThread(id), [id]);
+  return (
+    <ChatListItem
+      user={conversation.peer}
+      lastMessage={previewOf(conversation.lastMessage, meId)}
+      updatedAt={conversation.lastMessageAt ?? undefined}
+      isOnline={isOnline}
+      isTyping={isTyping}
+      unreadCount={conversation.unreadCount}
+      muted={conversation.muted}
+      draft={draft}
+      onPress={open}
+      onPressIn={preload}
+    />
+  );
+});
 
 const ChatListScreen: React.FC = () => {
   const { user } = useUser();
@@ -119,18 +156,12 @@ const ChatListScreen: React.FC = () => {
 
   const renderConversation = useCallback(
     ({ item }: { item: Conversation }) => (
-      <ChatListItem
-        user={item.peer}
-        lastMessage={previewOf(item.lastMessage, meId)}
-        updatedAt={item.lastMessageAt ?? undefined}
+      <ConversationRow
+        conversation={item}
+        meId={meId}
         isOnline={Boolean(presence[item.peer.userid])}
         isTyping={Boolean(typing[item.id])}
-        unreadCount={item.unreadCount}
-        muted={item.muted}
         draft={drafts[item.id]}
-        onPress={() => openConversation(item.id)}
-        // Starts loading the messages while the finger is still down.
-        onPressIn={() => void loadThread(item.id)}
       />
     ),
     [meId, presence, typing, drafts]
@@ -143,26 +174,41 @@ const ChatListScreen: React.FC = () => {
     [startWith]
   );
 
-  const empty =
-    !term && !loaded ? (
-      <ConversationSkeleton color={colors.muted} />
-    ) : (
-      <View style={styles.emptyContainer}>
-        {searching ? (
-          <ActivityIndicator size='small' color={colors.primary} />
-        ) : (
-          <>
-            <Ionicons name='chatbubble-ellipses-outline' size={48} color={colors.mutedForeground} />
-            <Text style={[styles.emptyTitle, { color: colors.mutedForeground }]}>
-              {term ? 'No one found' : 'No conversations yet'}
-            </Text>
-            <Text style={[styles.emptySubtitle, { color: colors.mutedForeground }]}>
-              {term ? 'Try a different name' : 'Search for someone to start messaging'}
-            </Text>
-          </>
-        )}
-      </View>
-    );
+  // Kept apart, and the list's own one memoised: a new element on every keystroke would redraw
+  // the conversation list while it waits hidden under the search results.
+  const conversationsEmpty = useMemo(
+    () =>
+      loaded ? (
+        <View style={styles.emptyContainer}>
+          <Ionicons name='chatbubble-ellipses-outline' size={48} color={colors.mutedForeground} />
+          <Text style={[styles.emptyTitle, { color: colors.mutedForeground }]}>
+            No conversations yet
+          </Text>
+          <Text style={[styles.emptySubtitle, { color: colors.mutedForeground }]}>
+            Search for someone to start messaging
+          </Text>
+        </View>
+      ) : (
+        <ConversationSkeleton color={colors.muted} />
+      ),
+    [loaded, colors.mutedForeground, colors.muted]
+  );
+
+  const searchEmpty = (
+    <View style={styles.emptyContainer}>
+      {searching ? (
+        <ActivityIndicator size='small' color={colors.primary} />
+      ) : (
+        <>
+          <Ionicons name='chatbubble-ellipses-outline' size={48} color={colors.mutedForeground} />
+          <Text style={[styles.emptyTitle, { color: colors.mutedForeground }]}>No one found</Text>
+          <Text style={[styles.emptySubtitle, { color: colors.mutedForeground }]}>
+            Try a different name
+          </Text>
+        </>
+      )}
+    </View>
+  );
 
   if (!user) {
     // Signed out only for a moment: the auth gate sends you to sign in.
@@ -198,25 +244,27 @@ const ChatListScreen: React.FC = () => {
             contentContainerStyle={styles.listContent}
             keyboardShouldPersistTaps='handled'
             showsVerticalScrollIndicator={false}
-            ListEmptyComponent={empty}
+            ListEmptyComponent={searchEmpty}
           />
-        ) : (
-          <Animated.FlatList
-            ref={listRef}
-            onScroll={onScroll}
-            scrollEventThrottle={16}
-            data={conversations}
-            keyExtractor={(item) => `conversation-${item.id}`}
-            renderItem={renderConversation}
-            contentContainerStyle={styles.listContent}
-            showsVerticalScrollIndicator={false}
-            refreshing={refreshing}
-            onRefresh={handleRefresh}
-            ListEmptyComponent={empty}
-            initialNumToRender={12}
-            windowSize={10}
-          />
-        )}
+        ) : null}
+        {/* Hidden, not unmounted, while searching: building it again on Cancel made the header's
+            animation stutter, and it keeps its scroll position. */}
+        <Animated.FlatList
+          ref={listRef}
+          style={term ? styles.hidden : undefined}
+          onScroll={onScroll}
+          scrollEventThrottle={16}
+          data={conversations}
+          keyExtractor={(item) => `conversation-${item.id}`}
+          renderItem={renderConversation}
+          contentContainerStyle={styles.listContent}
+          showsVerticalScrollIndicator={false}
+          refreshing={refreshing}
+          onRefresh={handleRefresh}
+          ListEmptyComponent={conversationsEmpty}
+          initialNumToRender={12}
+          windowSize={10}
+        />
       </TabSafeAreaView>
     </View>
   );
@@ -224,6 +272,7 @@ const ChatListScreen: React.FC = () => {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
+  hidden: { display: 'none' },
   listContent: { paddingBottom: DECK_CLEARANCE, paddingTop: 4 },
   emptyContainer: { alignItems: 'center', justifyContent: 'center', paddingVertical: 60 },
   emptyTitle: { fontSize: 16, fontWeight: '600', marginTop: 16 },

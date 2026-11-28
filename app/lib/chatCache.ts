@@ -18,6 +18,8 @@ const MAX_MESSAGES = 40;
 /** AsyncStorage keeps all of the app's values in one small database; this stays well inside it. */
 const MAX_CHARS = 1_500_000;
 const WRITE_DELAY_MS = 1500;
+/** Saved by then even if the phone never goes idle. */
+const IDLE_TIMEOUT_MS = 3000;
 
 export interface CachedThread {
   messages: ChatMessage[];
@@ -90,31 +92,45 @@ export const restoreChatCache = async (userId: number): Promise<void> => {
 /** Saves a short while after the list or a conversation changes. Returns what stops it. */
 export const startChatCache = (userId: number): (() => void) => {
   let timer: ReturnType<typeof setTimeout> | null = null;
+  let idle: ReturnType<typeof requestIdleCallback> | null = null;
   let stopped = false;
 
-  const write = () => {
+  const cancel = () => {
     if (timer) clearTimeout(timer);
+    if (idle != null) cancelIdleCallback(idle);
     timer = null;
+    idle = null;
+  };
+
+  const write = () => {
+    cancel();
     if (stopped || store().meId !== userId) return;
     const json = snapshot(userId);
     if (json) AsyncStorage.setItem(KEY, json).catch(() => {});
+  };
+
+  // Turning the chats into text takes a while: it waits for a moment when nothing is moving on
+  // screen, so it doesn't land in the middle of going back or scrolling.
+  const writeWhenIdle = () => {
+    timer = null;
+    idle = requestIdleCallback(write, { timeout: IDLE_TIMEOUT_MS });
   };
 
   const unsubscribe = useChatStore.subscribe((state, previous) => {
     if (state.conversations === previous.conversations && state.threads === previous.threads) {
       return;
     }
-    if (timer) clearTimeout(timer);
-    timer = setTimeout(write, WRITE_DELAY_MS);
+    cancel();
+    timer = setTimeout(writeWhenIdle, WRITE_DELAY_MS);
   });
   // Android may end the app once it's in the background: whatever is waiting is written now.
   const appState = AppState.addEventListener('change', (state) => {
-    if (state !== 'active' && timer) write();
+    if (state !== 'active' && (timer || idle != null)) write();
   });
 
   return () => {
     stopped = true;
-    if (timer) clearTimeout(timer);
+    cancel();
     unsubscribe();
     appState.remove();
   };

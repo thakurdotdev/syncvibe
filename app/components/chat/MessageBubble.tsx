@@ -39,8 +39,17 @@ interface MessageBubbleProps {
   onRetry: (message: ChatMessage) => void;
 }
 
-const formatTime = (dateString: string) =>
-  new Date(dateString).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+/** Formatting a time is slow on the phone, and each bubble's is drawn again and again. */
+const times = new Map<string, string>();
+const formatTime = (dateString: string) => {
+  let time = times.get(dateString);
+  if (time == null) {
+    if (times.size > 2000) times.clear();
+    time = new Date(dateString).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    times.set(dateString, time);
+  }
+  return time;
+};
 
 const formatDuration = (seconds = 0) =>
   `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
