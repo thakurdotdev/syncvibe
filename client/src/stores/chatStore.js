@@ -18,6 +18,16 @@ const activityTime = (conversation) =>
 
 const sortConversations = (list) => [...list].sort((a, b) => activityTime(b) - activityTime(a));
 
+/**
+ * A message from a fresh page, keeping the one already held when nothing about it changed: the
+ * same object means its row isn't drawn again, so reopening a chat doesn't redraw every bubble.
+ */
+const fromPage = (held, fresh) => {
+  if (!held) return fresh;
+  const { localUrl, ...rest } = held;
+  return JSON.stringify(rest) === JSON.stringify(fresh) ? held : { ...fresh, localUrl };
+};
+
 const isPending = (message) => message.id == null;
 
 /** Server messages in id order, then the ones still being sent in the order they were written. */
@@ -99,8 +109,15 @@ export const useChatStore = create((set, get) => ({
       );
       const presence = { ...state.presence };
       for (const c of list) presence[c.peer.userid] = c.peer.online;
+      // Unchanged conversations keep their object, so a refresh (every reconnect) redraws only
+      // the rows that changed.
+      const held = new Map(state.conversations.map((c) => [c.id, c]));
+      const fresh = list.map((c) => {
+        const before = held.get(c.id);
+        return before && JSON.stringify(before) === JSON.stringify(c) ? before : c;
+      });
       return {
-        conversations: sortConversations([...list, ...opened]),
+        conversations: sortConversations([...fresh, ...opened]),
         conversationsLoaded: true,
         presence,
       };
@@ -138,7 +155,7 @@ export const useChatStore = create((set, get) => ({
       const firstId = page.messages[0]?.id ?? Infinity;
       const overlaps = loaded.length > 0 && page.hasMore && loaded.some((m) => m.id >= firstId);
       const older = overlaps ? loaded.filter((m) => m.id < firstId) : [];
-      const local = new Map(thread.messages.map((m) => [m.clientId, m.localUrl]));
+      const known = new Map(thread.messages.map((m) => [m.clientId, m]));
 
       return {
         threads: {
@@ -149,7 +166,7 @@ export const useChatStore = create((set, get) => ({
             hasMore: overlaps ? thread.hasMore : page.hasMore,
             messages: [
               ...older,
-              ...page.messages.map((m) => ({ ...m, localUrl: local.get(m.clientId) })),
+              ...page.messages.map((m) => fromPage(known.get(m.clientId), m)),
               ...stillSending,
             ],
           },
