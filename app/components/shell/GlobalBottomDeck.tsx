@@ -1,6 +1,7 @@
 import { UnifiedBottomDeck } from '@/components/music/UnifiedBottomDeck';
 import { useTheme } from '@/context/ThemeContext';
 import { useUser } from '@/context/UserContext';
+import { traceMark } from '@/lib/perfTrace';
 import { useKeyboardVisible } from '@/hooks/useKeyboardVisible';
 import { useSegments } from 'expo-router';
 import { memo, useEffect, useState } from 'react';
@@ -43,6 +44,7 @@ function GlobalBottomDeck() {
   useEffect(() => {
     if (isTabRoot) setLastTab(activeTab);
   }, [isTabRoot, activeTab]);
+  traceMark('deck-render');
   const keyboardVisible = useKeyboardVisible();
   // Step aside while typing so the deck never sits on top of a composer or search field.
   const visible = !keyboardVisible && (inTabs || DECK_PAGES.has(segments[0] ?? ''));

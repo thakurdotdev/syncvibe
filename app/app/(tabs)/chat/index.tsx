@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { DECK_CLEARANCE } from '@/components/music/UnifiedBottomDeck';
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -21,6 +21,7 @@ import ChatListItem from '@/components/chat/ChatListItem';
 import { TabHeader, useTopBarScroll } from '@/components/ui/AppHeader';
 import Animated from 'react-native-reanimated';
 import { loadThread, openConversationWith, refreshConversations } from '@/lib/chat';
+import { traceMark } from '@/lib/perfTrace';
 import { openConversation } from '@/lib/chatScreen';
 import { useChatDraftStore } from '@/stores/chatDraftStore';
 import { previewOf, useChatStore, type Conversation } from '@/stores/chatStore';
@@ -93,6 +94,13 @@ const ChatListScreen: React.FC = () => {
   const api = useApi();
   const { colors } = useTheme();
 
+  traceMark('list-render');
+  useFocusEffect(
+    useCallback(() => {
+      traceMark('list-focus');
+      requestAnimationFrame(() => traceMark('list-frame'));
+    }, [])
+  );
   const meId = useChatStore((s) => s.meId);
   const conversations = useChatStore((s) => s.conversations);
   const loaded = useChatStore((s) => s.conversationsLoaded);

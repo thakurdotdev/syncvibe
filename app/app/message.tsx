@@ -47,6 +47,7 @@ import {
   type Picked,
 } from '@/lib/chatFiles';
 import { putConversationOnScreen, registerConversationScreen } from '@/lib/chatScreen';
+import { traceMark, traceStart } from '@/lib/perfTrace';
 import {
   BUTTON_PRESS_SCALE,
   EASE_OUT,
@@ -71,6 +72,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
   AppState,
+  BackHandler,
   FlatList,
   Keyboard,
   Platform,
@@ -226,7 +228,10 @@ const ChatWithUser = () => {
   useFocusEffect(
     useCallback(() => {
       setFocused(true);
-      return () => setFocused(false);
+      return () => {
+        traceMark('blur');
+        setFocused(false);
+      };
     }, [])
   );
   useEffect(() => {
@@ -854,13 +859,41 @@ const ChatWithUser = () => {
   )?.emoji;
   const loading = thread.status === 'loading' || thread.status === 'idle';
 
+  // Going back has been seen to freeze for seconds: time it (lib/perfTrace) to find out why.
+  const startBackTrace = useCallback(() => {
+    const list = messagesRef.current;
+    const count = (test: (m: ChatMessage) => boolean) => list.filter(test).length;
+    traceStart(
+      'chat-back',
+      `messages ${list.length}, gifs ${count((m) => m.type === 'gif')}, photos ${count(
+        (m) => m.type !== 'gif' && (m.attachment?.kind ?? 'image') === 'image' && !!m.attachment
+      )}, videos ${count((m) => m.attachment?.kind === 'video')}, audio ${count(
+        (m) => m.attachment?.kind === 'audio'
+      )}, songs ${count((m) => m.type === 'song')}, keyboard ${Keyboard.isVisible()}`
+    );
+  }, []);
+  const goBack = useCallback(() => {
+    startBackTrace();
+    traceMark('press');
+    router.back();
+  }, [startBackTrace]);
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      startBackTrace();
+      traceMark('system-back');
+      return false;
+    });
+    return () => sub.remove();
+  }, [startBackTrace]);
+  useEffect(() => () => traceMark('chat-unmount'), []);
+
   return (
     <SafeAreaView
       style={[styles.container, { backgroundColor: colors.background }]}
       edges={['top']}
     >
       <MessageHeader
-        onBack={() => router.back()}
+        onBack={goBack}
         onOpenProfile={conversation ? handleOpenProfile : undefined}
         onSearch={
           conversation
@@ -1462,6 +1495,7 @@ const ConversationScreen = () => {
   useEffect(() => {
     const unregister = registerConversationScreen();
     return () => {
+      traceMark('screen-unmount');
       unregister();
       useChatStore.getState().setActive(null);
     };
