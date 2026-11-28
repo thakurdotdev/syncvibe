@@ -1,15 +1,18 @@
-import PressableScale from '@/components/ui/PressableScale';
-import { Ionicons } from '@expo/vector-icons';
-import { CameraView, Camera as ExpoCamera, FlashMode, useCameraPermissions } from 'expo-camera';
-import React, { useEffect, useState } from 'react';
-import { SafeAreaView, StyleSheet, Text, View } from 'react-native';
+import { DECK_CLEARANCE } from '@/components/music/UnifiedBottomDeck';
+import { HeaderOrb, StackHeader } from '@/components/ui/AppHeader';
+import { Button } from '@/components/ui/button';
 import { useTheme } from '@/context/ThemeContext';
-import Animated, { FadeIn } from 'react-native-reanimated';
-import { EASE_OUT } from '@/lib/motion';
-import { BlurView } from 'expo-blur';
+import { CONTENT_IN } from '@/lib/motion';
+import { Ionicons } from '@expo/vector-icons';
+import { CameraView, useCameraPermissions } from 'expo-camera';
+import React, { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Linking, StyleSheet, Text, View } from 'react-native';
+import Animated from 'react-native-reanimated';
 
-const RESULT_ENTER = FadeIn.duration(200).easing(EASE_OUT);
-
+/**
+ * Scans a room's QR code. Shown in place of the Rooms tab (not pushed), so it brings its own
+ * header; the bottom bar stays over the lower part of the camera, and the frame sits above it.
+ */
 const QRScannerScreen = ({
   onScanComplete,
   onClose,
@@ -18,383 +21,197 @@ const QRScannerScreen = ({
   onClose: () => void;
 }) => {
   const { colors } = useTheme();
-  const [hasPermission, setHasPermission] = useState<null | boolean>(null);
-  const [scanned, setScanned] = useState(false);
-  const [flashMode, setFlashMode] = useState<FlashMode>('off');
-  const [scannedData, setScannedData] = useState<string | null>(null);
-  const [isCameraActive, setIsCameraActive] = useState(true);
   const [permission, requestPermission] = useCameraPermissions();
+  const [torch, setTorch] = useState(false);
+  const [scannedData, setScannedData] = useState<string | null>(null);
+  // The camera reports the same code many times a second; the first one wins.
+  const scannedRef = useRef(false);
+  const asked = useRef(false);
 
+  // You tapped Scan to get here, so ask straight away rather than behind another button.
   useEffect(() => {
-    (async () => {
-      const { status } = await requestPermission();
-      setHasPermission(status === 'granted');
-    })();
+    if (!permission || permission.granted || asked.current || !permission.canAskAgain) return;
+    asked.current = true;
+    void requestPermission();
+  }, [permission, requestPermission]);
 
-    return () => {
-      setIsCameraActive(false);
-    };
-  }, []);
+  const handleBarCodeScanned = ({ data }: { data: string }) => {
+    if (scannedRef.current) return;
+    scannedRef.current = true;
+    setTorch(false);
+    setScannedData(data);
+  };
 
-  if (!permission?.granted) {
+  const resetScanner = () => {
+    scannedRef.current = false;
+    setScannedData(null);
+  };
+
+  const header = (
+    <StackHeader
+      title={scannedData ? 'Room code found' : 'Scan a room code'}
+      onBack={onClose}
+      right={
+        permission?.granted && !scannedData ? (
+          <HeaderOrb
+            icon={torch ? 'flash' : 'flash-outline'}
+            label={torch ? 'Turn off the flashlight' : 'Turn on the flashlight'}
+            onPress={() => setTorch((on) => !on)}
+          />
+        ) : undefined
+      }
+    />
+  );
+
+  if (!permission) {
     return (
-      <View style={[styles.container, { backgroundColor: colors.background }]}>
-        <View style={styles.permissionContainer}>
-          <Text style={[styles.permissionText, { color: colors.foreground }]}>
-            We need your permission to access the camera
-          </Text>
-          <PressableScale
-            style={[styles.button, { backgroundColor: colors.primary }]}
-            onPress={requestPermission}
-          >
-            <Text style={[styles.buttonText, { color: colors.foreground }]}>Grant Permission</Text>
-          </PressableScale>
-          <PressableScale
-            style={[styles.button, styles.cancelButton, { backgroundColor: colors.secondary }]}
-            onPress={onClose}
-          >
-            <Text style={[styles.buttonText, { color: colors.foreground }]}>Cancel</Text>
-          </PressableScale>
-        </View>
+      <View style={[styles.root, { backgroundColor: colors.background }]}>
+        {header}
+        <ActivityIndicator style={styles.loading} color={colors.mutedForeground} />
       </View>
     );
   }
 
-  const handleBarCodeScanned = ({ type, data }: { type: string; data: string }) => {
-    if (!scanned && isCameraActive) {
-      setScanned(true);
-      setScannedData(data);
-      setIsCameraActive(false);
-    }
-  };
-
-  const resetScanner = () => {
-    setScanned(false);
-    setScannedData(null);
-    setIsCameraActive(true);
-  };
-
-  const toggleFlash = () => {
-    setFlashMode(flashMode === 'off' ? 'on' : 'off');
-  };
-
-  const handleClose = () => {
-    setIsCameraActive(false);
-    onClose();
-  };
-
-  if (hasPermission === null) {
+  if (!permission.granted) {
+    const blocked = !permission.canAskAgain;
     return (
-      <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
-        <View style={styles.loadingContainer}>
-          <Text style={[styles.statusText, { color: colors.foreground }]}>
-            Requesting camera permission...
+      <View style={[styles.root, { backgroundColor: colors.background }]}>
+        {header}
+        <Animated.View entering={CONTENT_IN} style={styles.message}>
+          <Ionicons name='camera-outline' size={40} color={colors.mutedForeground} />
+          <Text style={[styles.title, { color: colors.foreground }]}>Camera needed</Text>
+          <Text style={[styles.text, { color: colors.mutedForeground }]}>
+            {blocked
+              ? 'Camera access is off for SyncVibe. Turn it on in Settings to scan a room code.'
+              : 'SyncVibe uses the camera only to read the code, and only while this is open.'}
           </Text>
-        </View>
-      </SafeAreaView>
-    );
-  }
-
-  if (hasPermission === false) {
-    return (
-      <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
-        <View style={styles.permissionContainer}>
-          <Text style={[styles.statusText, { color: colors.foreground }]}>
-            Camera access denied
-          </Text>
-          <PressableScale
-            style={[styles.button, { backgroundColor: colors.primary }]}
-            onPress={requestPermission}
-          >
-            <Text style={[styles.buttonText, { color: colors.foreground }]}>
-              Request Permission
-            </Text>
-          </PressableScale>
-          <PressableScale
-            style={[styles.button, styles.cancelButton, { backgroundColor: colors.secondary }]}
-            onPress={onClose}
-          >
-            <Text style={[styles.buttonText, { color: colors.foreground }]}>Cancel</Text>
-          </PressableScale>
-        </View>
-      </SafeAreaView>
-    );
-  }
-
-  if (scanned && scannedData) {
-    return (
-      <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
-        <Animated.View entering={RESULT_ENTER} style={styles.resultScreen}>
-          <View style={[styles.resultHeader, { borderBottomColor: colors.border }]}>
-            <Text style={[styles.headerTitle, { color: colors.foreground }]}>QR Code Scanned</Text>
-            <PressableScale style={styles.closeButton} onPress={handleClose}>
-              <Ionicons name='close' size={24} color={colors.foreground} />
-            </PressableScale>
-          </View>
-
-          <View style={styles.resultContent}>
-            <Ionicons
-              name='checkmark-circle'
-              size={60}
-              color={colors.primary}
-              style={styles.successIcon}
-            />
-            <Text style={[styles.resultMessage, { color: colors.foreground }]}>
-              QR code detected successfully!
-            </Text>
-
-            <PressableScale
-              style={[styles.joinButton, { backgroundColor: colors.primary }]}
-              onPress={() => {
-                onScanComplete(scannedData);
-                handleClose();
-              }}
+          <View style={styles.actions}>
+            <Button
+              size='lg'
+              onPress={blocked ? () => void Linking.openSettings() : () => void requestPermission()}
             >
-              <Text style={[styles.buttonText, { color: colors.foreground }]}>Join Group</Text>
-            </PressableScale>
-
-            <PressableScale
-              style={[styles.button, styles.cancelButton, { backgroundColor: colors.secondary }]}
-              onPress={resetScanner}
-            >
-              <Text style={[styles.buttonText, { color: colors.foreground }]}>Scan Again</Text>
-            </PressableScale>
+              {blocked ? 'Open Settings' : 'Allow camera'}
+            </Button>
+            <Button size='lg' variant='ghost' onPress={onClose}>
+              Not now
+            </Button>
           </View>
         </Animated.View>
-      </SafeAreaView>
+      </View>
+    );
+  }
+
+  if (scannedData) {
+    return (
+      <View style={[styles.root, { backgroundColor: colors.background }]}>
+        {header}
+        <Animated.View entering={CONTENT_IN} style={styles.message}>
+          <Ionicons name='checkmark-circle' size={56} color={colors.foreground} />
+          <Text style={[styles.title, { color: colors.foreground }]}>Ready to join</Text>
+          <Text style={[styles.text, { color: colors.mutedForeground }]}>
+            Join the room to listen along with everyone in it.
+          </Text>
+          <View style={styles.actions}>
+            <Button
+              size='lg'
+              onPress={() => {
+                onScanComplete(scannedData);
+                onClose();
+              }}
+            >
+              Join room
+            </Button>
+            <Button size='lg' variant='ghost' onPress={resetScanner}>
+              Scan again
+            </Button>
+          </View>
+        </Animated.View>
+      </View>
     );
   }
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
-      <View style={[styles.header, { borderBottomColor: colors.border }]}>
-        <Text style={[styles.headerTitle, { color: colors.foreground }]}>QR Scanner</Text>
-        <PressableScale style={styles.closeButton} onPress={handleClose}>
-          <Ionicons name='close' size={24} color={colors.foreground} />
-        </PressableScale>
-      </View>
-
-      <View style={styles.scannerContainer}>
+    <View style={[styles.root, { backgroundColor: colors.background }]}>
+      {header}
+      <View style={styles.cameraWrap}>
         <CameraView
-          style={styles.camera}
-          onBarcodeScanned={scanned ? undefined : handleBarCodeScanned}
-          barcodeScannerSettings={{
-            barcodeTypes: ['qr'],
-          }}
-          enableTorch={flashMode === 'on'}
-          facing={'back'}
-          flash={flashMode}
-        >
-          <View style={[styles.overlay, { backgroundColor: `rgba(0,0,0,0.5)` }]}>
-            <View style={styles.unfilled} />
-            <View style={styles.rowContainer}>
-              <View style={styles.unfilled} />
-              <View style={styles.scanner}>
-                <View style={[styles.cornerTL, styles.corner, { borderColor: colors.primary }]} />
-                <View style={[styles.cornerTR, styles.corner, { borderColor: colors.primary }]} />
-                <View style={[styles.cornerBL, styles.corner, { borderColor: colors.primary }]} />
-                <View style={[styles.cornerBR, styles.corner, { borderColor: colors.primary }]} />
-              </View>
-              <View style={styles.unfilled} />
-            </View>
-            <View style={styles.unfilled} />
+          style={StyleSheet.absoluteFill}
+          onBarcodeScanned={handleBarCodeScanned}
+          barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
+          enableTorch={torch}
+          facing='back'
+        />
+        {/* The frame is centred in the part of the camera the bottom bar leaves clear. */}
+        <View style={[styles.overlay, { paddingBottom: DECK_CLEARANCE }]} pointerEvents='none'>
+          <View style={styles.frame}>
+            <View style={[styles.corner, styles.cornerTL]} />
+            <View style={[styles.corner, styles.cornerTR]} />
+            <View style={[styles.corner, styles.cornerBL]} />
+            <View style={[styles.corner, styles.cornerBR]} />
           </View>
-        </CameraView>
+          <Text style={styles.hint}>Point at the QR code on the host&apos;s screen</Text>
+        </View>
       </View>
-
-      <BlurView intensity={20} style={[styles.controlsContainer, { backgroundColor: colors.card }]}>
-        <PressableScale style={styles.iconButton} onPress={toggleFlash}>
-          <Ionicons
-            name={flashMode === 'on' ? 'flash' : 'flash-outline'}
-            size={28}
-            color={colors.foreground}
-          />
-          <Text style={[styles.iconText, { color: colors.mutedForeground }]}>
-            {flashMode === 'on' ? 'Flash On' : 'Flash Off'}
-          </Text>
-        </PressableScale>
-      </BlurView>
-    </SafeAreaView>
+    </View>
   );
 };
 
+const FRAME = 240;
+const CORNER = 34;
+
 const styles = StyleSheet.create({
-  container: {
+  root: { flex: 1 },
+  loading: { marginTop: 48 },
+  message: {
     flex: 1,
-    paddingTop: 30,
-    paddingBottom: 20,
-  },
-  header: {
-    paddingVertical: 16,
-    paddingHorizontal: 20,
-    borderBottomWidth: 1,
-    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    position: 'relative',
+    paddingHorizontal: 28,
+    paddingBottom: 48,
+    gap: 10,
   },
-  headerTitle: {
-    fontSize: 18,
-    fontWeight: '600',
-  },
-  closeButton: {
-    position: 'absolute',
-    right: 16,
-    padding: 8,
-  },
-  scannerContainer: {
+  title: { fontSize: 20, fontWeight: '700', letterSpacing: -0.3, marginTop: 6 },
+  text: { fontSize: 14.5, lineHeight: 20, textAlign: 'center' },
+  actions: { alignSelf: 'stretch', gap: 10, marginTop: 22 },
+  cameraWrap: {
     flex: 1,
+    marginTop: 8,
+    marginHorizontal: 12,
+    borderRadius: 28,
     overflow: 'hidden',
-  },
-  camera: {
-    flex: 1,
+    backgroundColor: '#000',
   },
   overlay: {
-    flex: 1,
+    ...StyleSheet.absoluteFill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 20,
   },
-  rowContainer: {
-    flex: 1,
-    flexDirection: 'row',
-  },
-  unfilled: {
-    flex: 1,
-  },
-  scanner: {
-    aspectRatio: 1,
-    position: 'relative',
-  },
-  corner: {
-    position: 'absolute',
-    width: 30,
-    height: 30,
-    borderWidth: 4,
-  },
-  cornerTL: {
-    top: 0,
-    left: 0,
-    borderBottomWidth: 0,
-    borderRightWidth: 0,
-    borderTopLeftRadius: 12,
-  },
-  cornerTR: {
-    top: 0,
-    right: 0,
-    borderBottomWidth: 0,
-    borderLeftWidth: 0,
-    borderTopRightRadius: 12,
-  },
+  frame: { width: FRAME, height: FRAME },
+  // On the camera image, so white whatever the theme.
+  corner: { position: 'absolute', width: CORNER, height: CORNER, borderColor: '#fff' },
+  cornerTL: { top: 0, left: 0, borderTopWidth: 4, borderLeftWidth: 4, borderTopLeftRadius: 18 },
+  cornerTR: { top: 0, right: 0, borderTopWidth: 4, borderRightWidth: 4, borderTopRightRadius: 18 },
   cornerBL: {
     bottom: 0,
     left: 0,
-    borderTopWidth: 0,
-    borderRightWidth: 0,
-    borderBottomLeftRadius: 12,
+    borderBottomWidth: 4,
+    borderLeftWidth: 4,
+    borderBottomLeftRadius: 18,
   },
   cornerBR: {
     bottom: 0,
     right: 0,
-    borderTopWidth: 0,
-    borderLeftWidth: 0,
-    borderBottomRightRadius: 12,
+    borderBottomWidth: 4,
+    borderRightWidth: 4,
+    borderBottomRightRadius: 18,
   },
-  controlsContainer: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingVertical: 20,
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    marginTop: -20,
-    overflow: 'hidden',
-  },
-  iconButton: {
-    alignItems: 'center',
-    padding: 12,
-    borderRadius: 12,
-    width: 100,
-  },
-  iconText: {
-    marginTop: 6,
-    fontSize: 12,
+  hint: {
+    color: '#fff',
+    fontSize: 14,
     fontWeight: '500',
-  },
-  statusText: {
-    fontSize: 16,
-    textAlign: 'center',
-    marginBottom: 20,
-  },
-  loadingContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  permissionContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 20,
-  },
-  permissionText: {
-    fontSize: 16,
-    textAlign: 'center',
-    marginBottom: 20,
-  },
-  button: {
-    paddingVertical: 14,
-    paddingHorizontal: 24,
-    borderRadius: 12,
-    marginTop: 16,
-    alignSelf: 'stretch',
-    alignItems: 'center',
-  },
-  cancelButton: {
-    marginTop: 12,
-  },
-  buttonText: {
-    fontSize: 16,
-    fontWeight: '500',
-  },
-  resultScreen: {
-    flex: 1,
-    padding: 20,
-  },
-  resultHeader: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
-    position: 'relative',
-    paddingVertical: 16,
-    borderBottomWidth: 1,
-    marginBottom: 30,
-  },
-  resultContent: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 20,
-  },
-  resultMessage: {
-    fontSize: 18,
-    marginBottom: 40,
-    marginTop: 16,
-    textAlign: 'center',
-  },
-  successIcon: {
-    marginBottom: 16,
-  },
-  joinButton: {
-    paddingVertical: 16,
-    paddingHorizontal: 32,
-    borderRadius: 12,
-    marginTop: 10,
-    marginBottom: 20,
-    alignSelf: 'stretch',
-    alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.3,
-    shadowRadius: 4,
-    elevation: 5,
+    textShadowColor: 'rgba(0,0,0,0.6)',
+    textShadowRadius: 6,
   },
 });
 
