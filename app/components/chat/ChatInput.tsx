@@ -5,7 +5,7 @@ import { fileIcon, formatBytes, formatDuration } from '@/lib/attachments';
 import { MAX_MESSAGE_LENGTH, type PickedFile } from '@/lib/chat';
 import { draftOf, useChatDraftStore } from '@/stores/chatDraftStore';
 import { useVoiceNote } from './useVoiceNote';
-import { BUTTON_PRESS_SCALE } from '@/lib/motion';
+import { BUTTON_PRESS_SCALE, SHEET_CLOSE_WAIT_MS } from '@/lib/motion';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import React, { useEffect, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -89,7 +89,7 @@ const StagedFile = React.memo(
 );
 
 /** Lets the options sheet finish closing: its window takes the keyboard's focus until it's gone. */
-const FOCUS_AFTER_SHEET_MS = 240;
+const FOCUS_AFTER_SHEET_MS = SHEET_CLOSE_WAIT_MS;
 
 /**
  * One input for writing and editing, so the keyboard never drops when switching between them.

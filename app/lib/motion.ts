@@ -8,7 +8,8 @@ import { Easing, ReduceMotion } from 'react-native-reanimated';
  *  - Springs use the designer form { duration, dampingRatio }; no overshoot unless a
  *    gesture carried momentum.
  *  - Timing is ease-out for enter/exit, ease-in-out for on-screen movement, never ease-in.
- *  - Press feedback 100–150ms; small state changes 150–200ms; sheets ~300ms; all UI < 300ms.
+ *  - Press feedback 100–150ms; small state changes 150–200ms; other UI < 300ms. Sheets are the
+ *    exception: they travel the height of the screen, and at 300ms that read as a pop.
  *  - Every preset honours the system Reduce Motion setting.
  */
 export const EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1);
@@ -41,13 +42,18 @@ export const STATE = { duration: 180, easing: EASE_OUT, reduceMotion: system } a
 export const ENTER = { duration: 200, easing: EASE_OUT, reduceMotion: system } as const;
 export const EXIT = { duration: 140, easing: EASE_OUT, reduceMotion: system } as const;
 
-/** Sheet opening from a tap: starts fast so the first frame already moves, then settles. */
-export const SHEET_OPEN = { duration: 280, easing: EASE_SHEET, reduceMotion: system } as const;
 /**
- * Sheet leaving on its own (backdrop, back, a choice made); quicker than it arrived, and pulled
- * away like the song capsule into its orb. A swipe down springs instead, at the finger's speed.
+ * Sheet opening from a tap, the way iOS sheets move: starts fast so the first frame already
+ * moves, then glides into place.
  */
-export const SHEET_CLOSE = { duration: 180, easing: EASE_MAGNET, reduceMotion: system } as const;
+export const SHEET_OPEN = { duration: 480, easing: EASE_SHEET, reduceMotion: system } as const;
+/**
+ * Sheet leaving on its own (backdrop, back, a choice made): the same glide, quicker than it
+ * arrived. A swipe down springs instead, at the finger's speed.
+ */
+export const SHEET_CLOSE = { duration: 300, easing: EASE_SHEET, reduceMotion: system } as const;
+/** Long enough for a sheet to close, before something else opens where it was. */
+export const SHEET_CLOSE_WAIT_MS = SHEET_CLOSE.duration + 30;
 
 /** Press-down scale: cards and buttons, full-width rows (less, they're wide), small icon buttons. */
 export const PRESS_SCALE = 0.97;

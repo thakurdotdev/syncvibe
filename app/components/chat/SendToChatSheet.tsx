@@ -1,4 +1,4 @@
-import SwipeableModal from '@/components/SwipeableModal';
+import SwipeableModal, { SheetFlatList } from '@/components/SwipeableModal';
 import PressableScale from '@/components/ui/PressableScale';
 import { useTheme } from '@/context/ThemeContext';
 import { refreshConversations } from '@/lib/chat';
@@ -6,15 +6,7 @@ import { ROW_PRESS_SCALE } from '@/lib/motion';
 import { useChatStore, type Conversation } from '@/stores/chatStore';
 import { Feather } from '@expo/vector-icons';
 import React, { useEffect, useMemo, useState } from 'react';
-import {
-  ActivityIndicator,
-  Dimensions,
-  FlatList,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { ActivityIndicator, Dimensions, StyleSheet, Text, TextInput, View } from 'react-native';
 import Avatar from './Avatar';
 
 interface SendToChatSheetProps {
@@ -98,7 +90,7 @@ const SendToChatSheet: React.FC<SendToChatSheetProps> = ({
         {!loaded && conversations.length === 0 ? (
           <ActivityIndicator style={styles.empty} color={colors.mutedForeground} />
         ) : (
-          <FlatList
+          <SheetFlatList
             data={shown}
             keyExtractor={(c) => String(c.id)}
             keyboardShouldPersistTaps='handled'

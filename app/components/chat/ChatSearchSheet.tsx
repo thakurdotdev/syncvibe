@@ -1,4 +1,4 @@
-import SwipeableModal from '@/components/SwipeableModal';
+import SwipeableModal, { SheetFlatList } from '@/components/SwipeableModal';
 import PressableScale from '@/components/ui/PressableScale';
 import { useTheme } from '@/context/ThemeContext';
 import { MIN_SEARCH_LENGTH, searchConversation } from '@/lib/chat';
@@ -6,15 +6,7 @@ import { ROW_PRESS_SCALE } from '@/lib/motion';
 import { previewOf, type ChatMessage } from '@/stores/chatStore';
 import { Feather } from '@expo/vector-icons';
 import React, { useEffect, useRef, useState } from 'react';
-import {
-  ActivityIndicator,
-  Dimensions,
-  FlatList,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { ActivityIndicator, Dimensions, StyleSheet, Text, TextInput, View } from 'react-native';
 
 const SEARCH_DELAY_MS = 350;
 /** The sheet slides up first; the keyboard comes once it's there. */
@@ -129,7 +121,7 @@ const ChatSearchSheet: React.FC<ChatSearchSheetProps> = ({
           {loading ? <ActivityIndicator size='small' color={colors.mutedForeground} /> : null}
         </View>
 
-        <FlatList
+        <SheetFlatList
           data={searching ? (results ?? []) : []}
           keyExtractor={(m) => String(m.id)}
           keyboardShouldPersistTaps='handled'

@@ -1,4 +1,4 @@
-import SwipeableModal from '@/components/SwipeableModal';
+import SwipeableModal, { SheetFlatList } from '@/components/SwipeableModal';
 import { CachedImage } from '@/components/ui/CachedImage';
 import PressableScale from '@/components/ui/PressableScale';
 import { useTheme } from '@/context/ThemeContext';
@@ -8,15 +8,7 @@ import type { Song } from '@/types/song';
 import { searchSongs } from '@/utils/api/getSongs';
 import { Feather } from '@expo/vector-icons';
 import React, { useEffect, useState } from 'react';
-import {
-  ActivityIndicator,
-  Dimensions,
-  FlatList,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { ActivityIndicator, Dimensions, StyleSheet, Text, TextInput, View } from 'react-native';
 import { songArtists, songCoverOf } from '@/lib/chatSongs';
 
 const SEARCH_DELAY_MS = 350;
@@ -120,7 +112,7 @@ const SongPickerSheet: React.FC<SongPickerSheetProps> = ({ isVisible, onClose, o
           {loading ? <ActivityIndicator size='small' color={colors.mutedForeground} /> : null}
         </View>
 
-        <FlatList
+        <SheetFlatList
           data={searching ? results : []}
           keyExtractor={(song) => String(song.id)}
           keyboardShouldPersistTaps='handled'

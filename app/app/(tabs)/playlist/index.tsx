@@ -20,7 +20,7 @@ import { Aura } from '@/components/shell/Aura';
 import { TabHeader, useTopBarScroll } from '@/components/ui/AppHeader';
 import { DECK_CLEARANCE } from '@/components/music/UnifiedBottomDeck';
 import PressableScale from '@/components/ui/PressableScale';
-import { BUTTON_PRESS_SCALE, ROW_PRESS_SCALE } from '@/lib/motion';
+import { BUTTON_PRESS_SCALE, ROW_PRESS_SCALE, SHEET_CLOSE_WAIT_MS } from '@/lib/motion';
 import { Ionicons } from '@expo/vector-icons';
 
 const linkOf = (item: unknown): string => {
@@ -171,12 +171,12 @@ const PlaylistScreen = () => {
 
   const handleUpdateAction = () => {
     setShowActionsModal(false);
-    setTimeout(() => setShowUpdateModal(true), 250);
+    setTimeout(() => setShowUpdateModal(true), SHEET_CLOSE_WAIT_MS);
   };
 
   const handleDeleteAction = () => {
     setShowActionsModal(false);
-    setTimeout(() => setShowDeleteModal(true), 250);
+    setTimeout(() => setShowDeleteModal(true), SHEET_CLOSE_WAIT_MS);
   };
 
   const openCreateModal = () => {
