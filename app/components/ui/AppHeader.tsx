@@ -7,7 +7,15 @@ import { fonts, typography } from '@/theme/typography';
 import { getProfileCloudinaryUrl } from '@/utils/Cloudinary';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { memo, useCallback, useMemo, useState, type ReactNode, type RefObject } from 'react';
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import {
   StyleSheet,
   Text,
@@ -20,9 +28,7 @@ import {
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   FadeIn,
-  FadeOut,
   interpolate,
-  LinearTransition,
   ReduceMotion,
   useAnimatedReaction,
   useAnimatedRef,
@@ -57,9 +63,16 @@ type IconName = keyof typeof Ionicons.glyphMap;
 const system = ReduceMotion.System;
 /** Title and search hint trading places, once the big title has gone under the bar. */
 const CONDENSE = { duration: 240, easing: EASE_OUT, reduceMotion: system } as const;
-const REFLOW = LinearTransition.duration(260).reduceMotion(system);
+/**
+ * Focusing the inline search: the avatar steps out on the left, the pill slides into its place and
+ * Cancel comes in on the right, in the room the avatar left. One value drives it, through
+ * transforms only: nothing is mounted or laid out again, and a screen frozen mid-swap (opening a
+ * chat from a result) still lands on the right state, which mount animations didn't.
+ */
+const SEARCH_SWAP = { duration: 240, easing: EASE_OUT, reduceMotion: system } as const;
+/** The space the avatar takes, and the room Cancel gets in its place. */
+const AVATAR_SLOT = ORB + GAP;
 const ORB_IN = FadeIn.duration(200).reduceMotion(system);
-const ORB_OUT = FadeOut.duration(140).reduceMotion(system);
 const ACTIVATE = [{ name: 'activate' as const }];
 /** Pull the pill down this far and let go to search. */
 const PULL_TO_SEARCH = 34;
@@ -274,6 +287,22 @@ export const TabHeader = memo(function TabHeader({
   const inputRef = inline?.inputRef;
   const [focused, setFocused] = useState(false);
   const searching = Boolean(inline && (focused || inline.value));
+  const swap = useSharedValue(searching ? 1 : 0);
+  useEffect(() => {
+    swap.set(withTiming(searching ? 1 : 0, SEARCH_SWAP));
+  }, [searching, swap]);
+  const swapsAvatar = Boolean(inline) && avatar === 'trailing';
+  const avatarSwapStyle = useAnimatedStyle(() => ({
+    opacity: 1 - swap.get(),
+    transform: [{ translateX: -16 * swap.get() }, { scale: 1 - 0.15 * swap.get() }],
+  }));
+  const pillSwapStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: -AVATAR_SLOT * swap.get() }],
+  }));
+  const cancelSwapStyle = useAnimatedStyle(() => ({
+    opacity: swap.get(),
+    transform: [{ translateX: 24 * (1 - swap.get()) }],
+  }));
 
   const hintStyle = useAnimatedStyle(() => ({
     opacity: 1 - t.get(),
@@ -349,13 +378,16 @@ export const TabHeader = memo(function TabHeader({
 
   return (
     <View style={styles.bar}>
-      {avatar === 'trailing' && !searching && (
-        <Animated.View entering={ORB_IN} exiting={ORB_OUT}>
+      {swapsAvatar ? (
+        // Always mounted: it fades aside while searching instead of leaving.
+        <Animated.View style={avatarSwapStyle} pointerEvents={searching ? 'none' : 'auto'}>
           <AvatarOrb />
         </Animated.View>
-      )}
+      ) : avatar === 'trailing' ? (
+        <AvatarOrb />
+      ) : null}
 
-      <Animated.View layout={REFLOW} style={[styles.pill, glass, pillStyle]}>
+      <Animated.View style={[styles.pill, glass, pillStyle, swapsAvatar && pillSwapStyle]}>
         {inline ? (
           <View style={styles.inlineRow}>
             <Ionicons name='search' size={18} color={colors.mutedForeground} />
@@ -457,15 +489,23 @@ export const TabHeader = memo(function TabHeader({
         ) : null}
       </Animated.View>
 
-      {searching && (
-        <Animated.View entering={ORB_IN} exiting={ORB_OUT}>
+      {inline && (
+        // Always mounted, off to the right; it slides into the room the avatar left.
+        <Animated.View
+          style={[styles.cancelSlot, swapsAvatar ? null : styles.cancelInline, cancelSwapStyle]}
+          pointerEvents={searching ? 'auto' : 'none'}
+        >
           <PressableScale
             onPress={clearInline}
             hitSlop={8}
             accessibilityRole='button'
+            accessibilityElementsHidden={!searching}
+            importantForAccessibility={searching ? 'auto' : 'no-hide-descendants'}
             style={styles.cancel}
           >
-            <Text style={[styles.cancelText, { color: colors.foreground }]}>Cancel</Text>
+            <Text style={[styles.cancelText, { color: colors.foreground }]} numberOfLines={1}>
+              Cancel
+            </Text>
           </PressableScale>
         </Animated.View>
       )}
@@ -606,8 +646,19 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  cancel: { height: ORB, justifyContent: 'center', paddingHorizontal: 4 },
-  cancelText: { ...typography.labelLg },
+  // Over the bar's right edge, as wide as the avatar's slot: the pill moves left by exactly that.
+  cancelSlot: {
+    position: 'absolute',
+    right: SIDE,
+    top: (HEADER_HEIGHT - ORB) / 2,
+    width: AVATAR_SLOT,
+    alignItems: 'flex-end',
+  },
+  // Without an avatar to replace, the pill doesn't move; Cancel sits over its end instead.
+  cancelInline: { right: SIDE + 4 },
+  cancel: { height: ORB, justifyContent: 'center' },
+  // A point under labelLg, so it fits the avatar's slot with a clear gap from the pill.
+  cancelText: { ...typography.labelLg, fontSize: 14 },
 
   stackBar: { paddingBottom: 0 },
   stackPill: { justifyContent: 'center', paddingHorizontal: 16, paddingRight: 16 },

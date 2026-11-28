@@ -1,6 +1,5 @@
 import PressableScale from '@/components/ui/PressableScale';
 import { useTheme } from '@/context/ThemeContext';
-import { useKeyboardVisible } from '@/hooks/useKeyboardVisible';
 import { fileIcon, formatBytes, formatDuration } from '@/lib/attachments';
 import { MAX_MESSAGE_LENGTH, type PickedFile } from '@/lib/chat';
 import { draftOf, useChatDraftStore } from '@/stores/chatDraftStore';
@@ -88,6 +87,9 @@ const StagedFile = React.memo(
   }
 );
 
+/** Space under the box: clear of the navigation bar, or 8 with none. */
+export const inputBottomPadding = (bottomInset: number) => Math.max(bottomInset, 8);
+
 /** Lets the options sheet finish closing: its window takes the keyboard's focus until it's gone. */
 const FOCUS_AFTER_SHEET_MS = SHEET_CLOSE_WAIT_MS;
 
@@ -159,7 +161,6 @@ const ChatInput: React.FC<ChatInputProps> = ({
 
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
-  const keyboardVisible = useKeyboardVisible();
   const inputRef = useRef<TextInput>(null);
 
   useEffect(() => {
@@ -176,8 +177,9 @@ const ChatInput: React.FC<ChatInputProps> = ({
   // With nothing written, the send button records a voice message instead.
   const voice = useVoiceNote(onSendVoice);
   const showMic = showGif && !voice.recording;
-  // The keyboard covers the navigation bar, so only clear the bar when it's showing.
-  const bottom = keyboardVisible ? 8 : Math.max(insets.bottom, 8);
+  // Fixed: the screen's keyboard slide makes up the difference while the keyboard is open.
+  // Switching it when the keyboard finished opening made the box jump at the end.
+  const bottom = inputBottomPadding(insets.bottom);
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background, paddingBottom: bottom }]}>

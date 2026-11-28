@@ -118,7 +118,12 @@ export const sendCrashReports = async () => {
  * Something that went wrong without a crash (an update download that stalls or fails), sent now
  * to the same place as crash reports. Best effort: nothing waits on it, and a failure is dropped.
  */
-export const reportProblem = (report: { kind: string; reason: string; description?: string }) => {
+export const reportProblem = (report: {
+  kind: string;
+  reason: string;
+  description?: string;
+  message?: string;
+}) => {
   void (async () => {
     try {
       await axios.post(

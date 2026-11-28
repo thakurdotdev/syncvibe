@@ -1,7 +1,7 @@
 import ImageGallery, { type GalleryPhoto } from '@/components/ImageGallery';
 import { GifPickerModal, type MediaSize } from '@/components/music/group/GifPickerModal';
 import SwipeableModal from '@/components/SwipeableModal';
-import ChatInput from '@/components/chat/ChatInput';
+import ChatInput, { inputBottomPadding } from '@/components/chat/ChatInput';
 import DateBubble from '@/components/chat/DateBubble';
 import MessageBubble from '@/components/chat/MessageBubble';
 import Avatar from '@/components/chat/Avatar';
@@ -47,6 +47,7 @@ import {
   type Picked,
 } from '@/lib/chatFiles';
 import { putConversationOnScreen, registerConversationScreen } from '@/lib/chatScreen';
+import { traceMark, traceStart } from '@/lib/perfTrace';
 import {
   BUTTON_PRESS_SCALE,
   EASE_OUT,
@@ -71,6 +72,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
   AppState,
+  BackHandler,
   FlatList,
   Keyboard,
   Platform,
@@ -136,6 +138,9 @@ const HIGHLIGHT_MS = 1600;
 /** Scrolled this far back, a button appears to return to the latest message. */
 const JUMP_BUTTON_AFTER = 400;
 
+/** Space under the message box above the keyboard. */
+const INPUT_GAP_OVER_KEYBOARD = 8;
+
 const JUMP_ENTER = FadeIn.duration(140).easing(EASE_OUT);
 const JUMP_EXIT = FadeOut.duration(100).easing(EASE_OUT);
 
@@ -147,6 +152,7 @@ type Row =
 const ChatWithUser = () => {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
+  const inputBottomGap = inputBottomPadding(insets.bottom);
 
   const activeId = useChatStore((s) => s.activeId);
   const meId = useChatStore((s) => s.meId);
@@ -222,7 +228,10 @@ const ChatWithUser = () => {
   useFocusEffect(
     useCallback(() => {
       setFocused(true);
-      return () => setFocused(false);
+      return () => {
+        traceMark('blur');
+        setFocused(false);
+      };
     }, [])
   );
   useEffect(() => {
@@ -850,448 +859,498 @@ const ChatWithUser = () => {
   )?.emoji;
   const loading = thread.status === 'loading' || thread.status === 'idle';
 
+  // Going back has been seen to freeze for seconds: time it (lib/perfTrace) to find out why.
+  const startBackTrace = useCallback(() => {
+    const list = messagesRef.current;
+    const count = (test: (m: ChatMessage) => boolean) => list.filter(test).length;
+    traceStart(
+      'chat-back',
+      `messages ${list.length}, gifs ${count((m) => m.type === 'gif')}, photos ${count(
+        (m) => m.type !== 'gif' && (m.attachment?.kind ?? 'image') === 'image' && !!m.attachment
+      )}, videos ${count((m) => m.attachment?.kind === 'video')}, audio ${count(
+        (m) => m.attachment?.kind === 'audio'
+      )}, songs ${count((m) => m.type === 'song')}, keyboard ${Keyboard.isVisible()}`
+    );
+  }, []);
+  const goBack = useCallback(() => {
+    startBackTrace();
+    traceMark('press');
+    router.back();
+  }, [startBackTrace]);
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      startBackTrace();
+      traceMark('system-back');
+      return false;
+    });
+    return () => sub.remove();
+  }, [startBackTrace]);
+  useEffect(() => () => traceMark('chat-unmount'), []);
+
   return (
     <SafeAreaView
       style={[styles.container, { backgroundColor: colors.background }]}
       edges={['top']}
     >
-      <KeyboardAvoidingView behavior='padding' style={styles.container}>
-        <MessageHeader
-          onBack={() => router.back()}
-          onOpenProfile={conversation ? handleOpenProfile : undefined}
-          onSearch={
-            conversation
-              ? () => {
-                  Keyboard.dismiss();
-                  setSearchOpen(true);
-                }
-              : undefined
-          }
-          user={conversation?.peer}
-          isOnline={isOnline}
-          isTyping={isTyping}
-        />
+      <MessageHeader
+        onBack={goBack}
+        onOpenProfile={conversation ? handleOpenProfile : undefined}
+        onSearch={
+          conversation
+            ? () => {
+                Keyboard.dismiss();
+                setSearchOpen(true);
+              }
+            : undefined
+        }
+        user={conversation?.peer}
+        isOnline={isOnline}
+        isTyping={isTyping}
+      />
 
-        <View style={styles.container}>
-          {loading ? (
-            <View style={styles.centered}>
-              <ActivityIndicator size='large' color={colors.primary} />
-            </View>
-          ) : thread.status === 'error' ? (
-            <View style={styles.centered}>
-              <Text style={[styles.emptyTitle, { color: colors.foreground }]}>
-                Couldn't load messages
+      {/*
+       * The conversation slides up with the keyboard as one piece (a transform, laid out once
+       * when the keyboard has finished), the way chat apps move: padding it instead laid the
+       * whole list out again on every frame of the keyboard. What slides above the header is
+       * clipped here.
+       */}
+      <View style={styles.keyboardClip}>
+        <KeyboardAvoidingView
+          behavior='translate-with-padding'
+          automaticOffset
+          // The input keeps its gap over the navigation bar; the keyboard covers that bar, so
+          // the slide stops short by the same amount and the input lands just over the keys.
+          keyboardVerticalOffset={-(inputBottomGap - INPUT_GAP_OVER_KEYBOARD)}
+          style={styles.container}
+        >
+          <View style={styles.container}>
+            {loading ? (
+              <View style={styles.centered}>
+                <ActivityIndicator size='large' color={colors.primary} />
+              </View>
+            ) : thread.status === 'error' ? (
+              <View style={styles.centered}>
+                <Text style={[styles.emptyTitle, { color: colors.foreground }]}>
+                  Couldn't load messages
+                </Text>
+                <PressableScale
+                  onPress={() => activeId && loadThread(activeId)}
+                  scaleTo={BUTTON_PRESS_SCALE}
+                  accessibilityRole='button'
+                  style={[styles.retry, { borderColor: colors.border }]}
+                >
+                  <Text style={[styles.retryText, { color: colors.foreground }]}>Try again</Text>
+                </PressableScale>
+              </View>
+            ) : messages.length === 0 ? (
+              <View style={styles.centered}>
+                <Text style={[styles.emptyTitle, { color: colors.foreground }]}>
+                  Say hello to {peerName.split(' ')[0] || 'them'}
+                </Text>
+                <Text style={[styles.emptyText, { color: colors.mutedForeground }]}>
+                  Your messages will appear here.
+                </Text>
+              </View>
+            ) : (
+              <FlatList
+                ref={listRef}
+                inverted
+                data={rows}
+                renderItem={renderItem}
+                keyExtractor={keyExtractor}
+                contentContainerStyle={styles.messageList}
+                // Fewer rows kept drawn off screen: quicker to open, scroll and leave.
+                initialNumToRender={15}
+                maxToRenderPerBatch={10}
+                windowSize={7}
+                showsVerticalScrollIndicator={false}
+                // Tapping a bubble's photo or retry works with the keyboard up; dragging puts it away.
+                keyboardShouldPersistTaps='handled'
+                keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+                onScroll={handleListScroll}
+                scrollEventThrottle={100}
+                // The list is upside down, so its end is the oldest message.
+                onEndReached={handleEndReached}
+                onEndReachedThreshold={0.4}
+                onScrollToIndexFailed={handleScrollToIndexFailed}
+                ListFooterComponent={olderSpinner}
+              />
+            )}
+
+            {showJumpToLatest ? (
+              <Animated.View entering={JUMP_ENTER} exiting={JUMP_EXIT} style={styles.jump}>
+                <PressableScale
+                  onPress={jumpToLatest}
+                  scaleTo={BUTTON_PRESS_SCALE}
+                  accessibilityRole='button'
+                  accessibilityLabel='Go to latest message'
+                  style={[
+                    styles.jumpButton,
+                    { backgroundColor: colors.card, borderColor: colors.border },
+                  ]}
+                >
+                  <Ionicons name='chevron-down' size={20} color={colors.foreground} />
+                </PressableScale>
+              </Animated.View>
+            ) : null}
+          </View>
+
+          {blocked ? (
+            <View
+              style={[
+                styles.blockedBar,
+                { borderTopColor: colors.border, paddingBottom: Math.max(insets.bottom, 12) },
+              ]}
+            >
+              <Text style={[styles.blockedText, { color: colors.mutedForeground }]}>
+                You blocked {firstName}. Unblock them to send a message.
               </Text>
               <PressableScale
-                onPress={() => activeId && loadThread(activeId)}
+                onPress={() => changeBlocked(false)}
                 scaleTo={BUTTON_PRESS_SCALE}
                 accessibilityRole='button'
                 style={[styles.retry, { borderColor: colors.border }]}
               >
-                <Text style={[styles.retryText, { color: colors.foreground }]}>Try again</Text>
+                <Text style={[styles.retryText, { color: colors.foreground }]}>Unblock</Text>
               </PressableScale>
             </View>
-          ) : messages.length === 0 ? (
-            <View style={styles.centered}>
-              <Text style={[styles.emptyTitle, { color: colors.foreground }]}>
-                Say hello to {peerName.split(' ')[0] || 'them'}
-              </Text>
-              <Text style={[styles.emptyText, { color: colors.mutedForeground }]}>
-                Your messages will appear here.
-              </Text>
-            </View>
-          ) : (
-            <FlatList
-              ref={listRef}
-              inverted
-              data={rows}
-              renderItem={renderItem}
-              keyExtractor={keyExtractor}
-              contentContainerStyle={styles.messageList}
-              // Fewer rows kept drawn off screen: quicker to open, scroll and leave.
-              initialNumToRender={15}
-              maxToRenderPerBatch={10}
-              windowSize={7}
-              showsVerticalScrollIndicator={false}
-              // Tapping a bubble's photo or retry works with the keyboard up; dragging puts it away.
-              keyboardShouldPersistTaps='handled'
-              keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
-              onScroll={handleListScroll}
-              scrollEventThrottle={100}
-              // The list is upside down, so its end is the oldest message.
-              onEndReached={handleEndReached}
-              onEndReachedThreshold={0.4}
-              onScrollToIndexFailed={handleScrollToIndexFailed}
-              ListFooterComponent={olderSpinner}
+          ) : null}
+          {blocked ? null : (
+            <ChatInput
+              conversationId={activeId}
+              onSend={handleSend}
+              onTyping={handleTyping}
+              onAttach={handleAttachment}
+              onOpenGifs={handleOpenGifs}
+              onSendVoice={handleSendVoice}
+              files={files}
+              onRemoveFile={handleRemoveFile}
+              replyingTo={
+                replyTo
+                  ? {
+                      name: replyTo.senderId === meId ? 'yourself' : peerName,
+                      text:
+                        replyTo.body ||
+                        (replyTo.type === 'gif' ? 'GIF' : attachmentLabel(replyTo.attachment)) ||
+                        'Message',
+                    }
+                  : null
+              }
+              onCancelReply={() => setReplyTo(null)}
+              editing={
+                editing
+                  ? {
+                      key: editing.clientId,
+                      body: editing.body || '',
+                      hasAttachment: Boolean(editing.attachment),
+                    }
+                  : null
+              }
+              onSaveEdit={handleSaveEdit}
+              onCancelEdit={() => setEditing(null)}
             />
           )}
 
-          {showJumpToLatest ? (
-            <Animated.View entering={JUMP_ENTER} exiting={JUMP_EXIT} style={styles.jump}>
-              <PressableScale
-                onPress={jumpToLatest}
-                scaleTo={BUTTON_PRESS_SCALE}
-                accessibilityRole='button'
-                accessibilityLabel='Go to latest message'
-                style={[
-                  styles.jumpButton,
-                  { backgroundColor: colors.card, borderColor: colors.border },
-                ]}
-              >
-                <Ionicons name='chevron-down' size={20} color={colors.foreground} />
-              </PressableScale>
-            </Animated.View>
-          ) : null}
-        </View>
-
-        {blocked ? (
-          <View
-            style={[
-              styles.blockedBar,
-              { borderTopColor: colors.border, paddingBottom: Math.max(insets.bottom, 12) },
-            ]}
-          >
-            <Text style={[styles.blockedText, { color: colors.mutedForeground }]}>
-              You blocked {firstName}. Unblock them to send a message.
-            </Text>
-            <PressableScale
-              onPress={() => changeBlocked(false)}
-              scaleTo={BUTTON_PRESS_SCALE}
-              accessibilityRole='button'
-              style={[styles.retry, { borderColor: colors.border }]}
-            >
-              <Text style={[styles.retryText, { color: colors.foreground }]}>Unblock</Text>
-            </PressableScale>
-          </View>
-        ) : null}
-        {blocked ? null : (
-          <ChatInput
+          <ChatSearchSheet
+            isVisible={searchOpen}
+            onClose={() => setSearchOpen(false)}
             conversationId={activeId}
-            onSend={handleSend}
-            onTyping={handleTyping}
-            onAttach={handleAttachment}
-            onOpenGifs={handleOpenGifs}
-            onSendVoice={handleSendVoice}
-            files={files}
-            onRemoveFile={handleRemoveFile}
-            replyingTo={
-              replyTo
-                ? {
-                    name: replyTo.senderId === meId ? 'yourself' : peerName,
-                    text:
-                      replyTo.body ||
-                      (replyTo.type === 'gif' ? 'GIF' : attachmentLabel(replyTo.attachment)) ||
-                      'Message',
-                  }
-                : null
-            }
-            onCancelReply={() => setReplyTo(null)}
-            editing={
-              editing
-                ? {
-                    key: editing.clientId,
-                    body: editing.body || '',
-                    hasAttachment: Boolean(editing.attachment),
-                  }
-                : null
-            }
-            onSaveEdit={handleSaveEdit}
-            onCancelEdit={() => setEditing(null)}
+            meId={meId}
+            peerName={peerName}
+            onPick={(message) => {
+              setSearchOpen(false);
+              if (message.id != null) void jumpTo(message.id);
+            }}
           />
-        )}
 
-        <ChatSearchSheet
-          isVisible={searchOpen}
-          onClose={() => setSearchOpen(false)}
-          conversationId={activeId}
-          meId={meId}
-          peerName={peerName}
-          onPick={(message) => {
-            setSearchOpen(false);
-            if (message.id != null) void jumpTo(message.id);
-          }}
-        />
-
-        <SendToChatSheet
-          isVisible={forwarding != null}
-          onClose={() => setForwarding(null)}
-          title='Forward to…'
-          subtitle={forwarding ? previewOf(forwarding, null) : undefined}
-          excludeId={activeId}
-          onPick={handleForwardTo}
-        />
-
-        <SongPickerSheet
-          isVisible={songsOpen}
-          onClose={() => setSongsOpen(false)}
-          onPick={handleSendSong}
-        />
-
-        {gifsOpen ? (
-          <GifPickerModal isOpen onClose={() => setGifsOpen(false)} onSelect={handleSendGif} />
-        ) : null}
-
-        {galleryIndex != null && photos.length > 0 ? (
-          <ImageGallery
-            photos={photos}
-            initialIndex={Math.min(galleryIndex, photos.length - 1)}
-            onClose={() => setGalleryIndex(null)}
+          <SendToChatSheet
+            isVisible={forwarding != null}
+            onClose={() => setForwarding(null)}
+            title='Forward to…'
+            subtitle={forwarding ? previewOf(forwarding, null) : undefined}
+            excludeId={activeId}
+            onPick={handleForwardTo}
           />
-        ) : null}
 
-        {playing?.attachment?.url ? (
-          <VideoViewer
-            uri={playing.attachment.url}
-            title={playing.senderId === meId ? 'You' : peerName}
-            subtitle={formatFullDateTime(playing.createdAt)}
-            onClose={() => setPlaying(null)}
-            onSave={() => void saveFile(playing)}
+          <SongPickerSheet
+            isVisible={songsOpen}
+            onClose={() => setSongsOpen(false)}
+            onPick={handleSendSong}
           />
-        ) : null}
 
-        <SwipeableModal isVisible={sheetOpen} onClose={closeSheet} dragAnywhere>
-          {sheetView === 'profile' ? (
-            <View style={styles.sheet}>
-              <View style={styles.profile}>
-                <Avatar
-                  name={conversation?.peer.name}
-                  profilepic={conversation?.peer.profilepic ?? undefined}
-                  size='lg'
-                />
-                <Text style={[styles.profileName, { color: colors.foreground }]} numberOfLines={1}>
-                  {peerName}
-                </Text>
-                {conversation?.peer.username ? (
-                  <Text style={[styles.profileHandle, { color: colors.mutedForeground }]}>
-                    @{conversation.peer.username}
+          {gifsOpen ? (
+            <GifPickerModal isOpen onClose={() => setGifsOpen(false)} onSelect={handleSendGif} />
+          ) : null}
+
+          {galleryIndex != null && photos.length > 0 ? (
+            <ImageGallery
+              photos={photos}
+              initialIndex={Math.min(galleryIndex, photos.length - 1)}
+              onClose={() => setGalleryIndex(null)}
+            />
+          ) : null}
+
+          {playing?.attachment?.url ? (
+            <VideoViewer
+              uri={playing.attachment.url}
+              title={playing.senderId === meId ? 'You' : peerName}
+              subtitle={formatFullDateTime(playing.createdAt)}
+              onClose={() => setPlaying(null)}
+              onSave={() => void saveFile(playing)}
+            />
+          ) : null}
+
+          <SwipeableModal isVisible={sheetOpen} onClose={closeSheet} dragAnywhere>
+            {sheetView === 'profile' ? (
+              <View style={styles.sheet}>
+                <View style={styles.profile}>
+                  <Avatar
+                    name={conversation?.peer.name}
+                    profilepic={conversation?.peer.profilepic ?? undefined}
+                    size='lg'
+                  />
+                  <Text
+                    style={[styles.profileName, { color: colors.foreground }]}
+                    numberOfLines={1}
+                  >
+                    {peerName}
                   </Text>
-                ) : null}
-              </View>
-              <View style={styles.bleed}>
-                {conversation?.peer.userid ? (
-                  <SettingsRow
-                    icon='shuffle'
-                    label='Make a Blend'
-                    detail='A mix of both your tastes'
-                    onPress={() => {
-                      closeSheet();
-                      router.push({
-                        pathname: '/blend',
-                        params: { userId: String(conversation.peer.userid) },
-                      });
-                    }}
-                  />
-                ) : null}
-                <SettingsRow
-                  icon='bell-off'
-                  label='Mute notifications'
-                  detail='Messages still arrive, quietly'
-                  onPress={() => toggleMuted(!muted)}
-                  trailing={
-                    <Toggle
-                      value={muted}
-                      onValueChange={toggleMuted}
-                      accessibilityLabel='Mute notifications'
-                    />
-                  }
-                />
-                <SettingsRow
-                  icon='image'
-                  label='Save to gallery'
-                  detail='New photos and videos from this chat'
-                  onPress={() => void toggleGallery(!savesToGallery)}
-                  trailing={
-                    <Toggle
-                      value={savesToGallery}
-                      onValueChange={(on) => void toggleGallery(on)}
-                      accessibilityLabel='Save to gallery'
-                    />
-                  }
-                />
-              </View>
-              <Text style={[styles.sheetNote, { color: colors.mutedForeground }]}>
-                {savesToGallery
-                  ? `Photos and videos ${peerName.split(' ')[0] || 'this person'} sends go to the SyncVibe album in your gallery. Videos wait for Wi-Fi.`
-                  : 'Photos and videos from this chat stay in SyncVibe. Hold one to save it.'}
-              </Text>
-              <View style={styles.bleed}>
-                {blocked ? (
-                  <SettingsRow
-                    icon='user-check'
-                    label={`Unblock ${firstName}`}
-                    onPress={() => changeBlocked(false)}
-                  />
-                ) : (
-                  <SettingsRow
-                    icon='slash'
-                    label={`Block ${firstName}`}
-                    destructive
-                    onPress={() => setSheetView('confirm-block')}
-                  />
-                )}
-              </View>
-            </View>
-          ) : sheetView === 'confirm-block' ? (
-            <View style={styles.sheet}>
-              <Text style={[styles.confirmTitle, { color: colors.foreground }]}>
-                Block {peerName}?
-              </Text>
-              <Text style={[styles.confirmText, { color: colors.mutedForeground }]}>
-                They won't be able to message or call you, and they won't be told. You can't message
-                them either until you unblock them.
-              </Text>
-              <OptionItem
-                icon='ban-outline'
-                text={`Block ${firstName}`}
-                onPress={() => changeBlocked(true)}
-                color={colors.destructive}
-              />
-              <OptionItem icon='close-outline' text='Cancel' onPress={closeSheet} />
-            </View>
-          ) : sheetView === 'attach' ? (
-            <View style={styles.sheet}>
-              <OptionItem
-                icon='images-outline'
-                text='Photos and videos'
-                onPress={handlePickMedia}
-              />
-              <OptionItem icon='document-outline' text='Files' onPress={handlePickDocuments} />
-              <OptionItem icon='musical-notes-outline' text='Song' onPress={handlePickSong} />
-              <Text style={[styles.sheetNote, { color: colors.mutedForeground }]}>
-                Photos up to 25 MB, videos and archives up to 100 MB, documents and audio up to 50
-                MB. Only the people in this chat can open them.
-              </Text>
-            </View>
-          ) : sheetView === 'options' ? (
-            <View style={styles.sheet}>
-              {selectedOnServer ? (
-                <View style={styles.reactionRow}>
-                  {QUICK_REACTIONS.map((emoji) => (
-                    <PressableScale
-                      key={emoji}
-                      onPress={() => {
-                        setSheetOpen(false);
-                        if (selected) handleReact(selected, emoji);
-                      }}
-                      scaleTo={BUTTON_PRESS_SCALE}
-                      accessibilityRole='button'
-                      accessibilityLabel={`React ${emoji}`}
-                      accessibilityState={{ selected: myReaction === emoji }}
-                      style={[
-                        styles.reactionButton,
-                        myReaction === emoji ? { backgroundColor: colors.raised } : null,
-                      ]}
-                    >
-                      <Text style={styles.reactionEmoji}>{emoji}</Text>
-                    </PressableScale>
-                  ))}
+                  {conversation?.peer.username ? (
+                    <Text style={[styles.profileHandle, { color: colors.mutedForeground }]}>
+                      @{conversation.peer.username}
+                    </Text>
+                  ) : null}
                 </View>
-              ) : null}
-              {selectedOnServer ? (
-                <OptionItem icon='arrow-undo-outline' text='Reply' onPress={handleReply} />
-              ) : null}
-              {selectedOnServer && selected?.type !== 'call' ? (
-                <OptionItem icon='arrow-redo-outline' text='Forward' onPress={handleForward} />
-              ) : null}
-              {selectedOnServer && selected?.type !== 'call' ? (
+                <View style={styles.bleed}>
+                  {conversation?.peer.userid ? (
+                    <SettingsRow
+                      icon='shuffle'
+                      label='Make a Blend'
+                      detail='A mix of both your tastes'
+                      onPress={() => {
+                        closeSheet();
+                        router.push({
+                          pathname: '/blend',
+                          params: { userId: String(conversation.peer.userid) },
+                        });
+                      }}
+                    />
+                  ) : null}
+                  <SettingsRow
+                    icon='bell-off'
+                    label='Mute notifications'
+                    detail='Messages still arrive, quietly'
+                    onPress={() => toggleMuted(!muted)}
+                    trailing={
+                      <Toggle
+                        value={muted}
+                        onValueChange={toggleMuted}
+                        accessibilityLabel='Mute notifications'
+                      />
+                    }
+                  />
+                  <SettingsRow
+                    icon='image'
+                    label='Save to gallery'
+                    detail='New photos and videos from this chat'
+                    onPress={() => void toggleGallery(!savesToGallery)}
+                    trailing={
+                      <Toggle
+                        value={savesToGallery}
+                        onValueChange={(on) => void toggleGallery(on)}
+                        accessibilityLabel='Save to gallery'
+                      />
+                    }
+                  />
+                </View>
+                <Text style={[styles.sheetNote, { color: colors.mutedForeground }]}>
+                  {savesToGallery
+                    ? `Photos and videos ${peerName.split(' ')[0] || 'this person'} sends go to the SyncVibe album in your gallery. Videos wait for Wi-Fi.`
+                    : 'Photos and videos from this chat stay in SyncVibe. Hold one to save it.'}
+                </Text>
+                <View style={styles.bleed}>
+                  {blocked ? (
+                    <SettingsRow
+                      icon='user-check'
+                      label={`Unblock ${firstName}`}
+                      onPress={() => changeBlocked(false)}
+                    />
+                  ) : (
+                    <SettingsRow
+                      icon='slash'
+                      label={`Block ${firstName}`}
+                      destructive
+                      onPress={() => setSheetView('confirm-block')}
+                    />
+                  )}
+                </View>
+              </View>
+            ) : sheetView === 'confirm-block' ? (
+              <View style={styles.sheet}>
+                <Text style={[styles.confirmTitle, { color: colors.foreground }]}>
+                  Block {peerName}?
+                </Text>
+                <Text style={[styles.confirmText, { color: colors.mutedForeground }]}>
+                  They won't be able to message or call you, and they won't be told. You can't
+                  message them either until you unblock them.
+                </Text>
                 <OptionItem
-                  icon={selectedStarred ? 'star' : 'star-outline'}
-                  text={selectedStarred ? 'Unstar' : 'Star'}
-                  onPress={handleToggleStar}
-                />
-              ) : null}
-              {selected?.body && selected.type !== 'song' ? (
-                <OptionItem icon='copy-outline' text='Copy text' onPress={handleCopyText} />
-              ) : null}
-              {selected?.attachment && selectedOnServer && selected.attachment.kind === 'file' ? (
-                <OptionItem icon='open-outline' text='Open with…' onPress={handleOpenFile} />
-              ) : null}
-              {selected?.attachment && selectedOnServer && selected.type !== 'gif' ? (
-                <OptionItem
-                  icon='download-outline'
-                  text={
-                    (selected.attachment.kind ?? 'image') === 'image' ||
-                    selected.attachment.kind === 'video'
-                      ? 'Save to gallery'
-                      : 'Save to phone'
-                  }
-                  onPress={handleSaveFile}
-                />
-              ) : null}
-              {selectedIsOwn && selectedOnServer && selectedEditable ? (
-                <OptionItem
-                  icon='pencil-outline'
-                  text={selected?.body ? 'Edit' : 'Add a caption'}
-                  onPress={handleStartEdit}
-                />
-              ) : null}
-              {selectedIsOwn && selectedOnServer ? (
-                <OptionItem
-                  icon='information-circle-outline'
-                  text='Message info'
-                  onPress={handleShowInfo}
-                />
-              ) : null}
-              {selectedIsOwn ? (
-                <OptionItem
-                  icon='trash-outline'
-                  text='Delete'
-                  onPress={handleDelete}
+                  icon='ban-outline'
+                  text={`Block ${firstName}`}
+                  onPress={() => changeBlocked(true)}
                   color={colors.destructive}
                 />
-              ) : null}
-            </View>
-          ) : sheetView === 'confirm-delete' ? (
-            <View style={styles.sheet}>
-              <Text style={[styles.confirmTitle, { color: colors.foreground }]}>
-                Delete this message?
-              </Text>
-              <Text style={[styles.confirmText, { color: colors.mutedForeground }]}>
-                It will be removed for both of you. This can't be undone.
-              </Text>
-              <OptionItem
-                icon='trash-outline'
-                text='Delete for everyone'
-                onPress={handleConfirmDelete}
-                color={colors.destructive}
-              />
-              <OptionItem icon='close-outline' text='Cancel' onPress={closeSheet} />
-            </View>
-          ) : (
-            <View style={styles.sheet}>
-              <InfoRow icon='check' label='Sent' value={formatFullDateTime(selected?.createdAt)} />
-              <InfoRow
-                icon='check-all'
-                label='Delivered'
-                value={
-                  selectedStatus === 'delivered' || selectedStatus === 'read'
-                    ? 'Delivered'
-                    : 'Not yet'
-                }
-              />
-              <InfoRow
-                icon='check-all'
-                label='Read'
-                value={
-                  selectedStatus !== 'read'
-                    ? 'Not yet'
-                    : // The time is known only for the latest message the other person has read.
-                      (selected?.id === conversation?.peerLastReadMessageId &&
-                        formatFullDateTime(conversation?.peerLastReadAt)) ||
-                      'Read'
-                }
-              />
-              {selected?.editedAt ? (
-                <InfoRow
-                  icon='pencil-outline'
-                  label='Edited'
-                  value={formatFullDateTime(selected.editedAt)}
+                <OptionItem icon='close-outline' text='Cancel' onPress={closeSheet} />
+              </View>
+            ) : sheetView === 'attach' ? (
+              <View style={styles.sheet}>
+                <OptionItem
+                  icon='images-outline'
+                  text='Photos and videos'
+                  onPress={handlePickMedia}
                 />
-              ) : null}
-            </View>
-          )}
-        </SwipeableModal>
-      </KeyboardAvoidingView>
+                <OptionItem icon='document-outline' text='Files' onPress={handlePickDocuments} />
+                <OptionItem icon='musical-notes-outline' text='Song' onPress={handlePickSong} />
+                <Text style={[styles.sheetNote, { color: colors.mutedForeground }]}>
+                  Photos up to 25 MB, videos and archives up to 100 MB, documents and audio up to 50
+                  MB. Only the people in this chat can open them.
+                </Text>
+              </View>
+            ) : sheetView === 'options' ? (
+              <View style={styles.sheet}>
+                {selectedOnServer ? (
+                  <View style={styles.reactionRow}>
+                    {QUICK_REACTIONS.map((emoji) => (
+                      <PressableScale
+                        key={emoji}
+                        onPress={() => {
+                          setSheetOpen(false);
+                          if (selected) handleReact(selected, emoji);
+                        }}
+                        scaleTo={BUTTON_PRESS_SCALE}
+                        accessibilityRole='button'
+                        accessibilityLabel={`React ${emoji}`}
+                        accessibilityState={{ selected: myReaction === emoji }}
+                        style={[
+                          styles.reactionButton,
+                          myReaction === emoji ? { backgroundColor: colors.raised } : null,
+                        ]}
+                      >
+                        <Text style={styles.reactionEmoji}>{emoji}</Text>
+                      </PressableScale>
+                    ))}
+                  </View>
+                ) : null}
+                {selectedOnServer ? (
+                  <OptionItem icon='arrow-undo-outline' text='Reply' onPress={handleReply} />
+                ) : null}
+                {selectedOnServer && selected?.type !== 'call' ? (
+                  <OptionItem icon='arrow-redo-outline' text='Forward' onPress={handleForward} />
+                ) : null}
+                {selectedOnServer && selected?.type !== 'call' ? (
+                  <OptionItem
+                    icon={selectedStarred ? 'star' : 'star-outline'}
+                    text={selectedStarred ? 'Unstar' : 'Star'}
+                    onPress={handleToggleStar}
+                  />
+                ) : null}
+                {selected?.body && selected.type !== 'song' ? (
+                  <OptionItem icon='copy-outline' text='Copy text' onPress={handleCopyText} />
+                ) : null}
+                {selected?.attachment && selectedOnServer && selected.attachment.kind === 'file' ? (
+                  <OptionItem icon='open-outline' text='Open with…' onPress={handleOpenFile} />
+                ) : null}
+                {selected?.attachment && selectedOnServer && selected.type !== 'gif' ? (
+                  <OptionItem
+                    icon='download-outline'
+                    text={
+                      (selected.attachment.kind ?? 'image') === 'image' ||
+                      selected.attachment.kind === 'video'
+                        ? 'Save to gallery'
+                        : 'Save to phone'
+                    }
+                    onPress={handleSaveFile}
+                  />
+                ) : null}
+                {selectedIsOwn && selectedOnServer && selectedEditable ? (
+                  <OptionItem
+                    icon='pencil-outline'
+                    text={selected?.body ? 'Edit' : 'Add a caption'}
+                    onPress={handleStartEdit}
+                  />
+                ) : null}
+                {selectedIsOwn && selectedOnServer ? (
+                  <OptionItem
+                    icon='information-circle-outline'
+                    text='Message info'
+                    onPress={handleShowInfo}
+                  />
+                ) : null}
+                {selectedIsOwn ? (
+                  <OptionItem
+                    icon='trash-outline'
+                    text='Delete'
+                    onPress={handleDelete}
+                    color={colors.destructive}
+                  />
+                ) : null}
+              </View>
+            ) : sheetView === 'confirm-delete' ? (
+              <View style={styles.sheet}>
+                <Text style={[styles.confirmTitle, { color: colors.foreground }]}>
+                  Delete this message?
+                </Text>
+                <Text style={[styles.confirmText, { color: colors.mutedForeground }]}>
+                  It will be removed for both of you. This can't be undone.
+                </Text>
+                <OptionItem
+                  icon='trash-outline'
+                  text='Delete for everyone'
+                  onPress={handleConfirmDelete}
+                  color={colors.destructive}
+                />
+                <OptionItem icon='close-outline' text='Cancel' onPress={closeSheet} />
+              </View>
+            ) : (
+              <View style={styles.sheet}>
+                <InfoRow
+                  icon='check'
+                  label='Sent'
+                  value={formatFullDateTime(selected?.createdAt)}
+                />
+                <InfoRow
+                  icon='check-all'
+                  label='Delivered'
+                  value={
+                    selectedStatus === 'delivered' || selectedStatus === 'read'
+                      ? 'Delivered'
+                      : 'Not yet'
+                  }
+                />
+                <InfoRow
+                  icon='check-all'
+                  label='Read'
+                  value={
+                    selectedStatus !== 'read'
+                      ? 'Not yet'
+                      : // The time is known only for the latest message the other person has read.
+                        (selected?.id === conversation?.peerLastReadMessageId &&
+                          formatFullDateTime(conversation?.peerLastReadAt)) ||
+                        'Read'
+                  }
+                />
+                {selected?.editedAt ? (
+                  <InfoRow
+                    icon='pencil-outline'
+                    label='Edited'
+                    value={formatFullDateTime(selected.editedAt)}
+                  />
+                ) : null}
+              </View>
+            )}
+          </SwipeableModal>
+        </KeyboardAvoidingView>
+      </View>
     </SafeAreaView>
   );
 };
@@ -1340,6 +1399,7 @@ const OptionItem = React.memo(
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
+  keyboardClip: { flex: 1, overflow: 'hidden' },
   centered: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
   emptyTitle: { fontSize: 17, fontWeight: '600', letterSpacing: -0.2 },
   emptyText: { fontSize: 14, marginTop: 4 },
@@ -1435,6 +1495,7 @@ const ConversationScreen = () => {
   useEffect(() => {
     const unregister = registerConversationScreen();
     return () => {
+      traceMark('screen-unmount');
       unregister();
       useChatStore.getState().setActive(null);
     };

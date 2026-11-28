@@ -152,6 +152,8 @@ export const PlayerTab = memo(function PlayerTab({
     setAreaHeight(e.nativeEvent.layout.height);
   };
   useEffect(() => {
+    // Not until the area has been laid out: before that the answer is only a guess.
+    if (areaHeight <= 0) return;
     const column = artworkSize * scaleFor + (glance ? GLANCE_SPACE : 0);
     onArtLayout(areaTop + (areaHeight - column) / 2);
   }, [areaHeight, areaTop, artworkSize, glance, onArtLayout, scaleFor]);
