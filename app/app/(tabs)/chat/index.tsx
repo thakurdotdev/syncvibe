@@ -18,7 +18,6 @@ import { useUser } from '@/context/UserContext';
 import { useTheme } from '@/context/ThemeContext';
 import { toast } from '@/context/ToastContext';
 import ChatListItem from '@/components/chat/ChatListItem';
-import { Aura } from '@/components/shell/Aura';
 import { TabHeader, useTopBarScroll } from '@/components/ui/AppHeader';
 import Animated from 'react-native-reanimated';
 import { loadThread, openConversationWith, refreshConversations } from '@/lib/chat';
@@ -216,8 +215,7 @@ const ChatListScreen: React.FC = () => {
   }
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
-      <Aura />
+    <View style={styles.container}>
       <TabSafeAreaView style={styles.container} edges={['top']}>
         <TabHeader
           title='Messages'

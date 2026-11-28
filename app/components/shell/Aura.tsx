@@ -35,9 +35,13 @@ const useHeardCover = () => {
  * Mono has no colour of its own: this is where album art lends it some. It stays put behind the
  * header while the page scrolls, and nothing about it animates but the cover dissolving into the
  * next: Android drops a gradient over the cover while its opacity animates, which showed as a box
- * with a hard edge. Nothing when nothing has played. Place it first in the tab's root view.
+ * with a hard edge. Nothing when nothing has played.
+ *
+ * There is one, drawn by the tabs' layout behind every tab (their backgrounds are clear), so it
+ * loads, blurs and fades in once rather than again on each tab. `hidden` takes it away at once
+ * where a tab has no use for it, without unmounting it.
  */
-export const Aura = memo(function Aura() {
+export const Aura = memo(function Aura({ hidden = false }: { hidden?: boolean }) {
   const { colors, theme } = useTheme();
   const insets = useSafeAreaInsets();
   const cover = useHeardCover();
@@ -51,7 +55,7 @@ export const Aura = memo(function Aura() {
   return (
     <View
       pointerEvents='none'
-      style={[styles.aura, { height }]}
+      style={[styles.aura, { height }, hidden && styles.hidden]}
       accessibilityElementsHidden
       importantForAccessibility='no-hide-descendants'
     >
@@ -68,6 +72,7 @@ export const Aura = memo(function Aura() {
 
 const styles = StyleSheet.create({
   aura: { position: 'absolute', top: 0, left: 0, right: 0 },
+  hidden: { opacity: 0 },
   // Wider than the screen, so the blur's soft side edges fall outside it.
   art: { position: 'absolute', top: 0, left: -40, right: -40, bottom: 0 },
 });
