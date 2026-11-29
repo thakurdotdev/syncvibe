@@ -21,6 +21,7 @@ import {
   type SharedKind,
 } from '@/lib/chat';
 import { allowGallery } from '@/lib/chatFiles';
+import { useListenTogether } from '@/hooks/useListenTogether';
 import { songArtists, songCoverOf } from '@/lib/chatSongs';
 import { LIST_PRESS_DELAY, ROW_PRESS_SCALE } from '@/lib/motion';
 import { selectConversation, useChatStore, type ChatMessage } from '@/stores/chatStore';
@@ -90,6 +91,7 @@ export default function ChatInfoScreen() {
     Boolean(conversation && s.presence[conversation.peer.userid])
   );
   const { playSong } = usePlayerControls();
+  const listenTogether = useListenTogether();
 
   const [tab, setTab] = useState<SharedKind>('media');
   const [confirm, setConfirm] = useState<'block' | 'delete' | null>(null);
@@ -352,6 +354,14 @@ export default function ChatInfoScreen() {
       </View>
 
       <SettingsGroup>
+        {blocked ? null : (
+          <SettingsRow
+            icon='headphones'
+            label='Listen together'
+            detail={`Start a room and invite ${firstName}`}
+            onPress={() => listenTogether(conversation.peer)}
+          />
+        )}
         <SettingsRow
           icon='shuffle'
           label='Make a Blend'

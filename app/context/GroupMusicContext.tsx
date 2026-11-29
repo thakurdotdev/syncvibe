@@ -328,8 +328,18 @@ export function GroupMusicProvider({ children }: { children: ReactNode }) {
       if (!user) return;
       // Your music moved into the room: it plays here now, not on another of your devices too.
       if (group?.seeded) pauseRemotePlayback();
-      // A new room starts on People with the invite search ready.
-      ss.getState().handleGroupCreated(group, user, () => inv.getState().requestInviteFocus());
+      // Started from a chat: the person it's with is invited straight away. Otherwise a new
+      // room starts on People with the invite search ready.
+      const invitee = inv.getState().takeInviteOnCreate();
+      ss.getState().handleGroupCreated(
+        group,
+        user,
+        invitee ? undefined : () => inv.getState().requestInviteFocus()
+      );
+      if (invitee) {
+        inv.getState().sendInvite(socket, user, group, invitee.userId);
+        toast(`Invited ${invitee.name}`, { type: 'success' });
+      }
       enterRoom(group?.sync);
     });
 

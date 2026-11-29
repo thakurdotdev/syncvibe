@@ -46,6 +46,7 @@ import {
   type Picked,
 } from '@/lib/chatFiles';
 import { putConversationOnScreen, registerConversationScreen } from '@/lib/chatScreen';
+import { useListenTogether } from '@/hooks/useListenTogether';
 import { traceMark, traceStart } from '@/lib/perfTrace';
 import { BUTTON_PRESS_SCALE, EASE_OUT, SHEET_CLOSE_WAIT_MS as SHEET_CLOSE_MS } from '@/lib/motion';
 import {
@@ -718,6 +719,14 @@ const ChatWithUser = () => {
   const handleShowInfo = useCallback(() => setSheetView('info'), []);
 
   const conversationId = conversation?.id;
+  const listenTogether = useListenTogether();
+  const peer = conversation?.peer;
+  const handleListenTogether = useCallback(() => {
+    if (!peer) return;
+    Keyboard.dismiss();
+    listenTogether(peer);
+  }, [peer, listenTogether]);
+
   const handleOpenProfile = useCallback(() => {
     if (conversationId == null) return;
     Keyboard.dismiss();
@@ -881,6 +890,7 @@ const ChatWithUser = () => {
       <MessageHeader
         onBack={goBack}
         onOpenProfile={conversation ? handleOpenProfile : undefined}
+        onListenTogether={conversation && !conversation.blocked ? handleListenTogether : undefined}
         onSearch={
           conversation
             ? () => {

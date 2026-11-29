@@ -12,6 +12,8 @@ interface MessageHeaderProps {
   onOpenProfile?: () => void;
   /** Searches this chat's messages. */
   onSearch?: () => void;
+  /** Starts a room with them, or invites them to yours. */
+  onListenTogether?: () => void;
   user:
     | {
         name?: string;
@@ -27,6 +29,7 @@ const MessageHeader: React.FC<MessageHeaderProps> = ({
   onBack,
   onOpenProfile,
   onSearch,
+  onListenTogether,
   user,
   isOnline,
   isTyping,
@@ -72,6 +75,17 @@ const MessageHeader: React.FC<MessageHeaderProps> = ({
         </View>
       </PressableScale>
 
+      {onListenTogether ? (
+        <PressableScale
+          onPress={onListenTogether}
+          scaleTo={BUTTON_PRESS_SCALE}
+          accessibilityRole='button'
+          accessibilityLabel={`Listen together with ${user?.name ?? 'them'}`}
+          style={styles.backButton}
+        >
+          <Ionicons name='headset-outline' size={22} color={colors.foreground} />
+        </PressableScale>
+      ) : null}
       {onSearch ? (
         <PressableScale
           onPress={onSearch}
