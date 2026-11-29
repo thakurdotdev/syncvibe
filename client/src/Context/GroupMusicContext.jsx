@@ -273,12 +273,18 @@ export function GroupMusicProvider({ children }) {
     };
 
     socket.on('group-created', (group) => {
-      // A new room starts on People with the invite search ready.
+      // Started from a chat: the person it's with is invited straight away. Otherwise a new
+      // room starts on People with the invite search ready.
+      const invitee = useGroupInviteStore.getState().takeInviteOnCreate();
       ss.getState().handleGroupCreated(
         group,
         user,
-        (open) => open && useRoomUi.getState().requestInviteFocus()
+        (open) => open && !invitee && useRoomUi.getState().requestInviteFocus()
       );
+      if (invitee) {
+        useGroupInviteStore.getState().sendInvite(socket, user, group, invitee.userId);
+        toast.success(`Invited ${invitee.name}`);
+      }
       enterRoom(group?.sync);
     });
 

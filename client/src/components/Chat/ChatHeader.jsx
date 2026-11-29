@@ -4,6 +4,7 @@ import {
   Bell,
   BellOff,
   Blend,
+  Headphones,
   MoreVertical,
   Search,
   UserCheck,
@@ -46,6 +47,7 @@ const ChatHeader = ({
   onOpenProfile,
   onCall,
   onBlend,
+  onListenTogether,
   muted,
   blocked,
   onMute,
@@ -109,6 +111,22 @@ const ChatHeader = ({
           </TooltipTrigger>
           <TooltipContent>Search this chat</TooltipContent>
         </Tooltip>
+        {onListenTogether && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant='ghost'
+                size='icon'
+                className='h-11 w-11 rounded-full'
+                aria-label={`Listen together with ${peer?.name}`}
+                onClick={onListenTogether}
+              >
+                <Headphones size={20} />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Listen together</TooltipContent>
+          </Tooltip>
+        )}
         {onBlend && (
           <Tooltip>
             <TooltipTrigger asChild>

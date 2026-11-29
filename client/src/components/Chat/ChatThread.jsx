@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { useIsMobile } from '@/hooks/use-mobile';
+import { useListenTogether } from '@/hooks/use-listen-together';
 import {
   MAX_FILES_AT_ONCE,
   checkFile,
@@ -104,6 +105,7 @@ const OpenThread = ({ conversation }) => {
   const pins = useChatStore(selectPins(activeId));
 
   const inCall = useCallStore(selectBusy);
+  const listenTogether = useListenTogether();
 
   const [replyTo, setReplyTo] = useState(null);
   const [editing, setEditing] = useState(null);
@@ -382,6 +384,7 @@ const OpenThread = ({ conversation }) => {
           onOpenProfile={() => setInfoOpen(true)}
           onCall={inCall || conversation.blocked ? null : () => startCall(conversation.peer)}
           onBlend={() => navigate(paths.blend(peer.userid))}
+          onListenTogether={conversation.blocked ? null : () => listenTogether(peer)}
           onSearch={() => setSearchOpen(true)}
           muted={Boolean(conversation.muted)}
           blocked={Boolean(conversation.blocked)}
