@@ -170,6 +170,8 @@ interface PlayerActions {
 
   setPlaylist: (playlist: Song[]) => void;
   addToQueue: (songs: Song | Song[]) => void;
+  /** Straight after the song playing: moved there if it's already queued. */
+  playNext: (song: Song) => void;
   /** Autoplay's picks for a song. Shared, only the device playing adds them. */
   addRecommendations: (songs: Song[], forSongId: string) => void;
   /** Returns a function that undoes the removal, or nothing if no song was removed. */
@@ -309,6 +311,23 @@ export const usePlayerStore = create<PlayerStore>()(
             originalPlaylist: [...originalPlaylist, ...uniqueNewSongs],
           });
         }
+      },
+
+      playNext: (song: Song) => {
+        const secure = ensureHttpsForSongUrls(song);
+        if (routed('playNext', secure)) return;
+        const { playlist, originalPlaylist, currentSong } = get();
+        if (!currentSong) {
+          get().playSong(secure);
+          return;
+        }
+        if (currentSong.id === song.id) return;
+        const after = (list: Song[]) => {
+          const rest = list.filter((s) => s.id !== song.id);
+          const at = rest.findIndex((s) => s.id === currentSong.id);
+          return [...rest.slice(0, at + 1), secure, ...rest.slice(at + 1)];
+        };
+        set({ playlist: after(playlist), originalPlaylist: after(originalPlaylist) });
       },
 
       addRecommendations: (songs: Song[], forSongId: string) => {
@@ -497,6 +516,7 @@ export const usePlayerControls = () =>
       handleNextSong: s.handleNextSong,
       handlePrevSong: s.handlePrevSong,
       addToQueue: s.addToQueue,
+      playNext: s.playNext,
       addToPlaylist: s.setPlaylist,
       removeFromQueue: s.removeFromQueue,
       removeFromQueueBelow: s.removeFromQueueBelow,

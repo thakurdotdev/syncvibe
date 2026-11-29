@@ -388,6 +388,10 @@ const routes: Record<string, (...args: any[]) => unknown> = {
     const list = (Array.isArray(songs) ? songs : [songs]).filter(Boolean);
     if (list.length) void send({ type: 'add', songs: list });
   },
+  // The server moves nothing that's queued already; a song from a chat usually isn't.
+  playNext: (song: Song) => {
+    if (song) void send({ type: 'add', songs: [song], next: true });
+  },
   addRecommendations: (songs: Song[], forSongId: string) => {
     const itemId = itemIdOf(forSongId);
     // Only the device playing picks songs, for the song it's playing.

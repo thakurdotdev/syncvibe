@@ -60,6 +60,8 @@ import {
   type ChatMessage,
 } from '@/stores/chatStore';
 import type { Song } from '@/types/song';
+import { useIsLiked, useToggleLike } from '@/queries/usePersonal';
+import { usePlayerStore } from '@/stores/playerStore';
 import { getOptimizedImageUrl } from '@/utils/Cloudinary';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
@@ -610,6 +612,27 @@ const ChatWithUser = () => {
       );
   }, [selected]);
 
+  // A shared song: into your own queue, or your Liked songs.
+  const selectedSong = selected?.type === 'song' ? (selected.song ?? null) : null;
+  const selectedSongLiked = useIsLiked(selectedSong?.id);
+  const toggleLike = useToggleLike();
+  const handlePlayNext = useCallback(() => {
+    setSheetOpen(false);
+    if (!selectedSong) return;
+    usePlayerStore.getState().playNext(selectedSong);
+    toast(`${selectedSong.name} plays next`);
+  }, [selectedSong]);
+  const handleAddToQueue = useCallback(() => {
+    setSheetOpen(false);
+    if (!selectedSong) return;
+    usePlayerStore.getState().addToQueue(selectedSong);
+    toast(`Added ${selectedSong.name} to your queue`);
+  }, [selectedSong]);
+  const handleLikeSong = useCallback(() => {
+    setSheetOpen(false);
+    if (selectedSong) toggleLike(selectedSong, !selectedSongLiked);
+  }, [selectedSong, selectedSongLiked, toggleLike]);
+
   const handleStartEdit = useCallback(() => {
     if (!selected) return;
     setSheetOpen(false);
@@ -1142,6 +1165,25 @@ const ChatWithUser = () => {
                       </PressableScale>
                     ))}
                   </View>
+                ) : null}
+                {selectedSong ? (
+                  <>
+                    <OptionItem
+                      icon='play-skip-forward-outline'
+                      text='Play next'
+                      onPress={handlePlayNext}
+                    />
+                    <OptionItem
+                      icon='list-outline'
+                      text='Add to queue'
+                      onPress={handleAddToQueue}
+                    />
+                    <OptionItem
+                      icon={selectedSongLiked ? 'heart' : 'heart-outline'}
+                      text={selectedSongLiked ? 'Remove from Liked songs' : 'Like'}
+                      onPress={handleLikeSong}
+                    />
+                  </>
                 ) : null}
                 {selectedOnServer ? (
                   <OptionItem icon='arrow-undo-outline' text='Reply' onPress={handleReply} />
