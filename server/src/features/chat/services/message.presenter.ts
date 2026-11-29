@@ -1,10 +1,12 @@
 import type { Transaction } from 'sequelize';
 import { Message, MessageReaction, Song } from '@/models/index';
+import { musicGroups } from '@/socket/group-music/state';
 import {
   isStoredFile,
   type CallMeta,
   type MessageAttachment,
   type ContentMeta,
+  type RoomMeta,
   type StoredFile,
 } from '@/models/chat/message.model';
 import {
@@ -14,7 +16,13 @@ import {
   isVoiceMessageName,
   servedType,
 } from '../attachment.rules';
-import type { AttachmentDto, FileAttachmentDto, MessageDto, ReactionDto } from '../chat.types';
+import type {
+  AttachmentDto,
+  FileAttachmentDto,
+  MessageDto,
+  ReactionDto,
+  RoomInviteDto,
+} from '../chat.types';
 import { attachmentsEnabled, signRead } from './attachment.storage';
 
 /** How much of the original a reply shows above itself. */
@@ -58,6 +66,18 @@ export const attachmentLabel = (attachment: MessageAttachment | AttachmentDto | 
     return 'name' in attachment && isVoiceMessageName(attachment.name) ? 'Voice message' : 'Audio';
   }
   return 'name' in attachment && attachment.name ? attachment.name : 'File';
+};
+
+/** A room invite's room as it is now, from memory: whether it's still on, and who's in it. */
+const roomOf = (meta: RoomMeta | null): RoomInviteDto | null => {
+  if (!meta?.roomId) return null;
+  const live = musicGroups.get(meta.roomId);
+  return {
+    id: meta.roomId,
+    name: live?.name ?? meta.roomName,
+    live: Boolean(live),
+    members: live?.members.length ?? 0,
+  };
 };
 
 /** Turns messages into what devices receive, adding each one's reactions and the one it replies to. */
@@ -128,6 +148,7 @@ export const presentMessages = async (
         message.type === 'song'
           ? (songs.get((message.meta as ContentMeta | null)?.songId ?? '') ?? null)
           : null,
+      room: message.type === 'room' ? roomOf(message.meta as RoomMeta | null) : null,
       forwarded:
         message.type !== 'call' && Boolean((message.meta as ContentMeta | null)?.forwarded),
       link: message.type === 'text' ? ((message.meta as ContentMeta | null)?.link ?? null) : null,

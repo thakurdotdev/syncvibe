@@ -197,7 +197,12 @@ export const openDirectConversation = async (
   });
   if (!other) throw notFound('User');
 
-  const conversationId = await sequelize.transaction(async (transaction) => {
+  return getConversation(userId, await ensureDirectConversation(userId, otherUserId));
+};
+
+/** The id of the conversation two people have, made now if they have none. */
+export const ensureDirectConversation = (userId: number, otherUserId: number): Promise<number> =>
+  sequelize.transaction(async (transaction) => {
     // The unique key settles it when both people open the conversation at the same moment.
     const [conversation] = await Conversation.findOrCreate({
       where: { directKey: directKey(userId, otherUserId) },
@@ -213,8 +218,6 @@ export const openDirectConversation = async (
     );
     return conversation.id;
   });
-  return getConversation(userId, conversationId);
-};
 
 /** For account deletion: the user's conversations go with them, messages and all. */
 export const deleteConversationsOf = async (

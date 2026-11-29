@@ -34,6 +34,7 @@ import {
   type ContentMeta,
   type MessageAttachment,
   type MessageMeta,
+  type RoomMeta,
 } from '@/models/chat/message.model';
 import { catalogSong, UnknownSongError } from '@/features/music/services/catalog.service';
 import { Song } from '@/models/index';
@@ -47,7 +48,12 @@ import { blockBetween, isMuted, requireNotBlocked } from './block.service';
 import { clearMarkedUnread, unarchiveFor } from './chat-list.service';
 import { queueLinkPreview } from './link-preview.service';
 import { announcePins } from './pin.service';
-import { clearedUpTo, findDirectConversationId, requireMembers } from './conversation.service';
+import {
+  clearedUpTo,
+  ensureDirectConversation,
+  findDirectConversationId,
+  requireMembers,
+} from './conversation.service';
 import { attachmentLabel, presentMessages } from './message.presenter';
 import { songCover, songText } from '../chat.songs';
 
@@ -90,7 +96,8 @@ const announceMessage = (message: MessageDto, members: number[]): void => {
         await markDelivered(recipientId, message.conversationId, message.id);
         return;
       }
-      if (message.type === 'call') return;
+      // A call rings, and a room invite sends its own notification: no second one here.
+      if (message.type === 'call' || message.type === 'room') return;
       if (await isMuted(message.conversationId, recipientId)) return;
       const sender = await User.findByPk(message.senderId, { attributes: ['name'] });
       await sendPushNotification(recipientId, {
@@ -297,7 +304,9 @@ export const forwardMessage = async (
   const clientId = parseClientId(input.clientId);
 
   const { message: source } = await loadForMember(messageId, userId);
-  if (source.type === 'call') throw new ChatError('FORBIDDEN', "Calls can't be forwarded");
+  if (source.type === 'call' || source.type === 'room') {
+    throw new ChatError('FORBIDDEN', "This can't be forwarded");
+  }
   const members = await requireMembers(conversationId, userId);
   limit(allowSend(userId));
   for (const recipientId of others(members, userId)) {
@@ -371,6 +380,47 @@ export const recordCall = async (
   const members = await requireMembers(conversationId, callerId);
   announceMessage(message, members);
   if (receipt) emitToUsers(members, 'chat:receipt', receipt);
+};
+
+/**
+ * Leaves an invite to listen together in the inviter's chat with the person invited, as a card
+ * both of them see (made if they have no chat yet). Called once the room has sent the invite;
+ * inviting again to the same room right after adds no second card.
+ */
+export const recordRoomInvite = async (
+  inviterId: number,
+  inviteeId: number,
+  room: { id: string; name: string }
+): Promise<void> => {
+  if (!Number.isSafeInteger(inviterId) || !Number.isSafeInteger(inviteeId)) return;
+  const conversationId = await ensureDirectConversation(inviterId, inviteeId);
+  const last = await Message.findOne({
+    where: { conversationId, deletedAt: null },
+    order: [['id', 'DESC']],
+    attributes: ['type', 'senderId', 'meta'],
+  });
+  if (
+    last?.type === 'room' &&
+    last.senderId === inviterId &&
+    (last.meta as RoomMeta | null)?.roomId === room.id
+  ) {
+    return;
+  }
+  const members = await requireMembers(conversationId, inviterId);
+  await storeAndAnnounce(
+    {
+      conversationId,
+      senderId: inviterId,
+      clientId: `room-${randomUUID()}`,
+      type: 'room',
+      body: `🎧 Join me in ${room.name}`,
+      attachment: null,
+      meta: { roomId: room.id, roomName: room.name },
+      replyToId: null,
+    },
+    members,
+    true
+  );
 };
 
 // ── Reading history ─────────────────────────────────────────────────────────
