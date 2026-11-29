@@ -1,4 +1,3 @@
-import { useGroupMusic } from '@/context/GroupMusicContext';
 import {
   IMAGE_FADE_MS,
   LIST_PRESS_DELAY,
@@ -13,8 +12,6 @@ import { Album, Artist, Playlist } from '@/types/music';
 import { Song } from '@/types/song';
 import { convertToHttps, ensureHttpsForSongUrls } from '@/utils/getHttpsUrls';
 import { Ionicons } from '@expo/vector-icons';
-import { useTrackProgress } from '@/hooks/useTrackProgress';
-import { usePlayerProgress } from '@/hooks/usePlayerProgress';
 import { router } from 'expo-router';
 import { usePrefetchDetails } from '@/queries/useMusic';
 import { memo, default as React, useCallback, useEffect, useMemo, useState } from 'react';
@@ -56,12 +53,6 @@ interface ArtistCardProps {
   onPress?: () => void | Promise<void>;
   onLongPress?: () => void | Promise<void>;
 }
-
-const formatTime = (time: number) => {
-  const minutes = Math.floor(time / 60);
-  const seconds = Math.floor(time % 60);
-  return `${minutes}:${seconds < 10 ? '0' : ''}${seconds}`;
-};
 
 interface CustomSliderProps {
   value: number;
@@ -541,88 +532,5 @@ const cardStyles = StyleSheet.create({
     letterSpacing: -0.15,
     lineHeight: 17,
     textAlign: 'center',
-  },
-});
-
-export const ProgressBar = memo(() => {
-  const { colors } = useTheme();
-  const { position, duration } = usePlayerProgress();
-
-  const progressPercent = duration > 0 ? (position / duration) * 100 : 0;
-
-  return (
-    <View
-      style={{
-        width: '100%',
-        overflow: 'hidden',
-        borderRadius: 2,
-        height: 3,
-        backgroundColor: 'transparent',
-      }}
-    >
-      <View
-        style={{
-          height: '100%',
-          width: `${Math.min(100, progressPercent)}%`,
-          backgroundColor: colors.primary,
-          borderRadius: 2,
-        }}
-      />
-    </View>
-  );
-});
-
-export const GroupSongControls = memo(() => {
-  const { position, duration } = useTrackProgress();
-  const { handleSeek } = useGroupMusic();
-
-  return (
-    <View className='w-full py-4'>
-      <View className='flex-row items-center'>
-        <CustomSlider
-          value={position}
-          maxValue={duration}
-          onSeek={handleSeek}
-          trackColor='#fff'
-          inactiveTrackColor='rgba(127, 127, 127, 0.2)'
-          thumbSize={12}
-          trackHeight={4}
-        />
-      </View>
-      <View className='flex-row justify-between'>
-        <Text style={styles.timeText}>{formatTime(position)}</Text>
-        <Text style={styles.timeText}>{formatTime(duration)}</Text>
-      </View>
-    </View>
-  );
-});
-
-const styles = StyleSheet.create({
-  timeText: {
-    fontSize: 12,
-    color: '#6b7280',
-    width: 40,
-    textAlign: 'center',
-  },
-  slider: {
-    flex: 1,
-    height: 40,
-  },
-  sliderContainer: {
-    borderRadius: 8,
-  },
-  controls: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  playButton: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: '#ffffff',
-    marginHorizontal: 24,
   },
 });

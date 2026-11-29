@@ -2,8 +2,8 @@ import type { FriendActivity } from '@/api/personal';
 import PressableScale from '@/components/ui/PressableScale';
 import { useGroupMusic } from '@/context/GroupMusicContext';
 import { useTheme } from '@/context/ThemeContext';
-import { BUTTON_PRESS_SCALE, LIST_PRESS_DELAY, ROW_PRESS_SCALE } from '@/lib/motion';
-import { useFriendsNow, useRecap } from '@/queries/usePersonal';
+import { BUTTON_PRESS_SCALE } from '@/lib/motion';
+import { useFriendsNow } from '@/queries/usePersonal';
 import { fonts } from '@/theme/typography';
 import { convertToHttps } from '@/utils/getHttpsUrls';
 import { Ionicons } from '@expo/vector-icons';
@@ -107,36 +107,6 @@ export const FriendsStrip = memo(function FriendsStrip() {
   );
 });
 
-/** A way into this week's recap, with the headline number. */
-export const WeekRow = memo(function WeekRow() {
-  const { colors } = useTheme();
-  const { data: recap } = useRecap();
-  if (!recap?.minutes) return null;
-  const top = recap.topArtists?.[0]?.name;
-
-  return (
-    <PressableScale
-      onPress={() => router.push('/recap')}
-      scaleTo={ROW_PRESS_SCALE}
-      unstable_pressDelay={LIST_PRESS_DELAY}
-      accessibilityRole='button'
-      accessibilityLabel={`Your week in music: ${recap.minutes} minutes`}
-      style={styles.weekRow}
-    >
-      <View style={[styles.weekIcon, { backgroundColor: colors.raised }]}>
-        <Ionicons name='sparkles' size={17} color={colors.foreground} />
-      </View>
-      <View style={styles.cardText}>
-        <Text style={[styles.weekTitle, { color: colors.foreground }]}>Your week in music</Text>
-        <Text style={[styles.detail, { color: colors.mutedForeground }]} numberOfLines={1}>
-          {recap.minutes} minutes{top ? ` · mostly ${top}` : ''}
-        </Text>
-      </View>
-      <Ionicons name='chevron-forward' size={17} color={colors.mutedForeground} />
-    </PressableScale>
-  );
-});
-
 const styles = StyleSheet.create({
   section: { marginTop: 12 },
   label: {
@@ -178,20 +148,4 @@ const styles = StyleSheet.create({
   detail: { fontSize: 12.5, marginTop: 1 },
   action: { height: 32, paddingHorizontal: 14, borderRadius: 16, justifyContent: 'center' },
   actionText: { fontSize: 13, fontWeight: '700' },
-  weekRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    height: 60,
-    paddingHorizontal: SIDE_MARGIN,
-    marginTop: 8,
-  },
-  weekIcon: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  weekTitle: { fontSize: 15, fontWeight: '600', letterSpacing: -0.15 },
 });
