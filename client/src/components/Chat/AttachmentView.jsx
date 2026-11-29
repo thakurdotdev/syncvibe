@@ -203,6 +203,10 @@ const GifTile = ({ message, rounded }) => {
 /** Only one clip plays at a time. */
 let playingAudio = null;
 
+/** Faster for long voice messages. The last speed picked carries on to the next clip. */
+const CLIP_RATES = [1, 1.5, 2];
+let clipRate = 1;
+
 const AudioClip = ({ message, isOwn, pending, sending, onCancel }) => {
   const attachment = message.attachment;
   const progress = useUpload(message);
@@ -210,7 +214,19 @@ const AudioClip = ({ message, isOwn, pending, sending, onCancel }) => {
   const [playing, setPlaying] = useState(false);
   const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(attachment.durationSec || 0);
+  const [rate, setRate] = useState(clipRate);
   const src = message.localUrl || attachment.url;
+
+  // A browser keeps a voice's pitch at any speed (preservesPitch is on by default).
+  useEffect(() => {
+    if (audioRef.current) audioRef.current.playbackRate = rate;
+  }, [rate, src]);
+
+  const nextRate = () => {
+    const next = CLIP_RATES[(CLIP_RATES.indexOf(rate) + 1) % CLIP_RATES.length];
+    clipRate = next;
+    setRate(next);
+  };
 
   useEffect(
     () => () => {
@@ -283,18 +299,33 @@ const AudioClip = ({ message, isOwn, pending, sending, onCancel }) => {
             background: `linear-gradient(to right, currentColor ${position / 10}%, color-mix(in srgb, currentColor 22%, transparent) ${position / 10}%)`,
           }}
         />
-        <p className='text-[11px] tabular-nums opacity-70'>
-          {playing || time > 0 ? formatDuration(time) : formatDuration(duration)}
-          {' · '}
-          {formatBytes(attachment.size)}
-        </p>
+        <div className='flex items-center justify-between gap-2'>
+          <p className='text-[11px] tabular-nums opacity-70'>
+            {playing || time > 0 ? formatDuration(time) : formatDuration(duration)}
+            {' · '}
+            {formatBytes(attachment.size)}
+          </p>
+          {(playing || time > 0) && (
+            <button
+              type='button'
+              onClick={nextRate}
+              aria-label={`Playback speed ${rate} times. Click to change`}
+              className='cursor-pointer rounded-full border border-current/40 px-1.5 text-[10px] font-bold tabular-nums leading-4 hover:bg-current/10'
+            >
+              {rate}×
+            </button>
+          )}
+        </div>
       </div>
       {src && (
         <audio
           ref={audioRef}
           src={src}
           preload='none'
-          onPlay={() => setPlaying(true)}
+          onPlay={(e) => {
+            e.currentTarget.playbackRate = rate;
+            setPlaying(true);
+          }}
           onPause={() => setPlaying(false)}
           onEnded={() => {
             setPlaying(false);
