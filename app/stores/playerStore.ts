@@ -287,7 +287,10 @@ export const usePlayerStore = create<PlayerStore>()(
           originalPlaylist: secureSongs,
           autoFetchRecommendations: true,
         });
-        checkAndFetchRecommendations();
+        // A new list is followed by playSong, which asks for its own song. Asking here would add
+        // songs picked for whatever played before.
+        const current = get().currentSong;
+        if (current && secureSongs.some((s) => s.id === current.id)) checkAndFetchRecommendations();
       },
 
       addToQueue: (songs: Song | Song[]) => {

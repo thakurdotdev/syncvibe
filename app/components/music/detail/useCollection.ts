@@ -44,8 +44,12 @@ export async function playList(list: Song[], index: number) {
     return;
   }
   try {
-    player.setPlaylist(list);
-    player.playSong(await playable(song));
+    const first = await playable(song);
+    // Back to back, with no await between: while your devices share a player, the list is held
+    // only until the end of this task for playSong to send with it. Waiting in between sent the
+    // list on its own and then replaced it with this one song.
+    player.setPlaylist(list.map((s, i) => (i === index ? first : s)));
+    player.playSong(first);
   } catch {
     toast(`Couldn't play ${song.name}`, { type: 'error' });
   }
