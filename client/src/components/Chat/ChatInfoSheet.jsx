@@ -1,9 +1,9 @@
-import { useInfiniteQuery } from '@tanstack/react-query';
-import { FileText, Link2, Mic, Music, Play, User } from 'lucide-react';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { FileText, Link2, Mic, Music, Play, Shuffle, User } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { formatBytes, isVoiceMessage } from '@/lib/attachments';
-import { downloadAttachment, loadShared } from '@/lib/chat';
+import { downloadAttachment, loadShared, loadSharedSongs } from '@/lib/chat';
 import { songArtists, songCoverOf, songName } from '@/lib/chatSongs';
 import { getProfileCloudinaryUrl, getOptimizedImageUrl } from '@/Utils/Cloudinary';
 import { useChatStore } from '@/stores/chatStore';
@@ -42,6 +42,7 @@ const ChatInfoSheet = ({ open, onOpenChange, conversation, meId, onViewProfile }
   const [tab, setTab] = useState('media');
   const [viewing, setViewing] = useState(null);
   const playSong = usePlayerStore((s) => s.playSong);
+  const setPlaylist = usePlayerStore((s) => s.setPlaylist);
   const { peer } = conversation;
   const firstName = peer.name?.split(' ')[0] || 'Them';
 
@@ -50,8 +51,29 @@ const ChatInfoSheet = ({ open, onOpenChange, conversation, meId, onViewProfile }
     queryFn: ({ pageParam }) => loadShared(conversation.id, tab, pageParam),
     initialPageParam: null,
     getNextPageParam: (last) => (last.hasMore ? (last.messages.at(-1)?.id ?? null) : null),
-    enabled: open,
+    enabled: open && tab !== 'songs',
   });
+  // Songs are "Our songs": each one once, playable as a list.
+  const ourSongs = useQuery({
+    queryKey: ['chat', 'our-songs', conversation.id],
+    queryFn: () => loadSharedSongs(conversation.id),
+    enabled: open && tab === 'songs',
+  });
+  const songs = useMemo(() => ourSongs.data?.map((entry) => entry.song) ?? [], [ourSongs.data]);
+  const playFrom = (list, index) => {
+    if (!list[index]) return;
+    setPlaylist(list);
+    playSong(list[index]);
+  };
+  const shuffle = () => {
+    const list = [...songs];
+    for (let i = list.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [list[i], list[j]] = [list[j], list[i]];
+    }
+    playFrom(list, 0);
+  };
+  const listQuery = tab === 'songs' ? ourSongs : shared;
   const messages = useMemo(
     () => shared.data?.pages.flatMap((page) => page.messages) ?? [],
     [shared.data]
@@ -79,12 +101,70 @@ const ChatInfoSheet = ({ open, onOpenChange, conversation, meId, onViewProfile }
   const who = (message) => (message.senderId === meId ? 'You' : firstName);
 
   const renderItems = () => {
-    if (shared.isPending) {
+    if (listQuery.isPending) {
       return (
         <div className='grid grid-cols-3 gap-1'>
           {[...Array(6)].map((_, i) => (
             <Skeleton key={i} className='aspect-square rounded-md' />
           ))}
+        </div>
+      );
+    }
+    if (tab === 'songs') {
+      if (!songs.length) {
+        return (
+          <p className='py-8 text-center text-sm text-muted-foreground'>
+            {ourSongs.isError ? "Couldn't load this. Try again." : TABS[1].empty}
+          </p>
+        );
+      }
+      return (
+        <div className='space-y-2'>
+          <div className='flex items-center gap-2'>
+            <div className='min-w-0 flex-1'>
+              <p className='text-sm font-semibold'>Our songs</p>
+              <p className='text-xs text-muted-foreground'>
+                {songs.length === 1 ? '1 song' : `${songs.length} songs`} you&apos;ve shared
+              </p>
+            </div>
+            <Button variant='secondary' size='sm' onClick={shuffle}>
+              <Shuffle className='mr-1.5 h-4 w-4' />
+              Shuffle
+            </Button>
+            <Button size='sm' onClick={() => playFrom(songs, 0)}>
+              <Play className='mr-1.5 h-4 w-4' />
+              Play
+            </Button>
+          </div>
+          <div className='space-y-0.5'>
+            {ourSongs.data.map((entry, index) => (
+              <button
+                key={entry.song.id}
+                type='button'
+                onClick={() => playFrom(songs, index)}
+                aria-label={`Play ${songName(entry.song)}`}
+                className='flex w-full cursor-pointer items-center gap-3 rounded-md p-2 text-left hover:bg-muted/70'
+              >
+                <img
+                  src={songCoverOf(entry.song)}
+                  alt=''
+                  className='h-10 w-10 shrink-0 rounded-md bg-muted object-cover'
+                />
+                <span className='min-w-0 flex-1'>
+                  <span className='block truncate text-sm font-medium'>{songName(entry.song)}</span>
+                  <span className='block truncate text-xs text-muted-foreground'>
+                    {[
+                      songArtists(entry.song),
+                      entry.sharedBy === meId ? 'You' : firstName,
+                      formatDay(entry.sharedAt),
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </span>
+                </span>
+              </button>
+            ))}
+          </div>
         </div>
       );
     }
@@ -132,31 +212,6 @@ const ChatInfoSheet = ({ open, onOpenChange, conversation, meId, onViewProfile }
     return (
       <div className='space-y-0.5'>
         {messages.map((m) => {
-          if (tab === 'songs' && m.song) {
-            return (
-              <button
-                key={m.id}
-                type='button'
-                onClick={() => playSong(m.song)}
-                aria-label={`Play ${songName(m.song)}`}
-                className='flex w-full cursor-pointer items-center gap-3 rounded-md p-2 text-left hover:bg-muted/70'
-              >
-                <img
-                  src={songCoverOf(m.song)}
-                  alt=''
-                  className='h-10 w-10 shrink-0 rounded-md bg-muted object-cover'
-                />
-                <span className='min-w-0 flex-1'>
-                  <span className='block truncate text-sm font-medium'>{songName(m.song)}</span>
-                  <span className='block truncate text-xs text-muted-foreground'>
-                    {[songArtists(m.song), who(m), formatDay(m.createdAt)]
-                      .filter(Boolean)
-                      .join(' · ')}
-                  </span>
-                </span>
-              </button>
-            );
-          }
           if (tab === 'links') {
             const url = firstLink(m);
             return (
@@ -240,7 +295,7 @@ const ChatInfoSheet = ({ open, onOpenChange, conversation, meId, onViewProfile }
           <ScrollArea className='min-h-0 flex-1'>
             <div className='p-4'>
               {renderItems()}
-              {shared.hasNextPage && (
+              {tab !== 'songs' && shared.hasNextPage && (
                 <Button
                   variant='ghost'
                   size='sm'

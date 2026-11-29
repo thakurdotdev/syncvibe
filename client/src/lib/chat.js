@@ -670,6 +670,15 @@ export const loadShared = async (conversationId, kind, before) => {
   return data;
 };
 
+/**
+ * "Our songs": every song shared in the conversation, each once, the latest first, as
+ * `{ song, messageId, sharedBy, sharedAt }`.
+ */
+export const loadSharedSongs = async (conversationId) => {
+  const { data } = await http.get(`/conversations/${conversationId}/songs`);
+  return data.songs;
+};
+
 // ── Pinned messages ─────────────────────────────────────────────────────────
 
 /** Most a conversation pins; pinning another lets go of the one pinned longest ago. */
