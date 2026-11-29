@@ -2,7 +2,7 @@ import { create } from 'zustand';
 
 /*
  * Moments: everything that happens while you're in the app (a message, a room invite, "Saved")
- * shows in one place, growing out of the header's pill, one at a time. A moment with the same
+ * shows in one place at the top of the screen, one at a time. A moment with the same
  * key as the one showing replaces it and starts its time again.
  */
 

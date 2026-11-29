@@ -28,6 +28,7 @@ import { effects } from './effects';
 import { applySavedSettings } from './saved-room';
 import { sendPushNotification } from '../notification';
 import { blockBetween } from '@/features/chat/services/block.service';
+import { recordRoomInvite } from '@/features/chat/services/message.service';
 import type { SocketIdentity } from '../auth';
 import { createRateLimiter } from '@/utils/rate-limiter';
 import { fitsSongLimit } from '@/utils/song-size';
@@ -464,6 +465,9 @@ export const setupInviteHandlers = (io: Server, socket: Socket, userId?: string 
     console.log(`Sending real-time invite from ${userId} to ${inviteeUserId}`);
     io.to(String(inviteeUserId)).emit('group-invite-received', invitePayload);
     socket.emit('invite-sent', { inviteeUserId });
+    recordRoomInvite(Number(userId), invitee.userid, { id: groupId, name: group.name }).catch(
+      (err: unknown) => console.error('Leaving a room invite in chat failed:', err)
+    );
 
     sendPushNotification(inviteeUserId, invitePayload, 'group-invite').catch((err) =>
       console.error('Failed to send invite push notification:', err)

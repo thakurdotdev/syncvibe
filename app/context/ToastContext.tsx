@@ -2,8 +2,8 @@ import { showMoment, type MomentLeading } from '@/stores/islandStore';
 import React, { createContext, ReactNode, useContext, useMemo } from 'react';
 
 /*
- * Toasts are moments: they show in the header's pill (components/shell/TopIsland), one at a
- * time, like messages and room invites. The same message again restarts the one showing.
+ * Toasts are moments: they drop in at the top of the screen (components/shell/TopIsland), one at
+ * a time, like messages and room invites. The same message again restarts the one showing.
  */
 
 export type ToastType = 'default' | 'success' | 'error' | 'info';

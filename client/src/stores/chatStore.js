@@ -482,8 +482,9 @@ export const isListed = (conversation) =>
 export const unreadOf = (conversation) =>
   conversation.unreadCount || (conversation.markedUnread ? 1 : 0);
 
+/** For the Messages badge. Archived chats wait in Archived, so they don't add to it. */
 export const selectUnreadTotal = (state) =>
-  state.conversations.reduce((sum, c) => sum + unreadOf(c), 0);
+  state.conversations.reduce((sum, c) => sum + (c.archived ? 0 : unreadOf(c)), 0);
 
 /** 'sending' | 'failed' | 'sent' | 'delivered' | 'read' for a message the user wrote. */
 export const messageStatus = (message, conversation) => {
@@ -504,6 +505,8 @@ export const previewOf = (message, meId) => {
     return 'Video call';
   }
   const text =
-    message.body || (message.type === 'gif' ? 'GIF' : attachmentLabel(message.attachment));
+    message.type === 'room' && message.room
+      ? `🎧 Listen together: ${message.room.name}`
+      : message.body || (message.type === 'gif' ? 'GIF' : attachmentLabel(message.attachment));
   return message.senderId === meId ? `You: ${text}` : text;
 };

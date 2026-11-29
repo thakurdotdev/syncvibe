@@ -8,7 +8,7 @@ import {
 import sequelize from '@/utils/sequelize';
 import { bigint } from './bigint';
 
-export type MessageType = 'text' | 'image' | 'file' | 'call' | 'gif' | 'song';
+export type MessageType = 'text' | 'image' | 'file' | 'call' | 'gif' | 'song' | 'room';
 
 /** A file in the private chat bucket, as the message keeps it. Links are signed when shown. */
 export interface StoredFile {
@@ -59,7 +59,13 @@ export interface ContentMeta {
   link?: LinkMeta;
 }
 
-export type MessageMeta = CallMeta | ContentMeta;
+/** An invite to listen together in a room: which room, and what it was called then. */
+export interface RoomMeta {
+  roomId: string;
+  roomName: string;
+}
+
+export type MessageMeta = CallMeta | ContentMeta | RoomMeta;
 
 class Message extends Model<InferAttributes<Message>, InferCreationAttributes<Message>> {
   declare id: CreationOptional<number>;

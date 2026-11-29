@@ -24,6 +24,8 @@ export {
   default as Music2Icon,
 } from 'lucide-react-native/dist/esm/icons/music-2';
 export { default as Edit3 } from 'lucide-react-native/dist/esm/icons/pen-line';
+export { default as Pin } from 'lucide-react-native/dist/esm/icons/pin';
+export { default as PinOff } from 'lucide-react-native/dist/esm/icons/pin-off';
 export { default as Plus } from 'lucide-react-native/dist/esm/icons/plus';
 export { default as RefreshCw } from 'lucide-react-native/dist/esm/icons/refresh-cw';
 export { default as Repeat } from 'lucide-react-native/dist/esm/icons/repeat';

@@ -16,7 +16,7 @@ import {
   Trash,
   UserX,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { getProfileCloudinaryUrl } from '@/Utils/Cloudinary';
 import {
@@ -89,16 +89,21 @@ const Row = ({
   pinned,
   markedUnread,
   menu,
+  highlighted,
+  pressHandlers,
 }) => (
   <div className='group/row relative'>
     <button
       type='button'
       onClick={onSelect}
+      {...pressHandlers}
       className={cn(
-        'group flex w-full cursor-pointer select-none items-center rounded-md px-3 py-2.5 text-left outline-none focus-visible:ring-1 focus-visible:ring-ring',
+        'group flex w-full cursor-pointer select-none items-center rounded-md px-3 py-2.5 text-left outline-none [-webkit-touch-callout:none] focus-visible:ring-1 focus-visible:ring-ring',
         selected
           ? 'bg-accent/80 text-accent-foreground dark:bg-accent/60'
-          : 'text-foreground hover:bg-muted/70 dark:hover:bg-muted/50'
+          : highlighted
+            ? 'bg-muted/70 text-foreground dark:bg-muted/50'
+            : 'text-foreground hover:bg-muted/70 dark:hover:bg-muted/50'
       )}
     >
       <span className='relative shrink-0'>
@@ -132,17 +137,23 @@ const Row = ({
           </span>
           <span
             className={cn(
-              'flex shrink-0 items-center gap-1 text-[11px] text-muted-foreground',
-              // The menu button takes this place on hover.
+              'shrink-0 text-[11px]',
+              unread > 0 && !muted ? 'font-medium text-primary' : 'text-muted-foreground',
+              // With a mouse, the menu button takes this place on hover.
               menu && '[@media(hover:hover)]:group-hover/row:invisible'
             )}
           >
-            {pinned && <Pin className='h-3 w-3' aria-label='Pinned' />}
             {time}
           </span>
         </div>
         <div className='flex items-center justify-between gap-1.5'>
           <div className='min-w-0 flex-1 truncate text-xs text-muted-foreground'>{subtitle}</div>
+          {pinned && (
+            <Pin
+              className='h-3.5 w-3.5 shrink-0 rotate-45 text-muted-foreground'
+              aria-label='Pinned'
+            />
+          )}
           {unread > 0 && (
             <Badge
               variant={muted ? 'secondary' : 'default'}
@@ -167,8 +178,12 @@ const Row = ({
   </div>
 );
 
-/** The "…" on a conversation: pin, read or unread, mute, archive, delete for yourself. */
-const RowMenu = ({ conversation, onMarkedUnread, onDeleted }) => {
+/**
+ * A conversation's menu: pin, read or unread, mute, archive, delete for yourself. With a mouse it
+ * opens from the "…" that shows on hover, or a right-click; on a touch screen, by holding the row
+ * (the button stays hidden there, only marking where the menu opens).
+ */
+const RowMenu = ({ conversation, open, onOpenChange, onMarkedUnread, onDeleted }) => {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const report = (fallback) => (error) => toast.error(error?.message || fallback);
   const pinned = Boolean(conversation.pinnedAt);
@@ -180,12 +195,12 @@ const RowMenu = ({ conversation, onMarkedUnread, onDeleted }) => {
 
   return (
     <>
-      <DropdownMenu>
+      <DropdownMenu open={open} onOpenChange={onOpenChange}>
         <DropdownMenuTrigger asChild>
           <Button
             variant='ghost'
             size='icon'
-            className='absolute right-2 top-2 h-7 w-7 rounded-full bg-card/90 text-muted-foreground opacity-0 transition-opacity focus-visible:opacity-100 data-[state=open]:opacity-100 [@media(hover:hover)]:group-hover/row:opacity-100 [@media(hover:none)]:opacity-100'
+            className='absolute right-2 top-2 h-7 w-7 rounded-full bg-card/90 text-muted-foreground opacity-0 transition-opacity focus-visible:opacity-100 [@media(hover:hover)]:group-hover/row:opacity-100 [@media(hover:hover)]:data-[state=open]:opacity-100 [@media(hover:none)]:pointer-events-none'
             aria-label={`Options for ${conversation.peer.name}`}
           >
             <MoreHorizontal className='h-4 w-4' />
@@ -275,6 +290,64 @@ const RowMenu = ({ conversation, onMarkedUnread, onDeleted }) => {
         </AlertDialogContent>
       </AlertDialog>
     </>
+  );
+};
+
+const LONG_PRESS_MS = 450;
+
+/**
+ * A conversation in the list with its menu. Holding it on a touch screen opens the menu, as in
+ * the app; so does a right-click. The tap that ends a hold doesn't also open the chat.
+ */
+const ConversationEntry = ({ conversation, rowProps, onMarkedUnread, onDeleted }) => {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const timer = useRef(null);
+  const held = useRef(false);
+  const cancel = () => {
+    clearTimeout(timer.current);
+    timer.current = null;
+  };
+  const openMenu = () => {
+    cancel();
+    held.current = true;
+    setMenuOpen(true);
+  };
+
+  return (
+    <Row
+      {...rowProps}
+      highlighted={menuOpen}
+      onSelect={() => {
+        if (held.current) {
+          held.current = false;
+          return;
+        }
+        rowProps.onSelect();
+      }}
+      pressHandlers={{
+        onContextMenu: (e) => {
+          e.preventDefault();
+          openMenu();
+        },
+        onPointerDown: (e) => {
+          held.current = false;
+          if (e.pointerType === 'touch') timer.current = setTimeout(openMenu, LONG_PRESS_MS);
+        },
+        // Scrolling the list cancels the pointer, so a swipe never opens the menu.
+        onPointerUp: cancel,
+        onPointerCancel: cancel,
+        onPointerLeave: cancel,
+      }}
+      menu={
+        <RowMenu
+          conversation={conversation}
+          open={menuOpen}
+          onOpenChange={setMenuOpen}
+          onMarkedUnread={onMarkedUnread}
+          onDeleted={onDeleted}
+        />
+      }
+    />
   );
 };
 
@@ -437,24 +510,22 @@ const ConversationList = () => {
   };
 
   const renderConversation = (c) => (
-    <Row
+    <ConversationEntry
       key={c.id}
-      person={c.peer}
-      selected={c.id === activeId}
-      muted={c.muted}
-      pinned={Boolean(c.pinnedAt)}
-      markedUnread={c.id !== activeId && c.markedUnread}
-      menu={
-        <RowMenu
-          conversation={c}
-          // An open chat marked unread would be read again at once: it closes instead.
-          onMarkedUnread={(id) => id === activeId && setActive(null)}
-        />
-      }
-      online={Boolean(presence[c.peer.userid])}
-      title={c.peer.name}
-      subtitle={
-        typing[c.id] ? (
+      conversation={c}
+      // An open chat marked unread would be read again at once, and a deleted one has nothing
+      // to show: either closes instead.
+      onMarkedUnread={(id) => id === activeId && setActive(null)}
+      onDeleted={(id) => id === activeId && setActive(null)}
+      rowProps={{
+        person: c.peer,
+        selected: c.id === activeId,
+        muted: c.muted,
+        pinned: Boolean(c.pinnedAt),
+        markedUnread: c.id !== activeId && c.markedUnread,
+        online: Boolean(presence[c.peer.userid]),
+        title: c.peer.name,
+        subtitle: typing[c.id] ? (
           <span className='font-medium text-foreground'>typing…</span>
         ) : drafts[c.id] && c.id !== activeId ? (
           <>
@@ -463,11 +534,11 @@ const ConversationList = () => {
           </>
         ) : (
           previewOf(c.lastMessage, meId) || 'No messages yet'
-        )
-      }
-      time={c.lastMessageAt ? formatListTime(c.lastMessageAt) : null}
-      unread={c.id === activeId ? 0 : c.unreadCount}
-      onSelect={() => setActive(c.id)}
+        ),
+        time: c.lastMessageAt ? formatListTime(c.lastMessageAt) : null,
+        unread: c.id === activeId ? 0 : c.unreadCount,
+        onSelect: () => setActive(c.id),
+      }}
     />
   );
 

@@ -2,7 +2,7 @@ import PressableScale from '@/components/ui/PressableScale';
 import { useTheme } from '@/context/ThemeContext';
 import { ROW_PRESS_SCALE } from '@/lib/motion';
 import { previewOf, type ChatMessage } from '@/stores/chatStore';
-import { Ionicons } from '@expo/vector-icons';
+import { Pin } from '@/components/ui/icons';
 import React, { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
@@ -54,7 +54,9 @@ const PinnedBar = ({
           ))}
         </View>
       ) : null}
-      <Ionicons name='pin' size={16} color={colors.mutedForeground} />
+      <View style={[styles.pinBadge, { backgroundColor: colors.raised }]}>
+        <Pin size={14} color={colors.foreground} strokeWidth={2} />
+      </View>
       <View style={styles.text}>
         <Text style={[styles.label, { color: colors.mutedForeground }]}>
           {pins.length > 1 ? `Pinned · ${at + 1} of ${pins.length}` : 'Pinned'}
@@ -78,6 +80,13 @@ const styles = StyleSheet.create({
   },
   marks: { gap: 3, alignSelf: 'stretch', justifyContent: 'center' },
   mark: { width: 2.5, flex: 1, maxHeight: 12, borderRadius: 2 },
+  pinBadge: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   text: { flex: 1, minWidth: 0 },
   label: { fontSize: 11.5, fontWeight: '600' },
   preview: { fontSize: 14, marginTop: 1 },

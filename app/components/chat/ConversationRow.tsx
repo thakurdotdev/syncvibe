@@ -14,6 +14,7 @@ const ConversationRow = memo(function ConversationRow({
   isOnline,
   isTyping,
   draft,
+  highlighted = false,
   onLongPress,
 }: {
   conversation: Conversation;
@@ -21,6 +22,8 @@ const ConversationRow = memo(function ConversationRow({
   isOnline: boolean;
   isTyping: boolean;
   draft?: string;
+  /** Its options are open. */
+  highlighted?: boolean;
   /** Holding the row: the conversation's options. */
   onLongPress: (conversation: Conversation) => void;
 }) {
@@ -41,6 +44,7 @@ const ConversationRow = memo(function ConversationRow({
       pinned={Boolean(conversation.pinnedAt)}
       markedUnread={Boolean(conversation.markedUnread)}
       draft={draft}
+      highlighted={highlighted}
       onPress={open}
       onPressIn={preload}
       onLongPress={hold}

@@ -1,5 +1,4 @@
 import Avatar from '@/components/chat/Avatar';
-import { HEADER_HEIGHT, ORB } from '@/components/ui/AppHeader';
 import { CachedImage } from '@/components/ui/CachedImage';
 import PressableScale from '@/components/ui/PressableScale';
 import { useGroupMusic } from '@/context/GroupMusicContext';
@@ -7,6 +6,7 @@ import { useTheme } from '@/context/ThemeContext';
 import { BUTTON_PRESS_SCALE, EASE_MAGNET, EXIT, ROW_PRESS_SCALE } from '@/lib/motion';
 import { useGroupInviteStore } from '@/stores/groupMusic/groupInviteStore';
 import { dropMoment, showMoment, useIslandStore, type MomentLeading } from '@/stores/islandStore';
+import { paletteFor } from '@/theme/color';
 import { typography } from '@/theme/typography';
 import { Ionicons } from '@expo/vector-icons';
 import { router, usePathname } from 'expo-router';
@@ -27,23 +27,22 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
 
 /*
- * A moment grows out of the header's pill: from the pill's own place and size to the full width
- * of the bar, a little taller, with what happened inside. A line along its bottom runs down while
- * it stays; a finger on it holds it. It goes back into the pill when its time is up, or flies off
- * when swiped up. On a screen without a pill it simply appears in the same place.
+ * Moments drop in at the top of the screen. A plain one ("Pinned", "Couldn't save") is a small
+ * capsule in the opposite theme's colours, centred, so it reads at a glance and covers little. One
+ * about someone (a message, a room invite) is a full-width card with their picture. A finger on
+ * either holds it; it slides back up when its time is up, or straight away when swiped up.
  */
 
 const SIDE = 12;
-/** Where the pill starts on a tab: after your avatar orb and the gap. */
-const PILL_OFFSET = ORB + 8;
-const HEIGHT = 62;
+const CARD_HEIGHT = 64;
+const CAPSULE_HEIGHT = 44;
 /** With more waiting, the one showing gives way after this long. */
 const HURRY_MS = 1600;
 const DISMISS_DRAG = -22;
 
 const system = ReduceMotion.System;
-const GROW = { duration: 460, dampingRatio: 0.86, reduceMotion: system } as const;
-const SHRINK = { duration: 260, easing: EASE_MAGNET, reduceMotion: system } as const;
+const ENTER = { duration: 420, dampingRatio: 0.82, reduceMotion: system } as const;
+const LEAVE = { duration: 220, easing: EASE_MAGNET, reduceMotion: system } as const;
 const SETTLE = { duration: 260, dampingRatio: 1, reduceMotion: system } as const;
 
 const onRooms = (path: string) => path === '/group-music';
@@ -106,7 +105,12 @@ function useInviteMoments(pathname: string) {
 }
 
 function TopIsland() {
-  const { colors, theme } = useTheme();
+  const { colors, theme, palette, materialYou } = useTheme();
+  // The capsule wears the other theme: dark on a light screen, light on a dark one.
+  const inverse = useMemo(
+    () => paletteFor(palette, materialYou)[theme === 'dark' ? 'light' : 'dark'],
+    [palette, materialYou, theme]
+  );
   const insets = useSafeAreaInsets();
   const pathname = usePathname();
   const current = useIslandStore((s) => s.current);
@@ -114,12 +118,12 @@ function TopIsland() {
   const next = useIslandStore((s) => s.next);
   useInviteMoments(pathname);
 
-  const grow = useSharedValue(0);
+  const shown = useSharedValue(0);
   const drag = useSharedValue(0);
   const away = useSharedValue(1);
   const time = useSharedValue(1);
   const duration = useSharedValue(1);
-  /** On its way back into the pill; a second leave does nothing. */
+  /** On its way out; a second leave does nothing. */
   const leaving = useSharedValue(false);
 
   const finish = useCallback(() => {
@@ -133,12 +137,12 @@ function TopIsland() {
     if (leaving.get()) return;
     leaving.set(true);
     cancelAnimation(time);
-    grow.set(
-      withTiming(0, SHRINK, (done) => {
+    shown.set(
+      withTiming(0, LEAVE, (done) => {
         if (done) scheduleOnRN(finish);
       })
     );
-  }, [finish, grow, leaving, time]);
+  }, [finish, shown, leaving, time]);
 
   const run = useCallback(
     (ms: number) => {
@@ -152,24 +156,25 @@ function TopIsland() {
     [duration, leave, time]
   );
 
-  // Each new moment (or the same one again) grows in and starts its time.
+  // Each new moment (or the same one again) drops in and starts its time. Its time runs unseen:
+  // no bar counts it down.
   const hidden = current?.hideOn?.(pathname) ?? false;
   useEffect(() => {
     if (!current) return;
     if (hidden || current.duration <= 0) {
-      if (grow.get() > 0) leave();
+      if (shown.get() > 0) leave();
       else finish();
       return;
     }
     leaving.set(false);
-    grow.set(withSpring(1, GROW));
+    shown.set(withSpring(1, ENTER));
     time.set(1);
     run(current.duration);
     AccessibilityInfo.announceForAccessibility(
       [current.title, current.subtitle].filter(Boolean).join('. ')
     );
     // `current` is a new object only for a new moment or a repeat, which is when this restarts.
-  }, [current, hidden, finish, grow, leave, leaving, run, time]);
+  }, [current, hidden, finish, shown, leave, leaving, run, time]);
 
   // Something else is waiting: this one stays only a moment longer.
   useEffect(() => {
@@ -196,7 +201,7 @@ function TopIsland() {
           if (e.translationY < DISMISS_DRAG || e.velocityY < -500) {
             // No time left: the touch ending won't start it running again.
             time.set(0);
-            drag.set(withTiming(-HEIGHT - 30, EXIT));
+            drag.set(withTiming(-CARD_HEIGHT - 30, EXIT));
             away.set(
               withTiming(0, EXIT, (done) => {
                 if (done) scheduleOnRN(finish);
@@ -224,20 +229,15 @@ function TopIsland() {
   );
 
   const frameStyle = useAnimatedStyle(() => {
-    const k = grow.get();
+    const k = shown.get();
     return {
-      left: interpolate(k, [0, 1], [PILL_OFFSET, 0]),
-      height: interpolate(k, [0, 1], [ORB, HEIGHT]),
-      borderRadius: interpolate(k, [0, 1], [ORB / 2, 24]),
-      opacity: interpolate(k, [0, 0.2], [0, 1], 'clamp') * away.get(),
-      transform: [{ translateY: drag.get() }],
+      opacity: interpolate(k, [0, 0.35], [0, 1], 'clamp') * away.get(),
+      transform: [
+        { translateY: interpolate(k, [0, 1], [-28, 0]) + drag.get() },
+        { scale: interpolate(k, [0, 1], [0.94, 1]) },
+      ],
     };
   });
-  const contentStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(grow.get(), [0.5, 1], [0, 1], 'clamp'),
-    transform: [{ translateY: interpolate(grow.get(), [0, 1], [8, 0]) }],
-  }));
-  const timeStyle = useAnimatedStyle(() => ({ transform: [{ scaleX: time.get() }] }));
 
   if (!current || hidden) return null;
 
@@ -249,72 +249,97 @@ function TopIsland() {
     current.count > 1 && current.leading?.kind === 'avatar' && current.subtitle
       ? `${current.count} new · ${current.subtitle}`
       : current.subtitle;
+  // About someone or something (a picture, a second line): a card. Otherwise, a capsule.
+  const card = Boolean(subtitle) || (current.leading != null && current.leading.kind !== 'icon');
   const shadow =
-    theme === 'dark' ? '0 14px 32px -10px rgba(0,0,0,0.7)' : '0 14px 30px -12px rgba(0,0,0,0.28)';
+    theme === 'dark' ? '0 12px 28px -10px rgba(0,0,0,0.7)' : '0 12px 28px -12px rgba(0,0,0,0.3)';
+  const label = [current.title, subtitle].filter(Boolean).join('. ');
+  const actionPress = () => {
+    current.action?.onPress();
+    leave();
+  };
 
   return (
     <View
       pointerEvents='box-none'
-      style={[styles.layer, { top: insets.top + (HEADER_HEIGHT - ORB) / 2 }]}
+      style={[styles.layer, { top: insets.top + 8 }, card ? null : styles.layerCentred]}
     >
       <GestureDetector gesture={gesture}>
         <Animated.View
           accessibilityLiveRegion='polite'
           style={[
-            styles.frame,
-            { backgroundColor: colors.card, borderColor: colors.hairline, boxShadow: shadow },
+            card ? styles.card : styles.capsule,
+            card
+              ? { backgroundColor: colors.card, borderColor: colors.hairline }
+              : { backgroundColor: inverse.card },
+            { boxShadow: shadow },
             frameStyle,
           ]}
         >
-          <Animated.View style={[styles.content, contentStyle]}>
-            <PressableScale
-              onPress={press}
-              scaleTo={ROW_PRESS_SCALE}
-              accessibilityRole={current.onPress ? 'button' : 'text'}
-              accessibilityLabel={[current.title, subtitle].filter(Boolean).join('. ')}
-              style={styles.body}
-            >
-              {current.leading ? <Leading leading={current.leading} /> : null}
-              <View style={styles.text}>
+          <PressableScale
+            onPress={press}
+            scaleTo={ROW_PRESS_SCALE}
+            accessibilityRole={current.onPress ? 'button' : 'text'}
+            accessibilityLabel={label}
+            style={card ? styles.cardBody : styles.capsuleBody}
+          >
+            {card && current.leading ? <Leading leading={current.leading} /> : null}
+            {!card && current.leading?.kind === 'icon' ? (
+              <Ionicons
+                name={ICONS[current.leading.icon]}
+                size={19}
+                color={current.leading.icon === 'error' ? inverse.destructive : inverse.foreground}
+              />
+            ) : null}
+            <View style={card ? styles.text : styles.capsuleText}>
+              <Text
+                style={[
+                  card ? styles.title : styles.capsuleTitle,
+                  { color: card ? colors.foreground : inverse.foreground },
+                ]}
+                numberOfLines={card && subtitle ? 1 : 2}
+              >
+                {current.title}
+              </Text>
+              {subtitle ? (
                 <Text
-                  style={[styles.title, { color: colors.foreground }]}
-                  numberOfLines={subtitle ? 1 : 2}
+                  style={[styles.subtitle, { color: colors.mutedForeground }]}
+                  numberOfLines={1}
                 >
-                  {current.title}
+                  {subtitle}
                 </Text>
-                {subtitle ? (
-                  <Text
-                    style={[styles.subtitle, { color: colors.mutedForeground }]}
-                    numberOfLines={1}
-                  >
-                    {subtitle}
-                  </Text>
-                ) : null}
-              </View>
-            </PressableScale>
-            {current.action ? (
+              ) : null}
+            </View>
+          </PressableScale>
+          {current.action ? (
+            card ? (
               <PressableScale
-                onPress={() => {
-                  current.action?.onPress();
-                  leave();
-                }}
+                onPress={actionPress}
                 scaleTo={BUTTON_PRESS_SCALE}
                 hitSlop={8}
                 accessibilityRole='button'
                 accessibilityLabel={`${current.action.label}: ${current.title}`}
-                style={[styles.action, { backgroundColor: colors.primary }]}
+                style={[styles.cardAction, { backgroundColor: colors.primary }]}
               >
-                <Text style={[styles.actionText, { color: colors.primaryForeground }]}>
+                <Text style={[styles.cardActionText, { color: colors.primaryForeground }]}>
                   {current.action.label}
                 </Text>
               </PressableScale>
-            ) : null}
-          </Animated.View>
-          <View style={styles.timeTrack} pointerEvents='none'>
-            <Animated.View
-              style={[styles.timeFill, { backgroundColor: colors.foreground }, timeStyle]}
-            />
-          </View>
+            ) : (
+              <PressableScale
+                onPress={actionPress}
+                scaleTo={BUTTON_PRESS_SCALE}
+                hitSlop={10}
+                accessibilityRole='button'
+                accessibilityLabel={`${current.action.label}: ${current.title}`}
+                style={[styles.capsuleAction, { borderLeftColor: inverse.border }]}
+              >
+                <Text style={[styles.capsuleActionText, { color: inverse.foreground }]}>
+                  {current.action.label}
+                </Text>
+              </PressableScale>
+            )
+          ) : null}
         </Animated.View>
       </GestureDetector>
     </View>
@@ -326,36 +351,54 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: SIDE,
     right: SIDE,
-    height: HEIGHT,
     zIndex: 9998,
     // Android layers by elevation: above the player and the bottom bar.
     elevation: 50,
   },
-  frame: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    overflow: 'hidden',
-    borderWidth: StyleSheet.hairlineWidth,
-  },
-  content: {
-    flex: 1,
+  layerCentred: { alignItems: 'center' },
+  card: {
+    minHeight: CARD_HEIGHT,
     flexDirection: 'row',
     alignItems: 'center',
-    paddingLeft: 10,
-    paddingRight: 10,
     gap: 8,
+    paddingHorizontal: 10,
+    borderRadius: 22,
+    borderWidth: StyleSheet.hairlineWidth,
   },
-  body: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 11, minWidth: 0 },
-  image: { width: 40, height: 40, borderRadius: 11 },
+  cardBody: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 11, minWidth: 0 },
+  capsule: {
+    minHeight: CAPSULE_HEIGHT,
+    maxWidth: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: CAPSULE_HEIGHT / 2,
+  },
+  capsuleBody: {
+    flexShrink: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 9,
+    paddingLeft: 16,
+    paddingRight: 18,
+    paddingVertical: 11,
+  },
+  capsuleText: { flexShrink: 1 },
+  capsuleTitle: { ...typography.labelMd, fontSize: 14, lineHeight: 19 },
+  capsuleAction: {
+    alignSelf: 'stretch',
+    justifyContent: 'center',
+    paddingLeft: 14,
+    paddingRight: 18,
+    borderLeftWidth: StyleSheet.hairlineWidth,
+  },
+  capsuleActionText: { ...typography.labelMd, fontSize: 14 },
+  image: { width: 42, height: 42, borderRadius: 11 },
   icon: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' },
   text: { flex: 1, minWidth: 0 },
   title: { ...typography.labelLg, fontSize: 14.5, letterSpacing: -0.15 },
   subtitle: { ...typography.bodySm, fontSize: 12.5, marginTop: 1 },
-  action: { height: 36, paddingHorizontal: 16, borderRadius: 18, justifyContent: 'center' },
-  actionText: { ...typography.labelMd, fontSize: 13.5 },
-  timeTrack: { position: 'absolute', left: 22, right: 22, bottom: 0, height: 2 },
-  timeFill: { flex: 1, borderRadius: 1, opacity: 0.28, transformOrigin: 'left' },
+  cardAction: { height: 36, paddingHorizontal: 16, borderRadius: 18, justifyContent: 'center' },
+  cardActionText: { ...typography.labelMd, fontSize: 13.5 },
 });
 
 export default memo(TopIsland);

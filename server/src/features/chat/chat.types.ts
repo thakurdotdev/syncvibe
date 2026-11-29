@@ -1,8 +1,17 @@
 /**
- * A 'gif' carries its picture as an image attachment, and a 'song' has its name and artists as
- * its text, so app versions from before them still show something.
+ * A 'gif' carries its picture as an image attachment, a 'song' has its name and artists as its
+ * text, and a 'room' (an invite to listen together) says so in its text, so app versions from
+ * before them still show something.
  */
-export type MessageType = 'text' | 'image' | 'file' | 'call' | 'gif' | 'song';
+export type MessageType = 'text' | 'image' | 'file' | 'call' | 'gif' | 'song' | 'room';
+
+/** The room a 'room' message invites to, as it is now: `live` false once it has ended. */
+export interface RoomInviteDto {
+  id: string;
+  name: string;
+  live: boolean;
+  members: number;
+}
 
 export type AttachmentKind = 'image' | 'video' | 'audio' | 'file';
 
@@ -70,6 +79,8 @@ export interface MessageDto {
   call: CallDto | null;
   /** A shared song: the catalog's copy, which devices play as it is. */
   song: Record<string, unknown> | null;
+  /** An invite to listen together in a room. */
+  room: RoomInviteDto | null;
   /** Forwarded from another conversation: shown as such, and can't be edited. */
   forwarded: boolean;
   /**
