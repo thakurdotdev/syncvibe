@@ -18,6 +18,7 @@ import {
   forwardMessage,
   freshAttachment,
   loadOlder,
+  loadPins,
   loadThread,
   markRead,
   newClientId,
@@ -25,12 +26,19 @@ import {
   sendGif,
   sendMessage,
   setBlocked,
+  setMessagePinned,
   setMessageStarred,
   setMuted,
   sendSong,
   toggleReaction,
 } from '@/lib/chat';
-import { previewOf, selectConversation, selectThread, useChatStore } from '@/stores/chatStore';
+import {
+  previewOf,
+  selectConversation,
+  selectPins,
+  selectThread,
+  useChatStore,
+} from '@/stores/chatStore';
 import { startCall } from '@/lib/call';
 import { selectBusy, useCallStore } from '@/stores/callStore';
 import { paths } from '@/lib/paths';
@@ -42,6 +50,7 @@ import MediaViewer from './MediaViewer';
 import MessageInfoModal from './MessageInfoModal';
 import MessageInput from './MessageInput';
 import MessageList from './MessageList';
+import PinnedBar from './PinnedBar';
 import ChatSearchDialog from './ChatSearchDialog';
 import SendToChatDialog from './SendToChatDialog';
 
@@ -53,7 +62,9 @@ const ChatThread = () => {
   const conversation = useChatStore(selectConversation(activeId));
 
   useEffect(() => {
-    if (activeId) void loadThread(activeId);
+    if (!activeId) return;
+    void loadThread(activeId);
+    void loadPins(activeId);
   }, [activeId]);
 
   if (!conversation) {
@@ -89,6 +100,7 @@ const OpenThread = ({ conversation }) => {
   const thread = useChatStore(selectThread(activeId));
   const online = useChatStore((s) => Boolean(s.presence[conversation.peer.userid]));
   const typing = useChatStore((s) => Boolean(s.typing[activeId]));
+  const pins = useChatStore(selectPins(activeId));
 
   const inCall = useCallStore(selectBusy);
 
@@ -212,6 +224,10 @@ const OpenThread = ({ conversation }) => {
       forward: (message) => setForwarding(message),
       star: (message, starred) =>
         setMessageStarred(message, starred).catch(report("Couldn't change that")),
+      pin: (message, pinned) =>
+        setMessagePinned(message, pinned)
+          .then(() => pinned && toast('Pinned for both of you'))
+          .catch(report("Couldn't change that")),
       retry: retryMessage,
       discard: discardMessage,
       info: setInfoFor,
@@ -373,6 +389,12 @@ const OpenThread = ({ conversation }) => {
               .then(() => toast(on ? `You blocked ${firstName}` : `You unblocked ${firstName}`))
               .catch(report("Couldn't change that"))
           }
+        />
+
+        <PinnedBar
+          pins={pins}
+          meId={meId}
+          onJump={(messageId) => useChatStore.getState().requestJump(conversation.id, messageId)}
         />
 
         <MessageList

@@ -657,6 +657,28 @@ export const setMessageStarred = async (message, starred) => {
   }
 };
 
+// ── Pinned messages ─────────────────────────────────────────────────────────
+
+/** Most a conversation pins; pinning another lets go of the one pinned longest ago. */
+export const MAX_PINNED_MESSAGES = 3;
+
+/** What's pinned in a conversation, for the bar at the top of the chat. */
+export const loadPins = async (conversationId) => {
+  try {
+    const { data } = await http.get(`/conversations/${conversationId}/pins`);
+    store().setPins(conversationId, data.messages);
+  } catch (error) {
+    console.error('Loading pinned messages failed:', error);
+  }
+};
+
+/** Pins or unpins a message for both people. */
+export const setMessagePinned = async (message, pinned) => {
+  if (message.id == null) return;
+  const { pins } = await command('chat:pin', { messageId: message.id, pinned });
+  store().setPins(pins.conversationId, pins.messages);
+};
+
 // ── Muting and blocking ─────────────────────────────────────────────────────
 
 /** No notifications from the conversation, on any of your devices. Shown at once, undone on failure. */
@@ -808,6 +830,10 @@ export const bindChatSocket = (nextSocket, { userId, onIncoming }) => {
     payload?.messageId && store().setStarred(payload.messageId, Boolean(payload.starred));
   const onSettings = (payload) =>
     payload?.conversationId && store().setConversationSettings(payload.conversationId, payload);
+  const onPins = (payload) =>
+    payload?.conversationId &&
+    Array.isArray(payload.messages) &&
+    store().setPins(payload.conversationId, payload.messages);
 
   const onTyping = ({ conversationId, typing } = {}) => {
     if (!conversationId) return;
@@ -828,6 +854,7 @@ export const bindChatSocket = (nextSocket, { userId, onIncoming }) => {
     void Promise.all([refreshConversations(), activeId ? loadThread(activeId) : null]).then(
       resendRead
     );
+    if (activeId) void loadPins(activeId);
     flushOutbox();
   };
 
@@ -841,6 +868,7 @@ export const bindChatSocket = (nextSocket, { userId, onIncoming }) => {
     'presence:update': onPresence,
     'chat:settings': onSettings,
     'chat:starred': onStarred,
+    'chat:pins': onPins,
   };
   for (const [event, listener] of Object.entries(listeners)) nextSocket.on(event, listener);
 
