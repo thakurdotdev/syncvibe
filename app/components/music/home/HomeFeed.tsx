@@ -5,26 +5,16 @@ import { playList, useCollection } from '@/components/music/detail/useCollection
 import { PlayingBars } from '@/components/music/PlayingBars';
 import { useSongPress } from '@/components/music/useSongPress';
 import { CachedImage } from '@/components/ui/CachedImage';
-import { Gloss } from '@/components/ui/Finish';
 import PressableScale from '@/components/ui/PressableScale';
 import { useTheme } from '@/context/ThemeContext';
-import { blurredArt } from '@/lib/artwork';
-import {
-  BUTTON_PRESS_SCALE,
-  IMAGE_FADE_MS,
-  LIST_PRESS_DELAY,
-  PRESS_SCALE,
-  ROW_PRESS_SCALE,
-} from '@/lib/motion';
-import { shortSongName, type Station } from '@/lib/stations';
+import { BUTTON_PRESS_SCALE, IMAGE_FADE_MS, LIST_PRESS_DELAY, ROW_PRESS_SCALE } from '@/lib/motion';
+import { shortSongName } from '@/lib/stations';
 import { usePlayerStore } from '@/stores/playerStore';
-import { stationQuery } from '@/queries/useMusic';
 import { fonts, typography } from '@/theme/typography';
 import type { Song } from '@/types/song';
 import { Ionicons } from '@expo/vector-icons';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { memo, useCallback, useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { memo, useCallback } from 'react';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeIn, FadeOut, ReduceMotion } from 'react-native-reanimated';
 
 export const SIDE = 16;
@@ -38,7 +28,7 @@ const artistOf = (song: Song) =>
   '';
 
 /** A small play/pause icon that turns over when it changes. */
-const PlayIcon = memo(function PlayIcon({
+export const PlayIcon = memo(function PlayIcon({
   playing,
   size,
   color,
@@ -56,174 +46,6 @@ const PlayIcon = memo(function PlayIcon({
     </View>
   );
 });
-
-// ─── Station chips ──────────────────────────────────────────────────────────────────────────────
-
-/**
- * One station. A tap plays it straight away (fetching its songs first if it has none of its
- * own); tapping it again while it plays pauses it.
- */
-const StationChip = memo(function StationChip({ station }: { station: Station }) {
-  const { colors } = useTheme();
-  const client = useQueryClient();
-  const [loading, setLoading] = useState(false);
-  const source = station.source ?? { kind: 'playlist' as const, id: '' };
-  // Only reads what's already cached: a station's songs are fetched when it's tapped.
-  const { data: fetched } = useQuery({ ...stationQuery(source), enabled: false });
-  const songs = station.songs ?? fetched ?? EMPTY;
-  const { active, playing, toggle } = useCollection(songs);
-
-  const prefetch = useCallback(() => {
-    if (station.source) client.prefetchQuery(stationQuery(station.source)).catch(() => {});
-  }, [client, station.source]);
-
-  const press = useCallback(async () => {
-    if (active || station.songs) {
-      toggle();
-      return;
-    }
-    if (!station.source) return;
-    setLoading(true);
-    try {
-      const list = await client.fetchQuery(stationQuery(station.source));
-      await playList(list, 0);
-    } catch {
-      // The toast from playList covers a song that won't play; a station that won't load is quiet.
-    } finally {
-      setLoading(false);
-    }
-  }, [active, station.songs, station.source, toggle, client]);
-
-  return (
-    <PressableScale
-      onPress={press}
-      onPressIn={prefetch}
-      scaleTo={BUTTON_PRESS_SCALE}
-      accessibilityRole='button'
-      accessibilityState={{ selected: active, busy: loading }}
-      accessibilityLabel={playing ? `Pause ${station.title}` : `Play ${station.title}`}
-      style={[styles.chip, { backgroundColor: active ? colors.foreground : colors.raised }]}
-    >
-      {loading ? (
-        <ActivityIndicator size='small' color={colors.mutedForeground} style={styles.chipSpinner} />
-      ) : active ? (
-        // Still: only the playing song's own row moves, so Home isn't a page of bouncing bars.
-        <PlayingBars color={colors.background} active={false} />
-      ) : null}
-      <Text
-        style={[styles.chipText, { color: active ? colors.background : colors.mutedForeground }]}
-        numberOfLines={1}
-      >
-        {station.title}
-      </Text>
-    </PressableScale>
-  );
-});
-
-const EMPTY: Song[] = [];
-
-/** Every station in one row, where the dial used to show one at a time. */
-export const StationChips = memo(function StationChips({ stations }: { stations: Station[] }) {
-  if (!stations.length) return null;
-  return (
-    <ScrollView
-      horizontal
-      showsHorizontalScrollIndicator={false}
-      contentContainerStyle={styles.chips}
-      style={styles.chipRow}
-    >
-      {stations.map((station) => (
-        <StationChip key={station.key} station={station} />
-      ))}
-    </ScrollView>
-  );
-});
-
-// ─── Right now ──────────────────────────────────────────────────────────────────────────────────
-
-/**
- * The one thing to play now: the mix for this time of day. Three of its covers fanned out, and
- * the artwork washed behind it.
- */
-export const RightNowCard = memo(function RightNowCard({
-  title,
-  subtitle,
-  songs,
-}: {
-  title: string;
-  subtitle?: string;
-  songs: Song[];
-}) {
-  const { colors } = useTheme();
-  const { playing, toggle } = useCollection(songs);
-  const covers = mosaicOf(songs).slice(0, 3);
-  if (!songs.length) return null;
-
-  return (
-    <Animated.View entering={ARRIVE} style={styles.heroWrap}>
-      <PressableScale
-        onPress={toggle}
-        scaleTo={PRESS_SCALE}
-        accessibilityRole='button'
-        accessibilityLabel={`${playing ? 'Pause' : 'Play'} ${title}`}
-        style={[styles.hero, { backgroundColor: colors.card, borderColor: colors.hairline }]}
-      >
-        {covers[0] ? (
-          <CachedImage
-            {...blurredArt(covers[0], 50)}
-            style={[StyleSheet.absoluteFill, styles.heroArt]}
-          />
-        ) : null}
-        <View
-          pointerEvents='none'
-          style={[
-            StyleSheet.absoluteFill,
-            styles.heroRound,
-            { backgroundColor: `${colors.card}B3` },
-          ]}
-        />
-        <View pointerEvents='none' style={[styles.heroSheen, { backgroundColor: colors.sheen }]} />
-
-        <Text style={[styles.kicker, { color: colors.mutedForeground }]}>RIGHT NOW</Text>
-        <Text style={[styles.heroTitle, { color: colors.foreground }]} numberOfLines={2}>
-          {title}
-        </Text>
-        {subtitle ? (
-          <Text style={[styles.heroSub, { color: colors.mutedForeground }]} numberOfLines={2}>
-            {subtitle}
-          </Text>
-        ) : null}
-
-        <View style={styles.heroBottom}>
-          <View style={styles.fan}>
-            {covers.map((uri, i) => (
-              <CachedImage
-                key={uri}
-                source={{ uri }}
-                transition={IMAGE_FADE_MS}
-                style={[
-                  styles.fanCover,
-                  { borderColor: colors.card, backgroundColor: colors.raised, zIndex: 3 - i },
-                  FAN[i],
-                ]}
-              />
-            ))}
-          </View>
-          <View style={[styles.heroPlay, { backgroundColor: colors.primary }]}>
-            <Gloss />
-            <PlayIcon playing={playing} size={22} color={colors.primaryForeground} />
-          </View>
-        </View>
-      </PressableScale>
-    </Animated.View>
-  );
-});
-
-const FAN = [
-  undefined,
-  { transform: [{ translateY: 6 }, { rotate: '4deg' }] },
-  { transform: [{ translateY: 12 }, { rotate: '8deg' }] },
-];
 
 // ─── Continue an album ──────────────────────────────────────────────────────────────────────────
 
@@ -299,7 +121,6 @@ export const HomeHeading = memo(function HomeHeading({
   );
 });
 
-const HERO_RADIUS = 26;
 const MIX_CARD = 140;
 const MIX_RADIUS = 14;
 /*
@@ -552,62 +373,7 @@ const styles = StyleSheet.create({
   iconLayer: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },
   small: { ...typography.bodySm, fontSize: 12.5, marginTop: 1 },
 
-  chipRow: { flexGrow: 0 },
   chips: { flexDirection: 'row', gap: 6, paddingHorizontal: SIDE, paddingTop: 14 },
-  chip: {
-    height: 34,
-    paddingHorizontal: 14,
-    borderRadius: 17,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
-  },
-  chipText: { ...typography.labelMd, fontSize: 13.5 },
-  chipSpinner: { transform: [{ scale: 0.7 }], marginHorizontal: -4 },
-
-  heroWrap: { marginHorizontal: SIDE, marginTop: 18 },
-  hero: {
-    borderRadius: HERO_RADIUS,
-    borderWidth: StyleSheet.hairlineWidth,
-    padding: 18,
-  },
-  heroArt: { opacity: 0.9, borderRadius: HERO_RADIUS },
-  heroRound: { borderRadius: HERO_RADIUS },
-  heroSheen: { position: 'absolute', top: 0, left: HERO_RADIUS, right: HERO_RADIUS, height: 1 },
-  kicker: { ...typography.labelSm, letterSpacing: 1.4 },
-  heroTitle: {
-    fontFamily: fonts.displayHeavy,
-    fontSize: 27,
-    lineHeight: 30,
-    letterSpacing: -0.8,
-    marginTop: 4,
-  },
-  heroSub: { ...typography.bodySm, marginTop: 4 },
-  heroBottom: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    justifyContent: 'space-between',
-    marginTop: 18,
-    paddingBottom: 12,
-  },
-  fan: { flexDirection: 'row' },
-  fanCover: {
-    width: 84,
-    height: 84,
-    borderRadius: 12,
-    borderWidth: 2,
-    marginRight: -24,
-    // A system shadow, not a blurred one: this scrolls, and a blurred shadow is redrawn each frame.
-    elevation: 4,
-  },
-  heroPlay: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
-    alignItems: 'center',
-    justifyContent: 'center',
-    overflow: 'hidden',
-  },
 
   continue: {
     flexDirection: 'row',

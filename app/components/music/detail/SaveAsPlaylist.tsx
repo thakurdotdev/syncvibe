@@ -29,10 +29,31 @@ export const SaveAsPlaylist = memo(function SaveAsPlaylist({
   /** What the list is called: the new playlist's name until you change it. */
   name: string;
 }) {
-  const api = useApi();
   const { user } = useUser();
-  const { setUserPlaylist } = usePlaylistState();
   const [open, setOpen] = useState(false);
+  if (!user?.userid || !songs.length) return null;
+  return (
+    <>
+      <HeaderOrb icon='add' label='Save as a playlist' onPress={() => setOpen(true)} />
+      <SaveAsPlaylistSheet open={open} onClose={() => setOpen(false)} songs={songs} name={name} />
+    </>
+  );
+});
+
+/** The sheet that names the new playlist and saves it, for any button that opens it. */
+export const SaveAsPlaylistSheet = memo(function SaveAsPlaylistSheet({
+  open,
+  onClose,
+  songs,
+  name,
+}: {
+  open: boolean;
+  onClose: () => void;
+  songs: Song[];
+  name: string;
+}) {
+  const api = useApi();
+  const { setUserPlaylist } = usePlaylistState();
   const [title, setTitle] = useState(name);
   const [saving, setSaving] = useState(false);
 
@@ -43,11 +64,9 @@ export const SaveAsPlaylist = memo(function SaveAsPlaylist({
     if (open) setTitle(name);
   }
 
-  if (!user?.userid || !songs.length) return null;
-
   const count = Math.min(songs.length, MAX_SONGS);
   const close = () => {
-    if (!saving) setOpen(false);
+    if (!saving) onClose();
   };
 
   const save = async () => {
@@ -61,7 +80,7 @@ export const SaveAsPlaylist = memo(function SaveAsPlaylist({
       });
       const id = data?.data?.id;
       const added = Number(data?.added) || 0;
-      setOpen(false);
+      onClose();
       toast(added ? `Saved “${playlistName}”, ${songsLabel(added)}` : `Saved “${playlistName}”`, {
         type: 'success',
         action: id
@@ -86,36 +105,33 @@ export const SaveAsPlaylist = memo(function SaveAsPlaylist({
   };
 
   return (
-    <>
-      <HeaderOrb icon='add' label='Save as a playlist' onPress={() => setOpen(true)} />
-      <SwipeableModal isVisible={open} onClose={close} dragAnywhere>
-        <SheetLayout
-          icon='list'
-          title='Save as a playlist'
-          description={
-            songs.length > MAX_SONGS
-              ? `The first ${MAX_SONGS} of these ${songs.length} songs go into a new playlist of your own.`
-              : `${songsLabel(count)} ${count === 1 ? 'goes' : 'go'} into a new playlist of your own, to change as you like.`
-          }
-        >
-          <Input
-            variant='filled'
-            value={title}
-            onChangeText={setTitle}
-            placeholder='Name your playlist'
-            returnKeyType='done'
-            onSubmitEditing={save}
-            maxLength={100}
-            selectTextOnFocus
-          />
-          <Button size='lg' isLoading={saving} disabled={!title.trim() || saving} onPress={save}>
-            Save playlist
-          </Button>
-          <Button size='lg' variant='ghost' disabled={saving} onPress={close}>
-            Cancel
-          </Button>
-        </SheetLayout>
-      </SwipeableModal>
-    </>
+    <SwipeableModal isVisible={open} onClose={close} dragAnywhere>
+      <SheetLayout
+        icon='list'
+        title='Save as a playlist'
+        description={
+          songs.length > MAX_SONGS
+            ? `The first ${MAX_SONGS} of these ${songs.length} songs go into a new playlist of your own.`
+            : `${songsLabel(count)} ${count === 1 ? 'goes' : 'go'} into a new playlist of your own, to change as you like.`
+        }
+      >
+        <Input
+          variant='filled'
+          value={title}
+          onChangeText={setTitle}
+          placeholder='Name your playlist'
+          returnKeyType='done'
+          onSubmitEditing={save}
+          maxLength={100}
+          selectTextOnFocus
+        />
+        <Button size='lg' isLoading={saving} disabled={!title.trim() || saving} onPress={save}>
+          Save playlist
+        </Button>
+        <Button size='lg' variant='ghost' disabled={saving} onPress={close}>
+          Cancel
+        </Button>
+      </SheetLayout>
+    </SwipeableModal>
   );
 });
