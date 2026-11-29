@@ -1,7 +1,7 @@
 import type { Request, Response } from 'express';
 import { BlendError, getBlend } from './services/blend.service';
 import { UnknownSongError } from './services/catalog.service';
-import { friendsListeningNow } from './services/friend-activity.service';
+import { friendsListeningNow, listeningNowOf } from './services/friend-activity.service';
 import { likedSongIds, likeSong, listLikedSongs, unlikeSong } from './services/like.service';
 import { loadProfile } from './services/listener.service';
 import { listMoods, moodStation } from './services/mood.service';
@@ -153,6 +153,16 @@ export const getFriendsNow = async (req: Request, res: Response): Promise<void> 
     res.json({ success: true, data: { friends: await friendsListeningNow(req.user!.userid) } });
   } catch (error) {
     fail(res, 'getFriendsNow', error);
+  }
+};
+
+/** What one friend is playing now, or null: `{ activity }`. */
+export const getFriendNow = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const activity = await listeningNowOf(req.user!.userid, Number(req.params.userId));
+    res.json({ success: true, data: { activity } });
+  } catch (error) {
+    fail(res, 'getFriendNow', error);
   }
 };
 

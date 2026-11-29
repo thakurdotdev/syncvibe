@@ -16,7 +16,12 @@ const EMPTY_THREAD = { messages: [], hasMore: false, status: 'idle', loadingOlde
 const activityTime = (conversation) =>
   Date.parse(conversation.lastMessageAt || conversation.createdAt) || 0;
 
-const sortConversations = (list) => [...list].sort((a, b) => activityTime(b) - activityTime(a));
+const pinTime = (conversation) =>
+  conversation.pinnedAt ? Date.parse(conversation.pinnedAt) || 1 : 0;
+
+/** Pinned first, the latest pinned on top; then the most recent. The server sorts the same. */
+const sortConversations = (list) =>
+  [...list].sort((a, b) => pinTime(b) - pinTime(a) || activityTime(b) - activityTime(a));
 
 /**
  * A message from a fresh page, keeping the one already held when nothing about it changed: the
@@ -62,6 +67,30 @@ const patchConversation = (state, conversationId, patch) => {
   return next;
 };
 
+/** Drops what you deleted of a conversation from its thread; messages being sent stay. */
+const withoutCleared = (threads, conversationId, upTo) => {
+  const thread = threads[conversationId];
+  if (!thread || !upTo || !thread.messages.some((m) => m.id != null && m.id <= upTo)) {
+    return threads;
+  }
+  return {
+    ...threads,
+    [conversationId]: {
+      ...thread,
+      messages: thread.messages.filter((m) => m.id == null || m.id > upTo),
+    },
+  };
+};
+
+/** Changes a conversation's pins, if they're loaded; the same object when nothing changed. */
+const patchPins = (pins, conversationId, change) => {
+  const list = pins[conversationId];
+  if (!list?.length) return pins;
+  const next = change(list);
+  const same = next.length === list.length && next.every((m, i) => m === list[i]);
+  return same ? pins : { ...pins, [conversationId]: next };
+};
+
 const patchThread = (state, conversationId, patch) => {
   const current = state.threads[conversationId];
   if (!current) return state.threads;
@@ -87,6 +116,8 @@ const initialState = {
   uploads: {},
   /** messageId → true: messages you starred. Only yours, on all your devices. */
   starred: {},
+  /** conversationId → its pinned messages, the latest pinned first. Shared by both people. */
+  pins: {},
   /**
    * A message to go to once its conversation is on screen: from Starred or a search. The
    * conversation takes it when it has loaded.
@@ -116,10 +147,14 @@ export const useChatStore = create((set, get) => ({
         const before = held.get(c.id);
         return before && JSON.stringify(before) === JSON.stringify(c) ? before : c;
       });
+      // Deleted on another device while this one wasn't listening.
+      let threads = state.threads;
+      for (const c of list) threads = withoutCleared(threads, c.id, c.clearedMessageId);
       return {
         conversations: sortConversations([...fresh, ...opened]),
         conversationsLoaded: true,
         presence,
+        threads,
       };
     }),
 
@@ -258,6 +293,8 @@ export const useChatStore = create((set, get) => ({
           // Read and delivered positions come only from receipts: a reply sent from a
           // notification doesn't mean the messages before it were read.
           unreadCount: !mine && isNew ? c.unreadCount + 1 : c.unreadCount,
+          // The server brings it out of Archived for the same message (chat-list.service).
+          archived: !mine && isNew && !c.muted ? false : c.archived,
         })) ?? current.conversations
       ),
     }));
@@ -272,6 +309,11 @@ export const useChatStore = create((set, get) => ({
           m.id === message.id ? { ...message, localUrl: m.localUrl } : m
         ),
       })),
+      pins: patchPins(state.pins, message.conversationId, (list) =>
+        list.map((m) =>
+          m.id === message.id ? { ...message, pinnedAt: m.pinnedAt, pinnedBy: m.pinnedBy } : m
+        )
+      ),
       conversations:
         patchConversation(state, message.conversationId, (c) =>
           c.lastMessage?.id === message.id ? { lastMessage: message } : {}
@@ -283,6 +325,9 @@ export const useChatStore = create((set, get) => ({
       const thread = state.threads[conversationId];
       const removed = thread?.messages.find((m) => m.id === messageId);
       return {
+        pins: patchPins(state.pins, conversationId, (list) =>
+          list.filter((m) => m.id !== messageId)
+        ),
         threads: patchThread(state, conversationId, (t) => ({
           messages: t.messages
             .filter((m) => m.id !== messageId)
@@ -360,6 +405,8 @@ export const useChatStore = create((set, get) => ({
       };
     }),
 
+  setPins: (conversationId, messages) =>
+    set((state) => ({ pins: { ...state.pins, [conversationId]: messages } })),
   setStarredIds: (messageIds) =>
     set({ starred: Object.fromEntries(messageIds.map((id) => [id, true])) }),
   setStarred: (messageId, starred) =>
@@ -372,15 +419,38 @@ export const useChatStore = create((set, get) => ({
   requestJump: (conversationId, messageId) => set({ jump: { conversationId, messageId } }),
   clearJump: () => set({ jump: null }),
 
-  /** Muted or blocked, here or on another of your devices. */
+  /** Muted, blocked, pinned, archived or marked unread, here or on another of your devices. */
   setConversationSettings: (conversationId, settings) =>
-    set((state) => ({
-      conversations:
-        patchConversation(state, conversationId, {
-          ...(typeof settings.muted === 'boolean' ? { muted: settings.muted } : {}),
-          ...(typeof settings.blocked === 'boolean' ? { blocked: settings.blocked } : {}),
-        }) ?? state.conversations,
-    })),
+    set((state) => {
+      const patch = {};
+      for (const key of ['muted', 'blocked', 'archived', 'markedUnread']) {
+        if (typeof settings[key] === 'boolean') patch[key] = settings[key];
+      }
+      if (settings.pinnedAt !== undefined) patch.pinnedAt = settings.pinnedAt;
+      const cleared = settings.clearedMessageId;
+      const next = patchConversation(
+        state,
+        conversationId,
+        cleared
+          ? (c) => ({
+              ...patch,
+              clearedMessageId: cleared,
+              lastMessage:
+                c.lastMessage?.id != null && c.lastMessage.id <= cleared ? null : c.lastMessage,
+              unreadCount:
+                c.lastMessage?.id != null && c.lastMessage.id > cleared ? c.unreadCount : 0,
+            })
+          : patch
+      );
+      if (!next) return {};
+      return {
+        conversations: 'pinnedAt' in patch ? sortConversations(next) : next,
+        threads: withoutCleared(state.threads, conversationId, cleared),
+        pins: cleared
+          ? patchPins(state.pins, conversationId, (list) => list.filter((m) => m.id > cleared))
+          : state.pins,
+      };
+    }),
 
   setTyping: (conversationId, typing) =>
     set((state) => ({ typing: { ...state.typing, [conversationId]: typing } })),
@@ -394,11 +464,26 @@ export const useChatStore = create((set, get) => ({
 export const selectThread = (conversationId) => (state) =>
   state.threads[conversationId] ?? EMPTY_THREAD;
 
+const NO_PINS = [];
+
+export const selectPins = (conversationId) => (state) => state.pins[conversationId] ?? NO_PINS;
+
 export const selectConversation = (conversationId) => (state) =>
   state.conversations.find((c) => c.id === conversationId) ?? null;
 
+/**
+ * Whether a conversation belongs in your list. One you deleted stays out until its next
+ * message, as on the server; one you've only just opened shows.
+ */
+export const isListed = (conversation) =>
+  !(conversation.clearedMessageId && !conversation.lastMessage);
+
+/** A chat marked unread counts as one, like a message waiting. */
+export const unreadOf = (conversation) =>
+  conversation.unreadCount || (conversation.markedUnread ? 1 : 0);
+
 export const selectUnreadTotal = (state) =>
-  state.conversations.reduce((sum, c) => sum + (c.unreadCount || 0), 0);
+  state.conversations.reduce((sum, c) => sum + unreadOf(c), 0);
 
 /** 'sending' | 'failed' | 'sent' | 'delivered' | 'read' for a message the user wrote. */
 export const messageStatus = (message, conversation) => {

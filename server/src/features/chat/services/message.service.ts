@@ -26,6 +26,8 @@ import {
   parseOptionalId,
   parsePageSize,
   parseSearch,
+  parseSharedKind,
+  type SharedKind,
 } from '../chat.validation';
 import {
   isStoredFile,
@@ -34,7 +36,7 @@ import {
   type MessageMeta,
 } from '@/models/chat/message.model';
 import { catalogSong, UnknownSongError } from '@/features/music/services/catalog.service';
-import type { Song } from '@/models/index';
+import { Song } from '@/models/index';
 import {
   claimAttachment,
   copyAttachment,
@@ -42,8 +44,10 @@ import {
   removeAttachmentOf,
 } from './attachment.service';
 import { blockBetween, isMuted, requireNotBlocked } from './block.service';
+import { clearMarkedUnread, unarchiveFor } from './chat-list.service';
 import { queueLinkPreview } from './link-preview.service';
-import { findDirectConversationId, requireMembers } from './conversation.service';
+import { announcePins } from './pin.service';
+import { clearedUpTo, findDirectConversationId, requireMembers } from './conversation.service';
 import { attachmentLabel, presentMessages } from './message.presenter';
 import { songCover, songText } from '../chat.songs';
 
@@ -138,6 +142,7 @@ const storeMessage = async (
   if (isStoredFile(input.attachment)) {
     await claimAttachment(input.attachment.id, message.id, transaction);
   }
+  await unarchiveFor(input.conversationId, input.senderId, transaction);
 
   await Conversation.update(
     { lastMessageAt: message.createdAt },
@@ -380,12 +385,13 @@ export const listMessages = async (
   const before = parseOptionalId(query.before, 'before');
   const pageSize = parsePageSize(query.limit);
   await requireMembers(conversationId, userId);
+  const cleared = await clearedUpTo(conversationId, userId);
 
   const found = await Message.findAll({
     where: {
       conversationId,
       deletedAt: null,
-      ...(before ? { id: { [Op.lt]: before } } : {}),
+      id: { [Op.gt]: cleared, ...(before ? { [Op.lt]: before } : {}) },
     },
     order: [['id', 'DESC']],
     // One extra tells whether there is anything older.
@@ -412,11 +418,13 @@ export const searchMessages = async (
   const query = parseSearch(queryInput);
   await requireMembers(conversationId, userId);
   const pattern = likeContains(query);
+  const cleared = await clearedUpTo(conversationId, userId);
 
   const found = await Message.findAll({
     where: {
       conversationId,
       deletedAt: null,
+      id: { [Op.gt]: cleared },
       type: ['text', 'image', 'file', 'song'],
       [Op.or]: [
         { body: { [Op.iLike]: pattern } },
@@ -427,6 +435,121 @@ export const searchMessages = async (
     limit: SEARCH_LIMIT,
   });
   return { messages: await presentMessages(found) };
+};
+
+const SHARED_PAGE_SIZE = 60;
+
+/** Which messages each of a chat's info tabs lists. GIFs aren't media here; they're replies. */
+const sharedWhere = (kind: SharedKind) => {
+  const fileKind = sequelize.literal("attachment->>'kind'");
+  switch (kind) {
+    case 'media':
+      return {
+        [Op.or]: [
+          { type: 'image' },
+          { type: 'file', [Op.and]: [sequelize.where(fileKind, 'video')] },
+        ],
+      };
+    case 'songs':
+      return { type: 'song' };
+    case 'links':
+      return {
+        type: 'text',
+        [Op.or]: [
+          sequelize.where(sequelize.literal("meta->'link'"), Op.ne, null),
+          { body: { [Op.iRegexp]: 'https?://' } },
+        ],
+      };
+    case 'files':
+      return {
+        type: 'file',
+        [Op.and]: [sequelize.where(fileKind, { [Op.in]: ['audio', 'file'] })],
+      };
+  }
+};
+
+/**
+ * What has been shared in a conversation, for its info page: photos and videos, songs, links or
+ * files (voice messages among them). Newest first, a page at a time, without what you deleted.
+ */
+export const listShared = async (
+  userId: number,
+  conversationIdInput: unknown,
+  query: { kind?: unknown; before?: unknown }
+): Promise<{ messages: MessageDto[]; hasMore: boolean }> => {
+  const conversationId = parseId(conversationIdInput, 'conversationId');
+  const kind = parseSharedKind(query.kind);
+  const before = parseOptionalId(query.before, 'before');
+  await requireMembers(conversationId, userId);
+  const cleared = await clearedUpTo(conversationId, userId);
+
+  const found = await Message.findAll({
+    where: {
+      conversationId,
+      deletedAt: null,
+      id: { [Op.gt]: cleared, ...(before ? { [Op.lt]: before } : {}) },
+      ...sharedWhere(kind),
+    },
+    order: [['id', 'DESC']],
+    limit: SHARED_PAGE_SIZE + 1,
+  });
+  return {
+    messages: await presentMessages(found.slice(0, SHARED_PAGE_SIZE)),
+    hasMore: found.length > SHARED_PAGE_SIZE,
+  };
+};
+
+const MAX_SHARED_SONGS = 200;
+
+/**
+ * "Our songs": every song the two of you shared in the conversation, each once, the latest shared
+ * first, as the catalog has them, ready to play as a queue. Who shared it comes with each.
+ */
+export const listSharedSongs = async (
+  userId: number,
+  conversationIdInput: unknown
+): Promise<{
+  songs: { song: Record<string, unknown>; messageId: number; sharedBy: number; sharedAt: string }[];
+}> => {
+  const conversationId = parseId(conversationIdInput, 'conversationId');
+  await requireMembers(conversationId, userId);
+  const cleared = await clearedUpTo(conversationId, userId);
+
+  const rows = await Message.findAll({
+    where: { conversationId, deletedAt: null, type: 'song', id: { [Op.gt]: cleared } },
+    attributes: ['id', 'senderId', 'meta', 'createdAt'],
+    order: [['id', 'DESC']],
+    limit: MAX_SHARED_SONGS * 2,
+  });
+  const latest = new Map<string, Message>();
+  for (const row of rows) {
+    const songId = (row.meta as ContentMeta | null)?.songId;
+    if (songId && !latest.has(songId)) latest.set(songId, row);
+  }
+  const ids = [...latest.keys()].slice(0, MAX_SHARED_SONGS);
+  if (ids.length === 0) return { songs: [] };
+
+  const catalog = await Song.findAll({
+    where: { songId: ids },
+    attributes: ['songId', 'songData'],
+  });
+  const byId = new Map(catalog.map((row) => [row.songId, row.songData]));
+  return {
+    songs: ids.flatMap((songId) => {
+      const song = byId.get(songId);
+      const shared = latest.get(songId)!;
+      return song
+        ? [
+            {
+              song,
+              messageId: shared.id,
+              sharedBy: shared.senderId,
+              sharedAt: shared.createdAt.toISOString(),
+            },
+          ]
+        : [];
+    }),
+  };
 };
 
 // ── Changing a message ──────────────────────────────────────────────────────
@@ -495,10 +618,11 @@ export const deleteMessage = async (
     throw new ChatError('FORBIDDEN', "You can't delete this message");
   }
   const { conversationId, attachment } = message;
+  const wasPinned = Boolean(message.pinnedAt);
 
   const lastMessage = await sequelize.transaction(async (transaction) => {
     await message.update(
-      { deletedAt: new Date(), body: null, attachment: null, meta: null },
+      { deletedAt: new Date(), body: null, attachment: null, meta: null, pinnedAt: null },
       { transaction }
     );
     await MessageReaction.destroy({ where: { messageId }, transaction });
@@ -537,6 +661,11 @@ export const deleteMessage = async (
 
   // The new last message lets conversation lists fix their preview without asking again.
   emitToUsers(members, 'chat:message:deleted', { conversationId, messageId, lastMessage });
+  if (wasPinned) {
+    announcePins(conversationId, members).catch((error: unknown) =>
+      console.error('Announcing pins after a delete failed:', error)
+    );
+  }
   return { conversationId, messageId };
 };
 
@@ -598,6 +727,7 @@ export const markRead = async (
   const messageId = parseId(input.messageId, 'messageId');
   await requireMembers(conversationId, userId);
   limit(allowChange(userId));
+  await clearMarkedUnread(conversationId, userId);
 
   const lastId = Number(await Message.max('id', { where: { conversationId } })) || 0;
   const target = Math.min(messageId, lastId);

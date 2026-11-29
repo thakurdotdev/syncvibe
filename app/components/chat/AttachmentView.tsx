@@ -265,6 +265,10 @@ const GifTile = ({ message, corners, onLongPress }: AttachmentViewProps) => {
 /** Only one clip plays at a time. */
 let playingClip: AudioPlayer | null = null;
 
+/** Faster for long voice messages. The last speed picked carries on to the next clip. */
+const CLIP_RATES = [1, 1.5, 2] as const;
+let clipRate: number = 1;
+
 const ClipControls = ({
   uri,
   isOwn,
@@ -284,6 +288,19 @@ const ClipControls = ({
   const player = useAudioPlayer({ uri });
   const status = useAudioPlayerStatus(player);
   const started = useRef(false);
+  const [rate, setRate] = useState(clipRate);
+
+  // Voices keep their pitch at any speed: expo-audio corrects it unless told not to.
+  useEffect(() => {
+    player.setPlaybackRate(rate);
+  }, [player, rate]);
+
+  const nextRate = () => {
+    const next =
+      CLIP_RATES[(CLIP_RATES.indexOf(rate as (typeof CLIP_RATES)[number]) + 1) % CLIP_RATES.length];
+    clipRate = next;
+    setRate(next);
+  };
 
   useEffect(() => {
     if (!autoPlay || started.current) return;
@@ -330,6 +347,18 @@ const ClipControls = ({
       }}
       onTrackLayout={setTrackWidth}
       detail={`${formatDuration(status.playing || status.currentTime > 0 ? status.currentTime : duration)} · ${formatBytes(size)}`}
+      speed={
+        <PressableScale
+          onPress={nextRate}
+          scaleTo={BUTTON_PRESS_SCALE}
+          hitSlop={8}
+          accessibilityRole='button'
+          accessibilityLabel={`Playback speed ${rate} times. Tap to change`}
+          style={[styles.speed, { borderColor: tint }]}
+        >
+          <Text style={[styles.speedText, { color: tint }]}>{`${rate}×`}</Text>
+        </PressableScale>
+      }
     />
   );
 };
@@ -375,6 +404,7 @@ const ClipLayout = ({
   detail,
   onSeek,
   onTrackLayout,
+  speed,
 }: {
   tint: string;
   button: React.ReactNode;
@@ -383,6 +413,8 @@ const ClipLayout = ({
   detail: string;
   onSeek?: (x: number) => void;
   onTrackLayout?: (width: number) => void;
+  /** The speed button, once the clip is playing. */
+  speed?: React.ReactNode;
 }) => (
   <View style={styles.clip}>
     {button}
@@ -405,7 +437,10 @@ const ClipLayout = ({
           ]}
         />
       </View>
-      <Text style={[styles.fileMeta, { color: tint }]}>{detail}</Text>
+      <View style={styles.clipFoot}>
+        <Text style={[styles.fileMeta, { color: tint }]}>{detail}</Text>
+        {speed}
+      </View>
     </View>
   </View>
 );
@@ -612,6 +647,16 @@ const styles = StyleSheet.create({
   card: { width: 264, borderRadius: RADIUS, padding: 10 },
   clip: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   clipBody: { flex: 1, minWidth: 0 },
+  clipFoot: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  speed: {
+    marginTop: 2,
+    paddingHorizontal: 6,
+    height: 18,
+    borderRadius: 9,
+    borderWidth: StyleSheet.hairlineWidth,
+    justifyContent: 'center',
+  },
+  speedText: { fontSize: 11, fontWeight: '700', fontVariant: ['tabular-nums'] },
   play: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
   trackHit: { height: 16, justifyContent: 'center' },
   track: { position: 'absolute', left: 0, right: 0, height: 3, borderRadius: 2 },

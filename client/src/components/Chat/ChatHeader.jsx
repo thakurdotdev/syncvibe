@@ -4,6 +4,8 @@ import {
   Bell,
   BellOff,
   Blend,
+  Headphones,
+  Headset,
   MoreVertical,
   Search,
   UserCheck,
@@ -42,10 +44,12 @@ const ChatHeader = ({
   peer,
   online,
   typing,
+  listening,
   onBack,
   onOpenProfile,
   onCall,
   onBlend,
+  onListenTogether,
   muted,
   blocked,
   onMute,
@@ -87,6 +91,11 @@ const ChatHeader = ({
           <div className='h-4 text-xs text-muted-foreground' aria-live='polite'>
             {typing ? (
               <span className='font-medium text-foreground'>typing…</span>
+            ) : listening ? (
+              <span className='flex min-w-0 items-center gap-1'>
+                <Headset className='h-3 w-3 shrink-0' />
+                <span className='truncate'>{listening}</span>
+              </span>
             ) : online ? (
               'Online'
             ) : null}
@@ -109,6 +118,22 @@ const ChatHeader = ({
           </TooltipTrigger>
           <TooltipContent>Search this chat</TooltipContent>
         </Tooltip>
+        {onListenTogether && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant='ghost'
+                size='icon'
+                className='h-11 w-11 rounded-full'
+                aria-label={`Listen together with ${peer?.name}`}
+                onClick={onListenTogether}
+              >
+                <Headphones size={20} />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Listen together</TooltipContent>
+          </Tooltip>
+        )}
         {onBlend && (
           <Tooltip>
             <TooltipTrigger asChild>

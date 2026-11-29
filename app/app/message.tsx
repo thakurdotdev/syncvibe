@@ -4,13 +4,12 @@ import SwipeableModal from '@/components/SwipeableModal';
 import ChatInput, { inputBottomPadding } from '@/components/chat/ChatInput';
 import DateBubble from '@/components/chat/DateBubble';
 import MessageBubble from '@/components/chat/MessageBubble';
-import Avatar from '@/components/chat/Avatar';
 import MessageHeader from '@/components/chat/MessageHeader';
 import ChatSearchSheet from '@/components/chat/ChatSearchSheet';
 import SendToChatSheet from '@/components/chat/SendToChatSheet';
 import SongPickerSheet from '@/components/chat/SongPickerSheet';
-import { SettingsRow } from '@/components/profile/SettingsGroup';
-import Toggle from '@/components/ui/Toggle';
+import OptionItem from '@/components/chat/SheetOption';
+import PinnedBar from '@/components/chat/PinnedBar';
 import VideoViewer from '@/components/chat/VideoViewer';
 import PressableScale from '@/components/ui/PressableScale';
 import { useTheme } from '@/context/ThemeContext';
@@ -22,14 +21,15 @@ import {
   forwardMessage,
   freshAttachment,
   loadOlder,
+  loadPins,
   loadThread,
   loadUntil,
   markRead,
   retryMessage,
   sendGif,
   setBlocked,
+  setMessagePinned,
   setMessageStarred,
-  setMuted,
   sendMessage,
   sendSong,
   setTyping,
@@ -38,7 +38,6 @@ import {
 } from '@/lib/chat';
 import { attachmentLabel, MAX_FILES_AT_ONCE } from '@/lib/attachments';
 import {
-  allowGallery,
   downloadToCache,
   openFile,
   pickDocuments,
@@ -47,23 +46,22 @@ import {
   type Picked,
 } from '@/lib/chatFiles';
 import { putConversationOnScreen, registerConversationScreen } from '@/lib/chatScreen';
+import { useListenTogether } from '@/hooks/useListenTogether';
+import { listeningLine, useListeningNow } from '@/hooks/useListeningNow';
 import { traceMark, traceStart } from '@/lib/perfTrace';
-import {
-  BUTTON_PRESS_SCALE,
-  EASE_OUT,
-  ROW_PRESS_SCALE,
-  SHEET_CLOSE_WAIT_MS as SHEET_CLOSE_MS,
-} from '@/lib/motion';
+import { BUTTON_PRESS_SCALE, EASE_OUT, SHEET_CLOSE_WAIT_MS as SHEET_CLOSE_MS } from '@/lib/motion';
 import {
   messageStatus,
   previewOf,
   selectConversation,
+  selectPins,
   selectThread,
   useChatStore,
   type ChatMessage,
 } from '@/stores/chatStore';
-import { useMediaStore } from '@/stores/mediaStore';
 import type { Song } from '@/types/song';
+import { useIsLiked, useToggleLike } from '@/queries/usePersonal';
+import { usePlayerStore } from '@/stores/playerStore';
 import { getOptimizedImageUrl } from '@/utils/Cloudinary';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
@@ -163,6 +161,7 @@ const ChatWithUser = () => {
   );
   const isTyping = useChatStore((s) => Boolean(activeId && s.typing[activeId]));
   const starredIds = useChatStore((s) => s.starred);
+  const pins = useChatStore(selectPins(activeId));
   const jump = useChatStore((s) => s.jump);
 
   const [files, setFiles] = useState<PickedFile[]>([]);
@@ -176,9 +175,9 @@ const ChatWithUser = () => {
   const [forwarding, setForwarding] = useState<ChatMessage | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [songsOpen, setSongsOpen] = useState(false);
-  const [sheetView, setSheetView] = useState<
-    'options' | 'confirm-delete' | 'info' | 'attach' | 'profile' | 'confirm-block'
-  >('options');
+  const [sheetView, setSheetView] = useState<'options' | 'confirm-delete' | 'info' | 'attach'>(
+    'options'
+  );
   const [galleryIndex, setGalleryIndex] = useState<number | null>(null);
   const [playing, setPlaying] = useState<ChatMessage | null>(null);
   const [showJumpToLatest, setShowJumpToLatest] = useState(false);
@@ -212,7 +211,9 @@ const ChatWithUser = () => {
   const peerName = conversation?.peer.name ?? '';
 
   useEffect(() => {
-    if (activeId) void loadThread(activeId);
+    if (!activeId) return;
+    void loadThread(activeId);
+    void loadPins(activeId);
   }, [activeId]);
 
   // Switching to another conversation, or leaving: the other person stops seeing "typing…".
@@ -595,6 +596,43 @@ const ChatWithUser = () => {
     );
   }, [selected]);
 
+  const handleTogglePin = useCallback(() => {
+    const target = selected;
+    setSheetOpen(false);
+    if (!target || target.id == null) return;
+    const pinned = !useChatStore
+      .getState()
+      .pins[target.conversationId]?.some((m) => m.id === target.id);
+    setMessagePinned(target, pinned)
+      .then(() => {
+        if (pinned) toast('Pinned for both of you');
+      })
+      .catch((error: Error) =>
+        toast(error.message || "Couldn't change that. Try again.", { type: 'error' })
+      );
+  }, [selected]);
+
+  // A shared song: into your own queue, or your Liked songs.
+  const selectedSong = selected?.type === 'song' ? (selected.song ?? null) : null;
+  const selectedSongLiked = useIsLiked(selectedSong?.id);
+  const toggleLike = useToggleLike();
+  const handlePlayNext = useCallback(() => {
+    setSheetOpen(false);
+    if (!selectedSong) return;
+    usePlayerStore.getState().playNext(selectedSong);
+    toast(`${selectedSong.name} plays next`);
+  }, [selectedSong]);
+  const handleAddToQueue = useCallback(() => {
+    setSheetOpen(false);
+    if (!selectedSong) return;
+    usePlayerStore.getState().addToQueue(selectedSong);
+    toast(`Added ${selectedSong.name} to your queue`);
+  }, [selectedSong]);
+  const handleLikeSong = useCallback(() => {
+    setSheetOpen(false);
+    if (selectedSong) toggleLike(selectedSong, !selectedSongLiked);
+  }, [selectedSong, selectedSongLiked, toggleLike]);
+
   const handleStartEdit = useCallback(() => {
     if (!selected) return;
     setSheetOpen(false);
@@ -704,43 +742,27 @@ const ChatWithUser = () => {
 
   const handleShowInfo = useCallback(() => setSheetView('info'), []);
 
-  // The chat's profile, with what's set for this chat alone.
   const conversationId = conversation?.id;
-  const savesToGallery = useMediaStore((s) =>
-    conversationId == null ? false : s.galleryChats[conversationId] != null
+  const listenTogether = useListenTogether();
+  const peer = conversation?.peer;
+  // Asked only while they're online and this chat is in front.
+  const listening = listeningLine(
+    useListeningNow(peer?.userid, focused && isOnline && !conversation?.blocked)
   );
-  const setChatGallery = useMediaStore((s) => s.setChatGallery);
-  const handleOpenProfile = useCallback(() => {
+  const handleListenTogether = useCallback(() => {
+    if (!peer) return;
     Keyboard.dismiss();
-    setSheetView('profile');
-    setSheetOpen(true);
-  }, []);
-  const toggleGallery = useCallback(
-    async (on: boolean) => {
-      if (conversationId == null) return;
-      if (on && !(await allowGallery())) {
-        toast('Allow SyncVibe to add photos and videos in your phone settings', {
-          type: 'error',
-        });
-        return;
-      }
-      setChatGallery(conversationId, on);
-    },
-    [conversationId, setChatGallery]
-  );
+    listenTogether(peer);
+  }, [peer, listenTogether]);
 
-  const muted = Boolean(conversation?.muted);
+  const handleOpenProfile = useCallback(() => {
+    if (conversationId == null) return;
+    Keyboard.dismiss();
+    router.push({ pathname: '/chat-info', params: { id: String(conversationId) } });
+  }, [conversationId]);
+
   const blocked = Boolean(conversation?.blocked);
   const firstName = peerName.split(' ')[0] || 'them';
-  const toggleMuted = useCallback(
-    (on: boolean) => {
-      if (conversationId == null) return;
-      setMuted(conversationId, on).catch((error: Error) =>
-        toast(error.message || "Couldn't change that. Try again.", { type: 'error' })
-      );
-    },
-    [conversationId]
-  );
   const changeBlocked = useCallback(
     (on: boolean) => {
       if (conversationId == null) return;
@@ -852,6 +874,7 @@ const ChatWithUser = () => {
   const selectedEditable =
     !selected?.forwarded && ['text', 'image', 'file'].includes(selected?.type ?? '');
   const selectedStarred = selected?.id != null && Boolean(starredIds[selected.id]);
+  const selectedPinned = selected?.id != null && pins.some((m) => m.id === selected.id);
   const selectedOnServer = selected?.id != null;
   const selectedStatus = selected ? messageStatus(selected, conversation) : null;
   const myReaction = selected?.reactions.find(
@@ -895,6 +918,7 @@ const ChatWithUser = () => {
       <MessageHeader
         onBack={goBack}
         onOpenProfile={conversation ? handleOpenProfile : undefined}
+        onListenTogether={conversation && !conversation.blocked ? handleListenTogether : undefined}
         onSearch={
           conversation
             ? () => {
@@ -906,7 +930,9 @@ const ChatWithUser = () => {
         user={conversation?.peer}
         isOnline={isOnline}
         isTyping={isTyping}
+        listening={listening}
       />
+      <PinnedBar pins={pins} meId={meId} onJump={jumpTo} />
 
       {/*
        * The conversation slides up with the keyboard as one piece (a transform, laid out once
@@ -1101,108 +1127,7 @@ const ChatWithUser = () => {
           ) : null}
 
           <SwipeableModal isVisible={sheetOpen} onClose={closeSheet} dragAnywhere>
-            {sheetView === 'profile' ? (
-              <View style={styles.sheet}>
-                <View style={styles.profile}>
-                  <Avatar
-                    name={conversation?.peer.name}
-                    profilepic={conversation?.peer.profilepic ?? undefined}
-                    size='lg'
-                  />
-                  <Text
-                    style={[styles.profileName, { color: colors.foreground }]}
-                    numberOfLines={1}
-                  >
-                    {peerName}
-                  </Text>
-                  {conversation?.peer.username ? (
-                    <Text style={[styles.profileHandle, { color: colors.mutedForeground }]}>
-                      @{conversation.peer.username}
-                    </Text>
-                  ) : null}
-                </View>
-                <View style={styles.bleed}>
-                  {conversation?.peer.userid ? (
-                    <SettingsRow
-                      icon='shuffle'
-                      label='Make a Blend'
-                      detail='A mix of both your tastes'
-                      onPress={() => {
-                        closeSheet();
-                        router.push({
-                          pathname: '/blend',
-                          params: { userId: String(conversation.peer.userid) },
-                        });
-                      }}
-                    />
-                  ) : null}
-                  <SettingsRow
-                    icon='bell-off'
-                    label='Mute notifications'
-                    detail='Messages still arrive, quietly'
-                    onPress={() => toggleMuted(!muted)}
-                    trailing={
-                      <Toggle
-                        value={muted}
-                        onValueChange={toggleMuted}
-                        accessibilityLabel='Mute notifications'
-                      />
-                    }
-                  />
-                  <SettingsRow
-                    icon='image'
-                    label='Save to gallery'
-                    detail='New photos and videos from this chat'
-                    onPress={() => void toggleGallery(!savesToGallery)}
-                    trailing={
-                      <Toggle
-                        value={savesToGallery}
-                        onValueChange={(on) => void toggleGallery(on)}
-                        accessibilityLabel='Save to gallery'
-                      />
-                    }
-                  />
-                </View>
-                <Text style={[styles.sheetNote, { color: colors.mutedForeground }]}>
-                  {savesToGallery
-                    ? `Photos and videos ${peerName.split(' ')[0] || 'this person'} sends go to the SyncVibe album in your gallery. Videos wait for Wi-Fi.`
-                    : 'Photos and videos from this chat stay in SyncVibe. Hold one to save it.'}
-                </Text>
-                <View style={styles.bleed}>
-                  {blocked ? (
-                    <SettingsRow
-                      icon='user-check'
-                      label={`Unblock ${firstName}`}
-                      onPress={() => changeBlocked(false)}
-                    />
-                  ) : (
-                    <SettingsRow
-                      icon='slash'
-                      label={`Block ${firstName}`}
-                      destructive
-                      onPress={() => setSheetView('confirm-block')}
-                    />
-                  )}
-                </View>
-              </View>
-            ) : sheetView === 'confirm-block' ? (
-              <View style={styles.sheet}>
-                <Text style={[styles.confirmTitle, { color: colors.foreground }]}>
-                  Block {peerName}?
-                </Text>
-                <Text style={[styles.confirmText, { color: colors.mutedForeground }]}>
-                  They won't be able to message or call you, and they won't be told. You can't
-                  message them either until you unblock them.
-                </Text>
-                <OptionItem
-                  icon='ban-outline'
-                  text={`Block ${firstName}`}
-                  onPress={() => changeBlocked(true)}
-                  color={colors.destructive}
-                />
-                <OptionItem icon='close-outline' text='Cancel' onPress={closeSheet} />
-              </View>
-            ) : sheetView === 'attach' ? (
+            {sheetView === 'attach' ? (
               <View style={styles.sheet}>
                 <OptionItem
                   icon='images-outline'
@@ -1241,6 +1166,25 @@ const ChatWithUser = () => {
                     ))}
                   </View>
                 ) : null}
+                {selectedSong ? (
+                  <>
+                    <OptionItem
+                      icon='play-skip-forward-outline'
+                      text='Play next'
+                      onPress={handlePlayNext}
+                    />
+                    <OptionItem
+                      icon='list-outline'
+                      text='Add to queue'
+                      onPress={handleAddToQueue}
+                    />
+                    <OptionItem
+                      icon={selectedSongLiked ? 'heart' : 'heart-outline'}
+                      text={selectedSongLiked ? 'Remove from Liked songs' : 'Like'}
+                      onPress={handleLikeSong}
+                    />
+                  </>
+                ) : null}
                 {selectedOnServer ? (
                   <OptionItem icon='arrow-undo-outline' text='Reply' onPress={handleReply} />
                 ) : null}
@@ -1252,6 +1196,13 @@ const ChatWithUser = () => {
                     icon={selectedStarred ? 'star' : 'star-outline'}
                     text={selectedStarred ? 'Unstar' : 'Star'}
                     onPress={handleToggleStar}
+                  />
+                ) : null}
+                {selectedOnServer && selected?.type !== 'call' && !blocked ? (
+                  <OptionItem
+                    icon={selectedPinned ? 'pin' : 'pin-outline'}
+                    text={selectedPinned ? 'Unpin' : 'Pin'}
+                    onPress={handleTogglePin}
                   />
                 ) : null}
                 {selected?.body && selected.type !== 'song' ? (
@@ -1368,35 +1319,6 @@ const InfoRow = ({ icon, label, value }: { icon: any; label: string; value: stri
   );
 };
 
-const OptionItem = React.memo(
-  ({
-    icon,
-    text,
-    onPress,
-    color,
-  }: {
-    icon: any;
-    text: string;
-    onPress: () => void;
-    color?: string;
-  }) => {
-    const { colors } = useTheme();
-    const itemColor = color || colors.foreground;
-
-    return (
-      <PressableScale
-        onPress={onPress}
-        scaleTo={ROW_PRESS_SCALE}
-        accessibilityRole='button'
-        style={styles.optionItem}
-      >
-        <Ionicons name={icon} size={22} color={itemColor} />
-        <Text style={[styles.optionText, { color: itemColor }]}>{text}</Text>
-      </PressableScale>
-    );
-  }
-);
-
 const styles = StyleSheet.create({
   container: { flex: 1 },
   keyboardClip: { flex: 1, overflow: 'hidden' },
@@ -1443,11 +1365,6 @@ const styles = StyleSheet.create({
   },
   sheet: { paddingHorizontal: 12, paddingTop: 4, paddingBottom: 8 },
   sheetNote: { fontSize: 12.5, lineHeight: 17, paddingHorizontal: 12, paddingTop: 6 },
-  // Lines the row's icon up with the note under it.
-  bleed: { marginHorizontal: -8 },
-  profile: { alignItems: 'center', gap: 4, paddingTop: 4, paddingBottom: 16 },
-  profileName: { fontSize: 20, fontWeight: '700', letterSpacing: -0.3, marginTop: 8 },
-  profileHandle: { fontSize: 14 },
   reactionRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -1464,14 +1381,6 @@ const styles = StyleSheet.create({
   reactionEmoji: { fontSize: 26 },
   confirmTitle: { fontSize: 17, fontWeight: '600', paddingHorizontal: 12, paddingTop: 4 },
   confirmText: { fontSize: 14, paddingHorizontal: 12, paddingTop: 4, paddingBottom: 8 },
-  optionItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 14,
-    height: 52,
-    paddingHorizontal: 12,
-  },
-  optionText: { fontSize: 16, fontWeight: '500' },
   infoRow: {
     flexDirection: 'row',
     alignItems: 'center',

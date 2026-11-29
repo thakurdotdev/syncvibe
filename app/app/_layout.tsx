@@ -319,6 +319,18 @@ function RootLayoutNav() {
             }}
           />
           <Stack.Screen
+            name='archived'
+            options={{
+              headerShown: false,
+            }}
+          />
+          <Stack.Screen
+            name='chat-info'
+            options={{
+              headerShown: false,
+            }}
+          />
+          <Stack.Screen
             name='music-taste'
             options={{
               headerShown: false,

@@ -154,6 +154,17 @@ export const parsePageSize = (value: unknown): number => {
   return Math.min(size, MAX_PAGE_SIZE);
 };
 
+/** What a chat's info page lists from the chat: photos and videos, songs, links or files. */
+export type SharedKind = 'media' | 'songs' | 'links' | 'files';
+const SHARED_KINDS: SharedKind[] = ['media', 'songs', 'links', 'files'];
+
+export const parseSharedKind = (value: unknown): SharedKind => {
+  if (typeof value !== 'string' || !SHARED_KINDS.includes(value as SharedKind)) {
+    throw invalid(`kind must be one of ${SHARED_KINDS.join(', ')}`);
+  }
+  return value as SharedKind;
+};
+
 export const asObject = (value: unknown): Record<string, unknown> =>
   value && typeof value === 'object' && !Array.isArray(value)
     ? (value as Record<string, unknown>)

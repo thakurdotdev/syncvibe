@@ -10,9 +10,13 @@ import { getIO } from '@/utils/socket-emitter';
  *   chat:receipt          ReceiptDto                   someone's read / delivered position moved
  *   chat:typing           { conversationId, userId, typing }
  *   presence:update       { userId, online }
- *   chat:settings         { conversationId, muted?, blocked? }   to your own devices: you muted
- *                                                                or blocked from another one
+ *   chat:settings         { conversationId, muted?, blocked?,    to your own devices: from
+ *                           pinnedAt?, archived?,               another one, you changed the
+ *                           markedUnread?, clearedMessageId? }  chat's settings or its place
+ *                                                               in your list, or deleted it
  *   chat:starred          { conversationId, messageId, starred } to your own devices
+ *   chat:pins             { conversationId, messages }   what is pinned in the conversation now,
+ *                                                        to each person as they see it
  */
 
 /** Chat is sent here. A socket is in it only because its session says whose it is (socket/auth). */

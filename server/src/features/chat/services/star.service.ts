@@ -55,16 +55,22 @@ export const listStarred = async (userId: number): Promise<{ messages: MessageDt
       limit: MAX_STARRED,
       attributes: ['messageId'],
     }),
-    ConversationMember.findAll({ where: { userId }, attributes: ['conversationId'] }),
+    ConversationMember.findAll({
+      where: { userId },
+      attributes: ['conversationId', 'clearedMessageId'],
+    }),
   ]);
   if (stars.length === 0) return { messages: [] };
 
-  const mine = new Set(memberships.map((m) => m.conversationId));
+  // conversationId → what you deleted of it: those messages aren't yours to see any more.
+  const mine = new Map(memberships.map((m) => [m.conversationId, m.clearedMessageId]));
   const rows = await Message.findAll({
     where: { id: stars.map((star) => star.messageId), deletedAt: null },
   });
   const byId = new Map(
-    rows.filter((row) => mine.has(row.conversationId)).map((row) => [row.id, row])
+    rows
+      .filter((row) => mine.has(row.conversationId) && row.id > mine.get(row.conversationId)!)
+      .map((row) => [row.id, row])
   );
   const ordered = stars.map((star) => byId.get(star.messageId)).filter((row) => row != null);
   return { messages: await presentMessages(ordered) };

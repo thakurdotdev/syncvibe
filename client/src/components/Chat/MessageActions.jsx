@@ -3,15 +3,26 @@ import {
   CornerUpLeft,
   Download,
   Forward,
+  Heart,
+  HeartOff,
   Info,
+  ListPlus,
   MoreHorizontal,
   Pencil,
+  Pin,
+  PinOff,
+  SkipForward,
   Star,
   StarOff,
   Trash,
 } from 'lucide-react';
 import { useState } from 'react';
 import { cn } from '@/lib/utils';
+import { useChatStore } from '@/stores/chatStore';
+import { usePlayerStore } from '@/stores/playerStore';
+import { useIsLiked, useToggleLike } from '@/hooks/useLikes';
+import { songName } from '@/lib/chatSongs';
+import { toast } from 'sonner';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -39,6 +50,15 @@ const EDITABLE = ['text', 'image', 'file'];
 /** Reply and the "more" menu beside a message: reactions, copy, edit, info and delete. */
 const MessageActions = ({ message, isOwn, meId, open, shown, onOpenChange, actions, starred }) => {
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const pinned = useChatStore((s) =>
+    Boolean(s.pins[message.conversationId]?.some((m) => m.id === message.id))
+  );
+  const blocked = useChatStore((s) =>
+    Boolean(s.conversations.find((c) => c.id === message.conversationId)?.blocked)
+  );
+  const song = message.type === 'song' ? message.song : null;
+  const songLiked = useIsLiked(song?.id);
+  const toggleLike = useToggleLike();
   const myReaction = message.reactions.find((r) => r.userIds.includes(meId))?.emoji;
 
   return (
@@ -97,6 +117,43 @@ const MessageActions = ({ message, isOwn, meId, open, shown, onOpenChange, actio
           </div>
           <DropdownMenuSeparator />
 
+          {song && (
+            <>
+              <DropdownMenuItem
+                className='cursor-pointer'
+                onSelect={() => {
+                  usePlayerStore.getState().playNext(song);
+                  toast(`${songName(song)} plays next`);
+                }}
+              >
+                <SkipForward className='mr-2 h-4 w-4' />
+                Play next
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                className='cursor-pointer'
+                onSelect={() => {
+                  usePlayerStore.getState().addToQueue(song);
+                  toast(`Added ${songName(song)} to your queue`);
+                }}
+              >
+                <ListPlus className='mr-2 h-4 w-4' />
+                Add to queue
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                className='cursor-pointer'
+                onSelect={() => toggleLike(song, !songLiked)}
+              >
+                {songLiked ? (
+                  <HeartOff className='mr-2 h-4 w-4' />
+                ) : (
+                  <Heart className='mr-2 h-4 w-4' />
+                )}
+                {songLiked ? 'Remove from Liked songs' : 'Like'}
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+            </>
+          )}
+
           <DropdownMenuItem className='cursor-pointer' onSelect={() => actions.forward(message)}>
             <Forward className='mr-2 h-4 w-4' />
             Forward
@@ -108,6 +165,15 @@ const MessageActions = ({ message, isOwn, meId, open, shown, onOpenChange, actio
             {starred ? <StarOff className='mr-2 h-4 w-4' /> : <Star className='mr-2 h-4 w-4' />}
             {starred ? 'Unstar' : 'Star'}
           </DropdownMenuItem>
+          {message.type !== 'call' && !blocked && (
+            <DropdownMenuItem
+              className='cursor-pointer'
+              onSelect={() => actions.pin(message, !pinned)}
+            >
+              {pinned ? <PinOff className='mr-2 h-4 w-4' /> : <Pin className='mr-2 h-4 w-4' />}
+              {pinned ? 'Unpin' : 'Pin'}
+            </DropdownMenuItem>
+          )}
           {message.attachment?.downloadUrl && (
             <DropdownMenuItem className='cursor-pointer' onSelect={() => actions.download(message)}>
               <Download className='mr-2 h-4 w-4' />

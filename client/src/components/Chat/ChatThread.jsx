@@ -3,6 +3,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { useIsMobile } from '@/hooks/use-mobile';
+import { useListenTogether } from '@/hooks/use-listen-together';
+import { useListeningNow } from '@/hooks/use-listening-now';
 import {
   MAX_FILES_AT_ONCE,
   checkFile,
@@ -18,6 +20,7 @@ import {
   forwardMessage,
   freshAttachment,
   loadOlder,
+  loadPins,
   loadThread,
   markRead,
   newClientId,
@@ -25,23 +28,32 @@ import {
   sendGif,
   sendMessage,
   setBlocked,
+  setMessagePinned,
   setMessageStarred,
   setMuted,
   sendSong,
   toggleReaction,
 } from '@/lib/chat';
-import { previewOf, selectConversation, selectThread, useChatStore } from '@/stores/chatStore';
+import {
+  previewOf,
+  selectConversation,
+  selectPins,
+  selectThread,
+  useChatStore,
+} from '@/stores/chatStore';
 import { startCall } from '@/lib/call';
 import { selectBusy, useCallStore } from '@/stores/callStore';
 import { paths } from '@/lib/paths';
 import { Button } from '../ui/button';
 import { Card } from '../ui/card';
 import ChatHeader from './ChatHeader';
+import ChatInfoSheet from './ChatInfoSheet';
 import FilePreview from './FilePreview';
 import MediaViewer from './MediaViewer';
 import MessageInfoModal from './MessageInfoModal';
 import MessageInput from './MessageInput';
 import MessageList from './MessageList';
+import PinnedBar from './PinnedBar';
 import ChatSearchDialog from './ChatSearchDialog';
 import SendToChatDialog from './SendToChatDialog';
 
@@ -53,7 +65,9 @@ const ChatThread = () => {
   const conversation = useChatStore(selectConversation(activeId));
 
   useEffect(() => {
-    if (activeId) void loadThread(activeId);
+    if (!activeId) return;
+    void loadThread(activeId);
+    void loadPins(activeId);
   }, [activeId]);
 
   if (!conversation) {
@@ -89,8 +103,11 @@ const OpenThread = ({ conversation }) => {
   const thread = useChatStore(selectThread(activeId));
   const online = useChatStore((s) => Boolean(s.presence[conversation.peer.userid]));
   const typing = useChatStore((s) => Boolean(s.typing[activeId]));
+  const pins = useChatStore(selectPins(activeId));
 
   const inCall = useCallStore(selectBusy);
+  const listenTogether = useListenTogether();
+  const listening = useListeningNow(conversation.peer.userid, online && !conversation.blocked);
 
   const [replyTo, setReplyTo] = useState(null);
   const [editing, setEditing] = useState(null);
@@ -99,6 +116,7 @@ const OpenThread = ({ conversation }) => {
   const [previewing, setPreviewing] = useState(null);
   const [forwarding, setForwarding] = useState(null);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [infoOpen, setInfoOpen] = useState(false);
   const [staged, setStaged] = useState([]);
   const [dragging, setDragging] = useState(false);
   const dragDepth = useRef(0);
@@ -212,6 +230,10 @@ const OpenThread = ({ conversation }) => {
       forward: (message) => setForwarding(message),
       star: (message, starred) =>
         setMessageStarred(message, starred).catch(report("Couldn't change that")),
+      pin: (message, pinned) =>
+        setMessagePinned(message, pinned)
+          .then(() => pinned && toast('Pinned for both of you'))
+          .catch(report("Couldn't change that")),
       retry: retryMessage,
       discard: discardMessage,
       info: setInfoFor,
@@ -360,10 +382,12 @@ const OpenThread = ({ conversation }) => {
           peer={peer}
           online={online}
           typing={typing}
+          listening={listening}
           onBack={isMobile ? () => setActive(null) : null}
-          onOpenProfile={() => navigate(`/u/${peer.username}`, { state: { user: peer } })}
+          onOpenProfile={() => setInfoOpen(true)}
           onCall={inCall || conversation.blocked ? null : () => startCall(conversation.peer)}
           onBlend={() => navigate(paths.blend(peer.userid))}
+          onListenTogether={conversation.blocked ? null : () => listenTogether(peer)}
           onSearch={() => setSearchOpen(true)}
           muted={Boolean(conversation.muted)}
           blocked={Boolean(conversation.blocked)}
@@ -373,6 +397,12 @@ const OpenThread = ({ conversation }) => {
               .then(() => toast(on ? `You blocked ${firstName}` : `You unblocked ${firstName}`))
               .catch(report("Couldn't change that"))
           }
+        />
+
+        <PinnedBar
+          pins={pins}
+          meId={meId}
+          onJump={(messageId) => useChatStore.getState().requestJump(conversation.id, messageId)}
         />
 
         <MessageList
@@ -453,6 +483,14 @@ const OpenThread = ({ conversation }) => {
         message={infoFor}
         conversation={conversation}
         onClose={() => setInfoFor(null)}
+      />
+
+      <ChatInfoSheet
+        open={infoOpen}
+        onOpenChange={setInfoOpen}
+        conversation={conversation}
+        meId={meId}
+        onViewProfile={() => navigate(`/u/${peer.username}`, { state: { user: peer } })}
       />
 
       <ChatSearchDialog

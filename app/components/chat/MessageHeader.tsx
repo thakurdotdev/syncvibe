@@ -8,10 +8,12 @@ import Avatar from './Avatar';
 
 interface MessageHeaderProps {
   onBack: () => void;
-  /** Opens the chat's profile: who it is, and settings for this chat. */
+  /** Opens the chat's info: who it is, its settings and what's been shared in it. */
   onOpenProfile?: () => void;
   /** Searches this chat's messages. */
   onSearch?: () => void;
+  /** Starts a room with them, or invites them to yours. */
+  onListenTogether?: () => void;
   user:
     | {
         name?: string;
@@ -21,15 +23,19 @@ interface MessageHeaderProps {
     | undefined;
   isOnline: boolean;
   isTyping: boolean | undefined;
+  /** What they're playing now, if they share it: shown in place of "Online". */
+  listening?: string | null;
 }
 
 const MessageHeader: React.FC<MessageHeaderProps> = ({
   onBack,
   onOpenProfile,
   onSearch,
+  onListenTogether,
   user,
   isOnline,
   isTyping,
+  listening,
 }) => {
   const { colors } = useTheme();
 
@@ -50,7 +56,7 @@ const MessageHeader: React.FC<MessageHeaderProps> = ({
         disabled={!onOpenProfile}
         scaleTo={ROW_PRESS_SCALE}
         accessibilityRole='button'
-        accessibilityLabel={`${user?.name ?? 'Chat'}, open profile`}
+        accessibilityLabel={`${user?.name ?? 'Chat'}, open chat info`}
         style={styles.who}
       >
         <Avatar
@@ -66,12 +72,33 @@ const MessageHeader: React.FC<MessageHeaderProps> = ({
           </Text>
           {isTyping ? (
             <Text style={[styles.status, { color: colors.foreground }]}>typing…</Text>
+          ) : listening ? (
+            <View style={styles.listening}>
+              <Ionicons name='headset' size={12} color={colors.mutedForeground} />
+              <Text
+                style={[styles.status, styles.listeningText, { color: colors.mutedForeground }]}
+                numberOfLines={1}
+              >
+                {listening}
+              </Text>
+            </View>
           ) : isOnline ? (
             <Text style={[styles.status, { color: colors.mutedForeground }]}>Online</Text>
           ) : null}
         </View>
       </PressableScale>
 
+      {onListenTogether ? (
+        <PressableScale
+          onPress={onListenTogether}
+          scaleTo={BUTTON_PRESS_SCALE}
+          accessibilityRole='button'
+          accessibilityLabel={`Listen together with ${user?.name ?? 'them'}`}
+          style={styles.backButton}
+        >
+          <Ionicons name='headset-outline' size={22} color={colors.foreground} />
+        </PressableScale>
+      ) : null}
       {onSearch ? (
         <PressableScale
           onPress={onSearch}
@@ -115,6 +142,8 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     marginTop: 1,
   },
+  listening: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  listeningText: { flexShrink: 1 },
 });
 
 export default React.memo(MessageHeader);

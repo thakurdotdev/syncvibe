@@ -27,6 +27,7 @@ import {
 import {
   addLike,
   getBlendWith,
+  getFriendNow,
   getFriendsNow,
   getLikedIds,
   getLikedSongs,
@@ -117,6 +118,7 @@ musicRouter.get('/music/moods', getMoods);
 musicRouter.get('/music/moods/:mood', optionalAuthMiddleware, getMoodStation);
 musicRouter.get('/music/blend/:userId', authMiddleware, getBlendWith);
 musicRouter.get('/music/friends/now', authMiddleware, getFriendsNow);
+musicRouter.get('/music/friends/:userId/now', authMiddleware, getFriendNow);
 musicRouter.get('/music/recap', authMiddleware, getWeeklyRecap);
 
 // Lyrics: timed when we can find them

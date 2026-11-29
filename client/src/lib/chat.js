@@ -570,6 +570,8 @@ export const markRead = (conversationId) => {
   const conversation = state.conversations.find((c) => c.id === conversationId);
   const thread = state.threads[conversationId];
   if (!conversation || !thread) return;
+  // Opened it again: "marked unread" has done its job, even with nothing new to read.
+  if (conversation.markedUnread) setMarkedUnread(conversationId, false).catch(() => {});
 
   const lastSeen = thread.messages.findLast((m) => m.id != null && m.senderId !== state.meId);
   if (!lastSeen || lastSeen.id <= conversation.myLastReadMessageId) return;
@@ -655,6 +657,50 @@ export const setMessageStarred = async (message, starred) => {
   }
 };
 
+// ── What's been shared ──────────────────────────────────────────────────────
+
+/**
+ * A page of what's been shared in a conversation, newest first: `kind` is 'media', 'songs',
+ * 'links' or 'files' (voice messages among them).
+ */
+export const loadShared = async (conversationId, kind, before) => {
+  const { data } = await http.get(`/conversations/${conversationId}/shared`, {
+    params: { kind, before: before ?? undefined },
+  });
+  return data;
+};
+
+/**
+ * "Our songs": every song shared in the conversation, each once, the latest first, as
+ * `{ song, messageId, sharedBy, sharedAt }`.
+ */
+export const loadSharedSongs = async (conversationId) => {
+  const { data } = await http.get(`/conversations/${conversationId}/songs`);
+  return data.songs;
+};
+
+// ── Pinned messages ─────────────────────────────────────────────────────────
+
+/** Most a conversation pins; pinning another lets go of the one pinned longest ago. */
+export const MAX_PINNED_MESSAGES = 3;
+
+/** What's pinned in a conversation, for the bar at the top of the chat. */
+export const loadPins = async (conversationId) => {
+  try {
+    const { data } = await http.get(`/conversations/${conversationId}/pins`);
+    store().setPins(conversationId, data.messages);
+  } catch (error) {
+    console.error('Loading pinned messages failed:', error);
+  }
+};
+
+/** Pins or unpins a message for both people. */
+export const setMessagePinned = async (message, pinned) => {
+  if (message.id == null) return;
+  const { pins } = await command('chat:pin', { messageId: message.id, pinned });
+  store().setPins(pins.conversationId, pins.messages);
+};
+
 // ── Muting and blocking ─────────────────────────────────────────────────────
 
 /** No notifications from the conversation, on any of your devices. Shown at once, undone on failure. */
@@ -677,6 +723,80 @@ export const setBlocked = async (conversationId, blocked) => {
     throw httpError(error, blocked ? "Couldn't block them" : "Couldn't unblock them");
   }
   store().setConversationSettings(conversationId, { blocked });
+};
+
+// ── Your list: pinned, archived, marked unread ─────────────────────────────
+
+export const MAX_PINNED = 3;
+
+/**
+ * Changes how the conversation sits in your list. Shown at once and put back on failure; the
+ * server's answer is what stays, so a refused pin (already three) leaves it unpinned.
+ */
+const changeListSettings = async (conversationId, path, body, shown, fallback) => {
+  const before = store().conversations.find((c) => c.id === conversationId);
+  store().setConversationSettings(conversationId, shown);
+  try {
+    const { data } = await http.put(`/conversations/${conversationId}/${path}`, body);
+    store().setConversationSettings(conversationId, data);
+  } catch (error) {
+    if (before) {
+      store().setConversationSettings(conversationId, {
+        pinnedAt: before.pinnedAt ?? null,
+        archived: Boolean(before.archived),
+        markedUnread: Boolean(before.markedUnread),
+      });
+    }
+    throw httpError(error, fallback);
+  }
+};
+
+export const setPinned = (conversationId, pinned) => {
+  if (pinned) {
+    const count = store().conversations.filter((c) => c.pinnedAt && c.id !== conversationId).length;
+    if (count >= MAX_PINNED) {
+      return Promise.reject(new ChatError('FORBIDDEN', `You can pin up to ${MAX_PINNED} chats`));
+    }
+  }
+  return changeListSettings(
+    conversationId,
+    'pin',
+    { pinned },
+    pinned ? { pinnedAt: new Date().toISOString(), archived: false } : { pinnedAt: null },
+    pinned ? "Couldn't pin the chat" : "Couldn't unpin the chat"
+  );
+};
+
+/** Archiving also unpins, as the server does. */
+export const setArchived = (conversationId, archived) =>
+  changeListSettings(
+    conversationId,
+    'archive',
+    { archived },
+    archived ? { archived, pinnedAt: null } : { archived },
+    archived ? "Couldn't archive the chat" : "Couldn't unarchive the chat"
+  );
+
+export const setMarkedUnread = (conversationId, unread) =>
+  changeListSettings(
+    conversationId,
+    'unread',
+    { unread },
+    { markedUnread: unread },
+    unread ? "Couldn't mark it unread" : "Couldn't mark it read"
+  );
+
+/**
+ * Deletes the chat for you alone, on all your devices. The other person keeps their copy and
+ * isn't told; the next message brings it back to your list.
+ */
+export const clearConversation = async (conversationId) => {
+  try {
+    const { data } = await http.post(`/conversations/${conversationId}/clear`);
+    store().setConversationSettings(conversationId, data);
+  } catch (error) {
+    throw httpError(error, "Couldn't delete the chat");
+  }
 };
 
 const typingSent = new Map();
@@ -732,6 +852,10 @@ export const bindChatSocket = (nextSocket, { userId, onIncoming }) => {
     payload?.messageId && store().setStarred(payload.messageId, Boolean(payload.starred));
   const onSettings = (payload) =>
     payload?.conversationId && store().setConversationSettings(payload.conversationId, payload);
+  const onPins = (payload) =>
+    payload?.conversationId &&
+    Array.isArray(payload.messages) &&
+    store().setPins(payload.conversationId, payload.messages);
 
   const onTyping = ({ conversationId, typing } = {}) => {
     if (!conversationId) return;
@@ -752,6 +876,7 @@ export const bindChatSocket = (nextSocket, { userId, onIncoming }) => {
     void Promise.all([refreshConversations(), activeId ? loadThread(activeId) : null]).then(
       resendRead
     );
+    if (activeId) void loadPins(activeId);
     flushOutbox();
   };
 
@@ -765,6 +890,7 @@ export const bindChatSocket = (nextSocket, { userId, onIncoming }) => {
     'presence:update': onPresence,
     'chat:settings': onSettings,
     'chat:starred': onStarred,
+    'chat:pins': onPins,
   };
   for (const [event, listener] of Object.entries(listeners)) nextSocket.on(event, listener);
 

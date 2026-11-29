@@ -153,6 +153,24 @@ export const usePlayerStore = create(
         }
       },
 
+      /** Straight after the song playing: moved there if it's already queued. */
+      playNext: (song) => {
+        const secure = ensureHttpsForDownloadUrls(song);
+        if (routed('playNext', secure)) return;
+        const { playlist, originalPlaylist, currentSong } = get();
+        if (!currentSong) {
+          get().playSong(secure);
+          return;
+        }
+        if (currentSong.id === song.id) return;
+        const after = (list) => {
+          const rest = list.filter((s) => s.id !== song.id);
+          const at = rest.findIndex((s) => s.id === currentSong.id);
+          return [...rest.slice(0, at + 1), secure, ...rest.slice(at + 1)];
+        };
+        set({ playlist: after(playlist), originalPlaylist: after(originalPlaylist) });
+      },
+
       /** Keeps the queue up to and including this song. */
       removeFromQueueBelow: (songId) => {
         if (routed('removeFromQueueBelow', songId)) return;
@@ -497,6 +515,7 @@ export const usePlayerControls = () =>
       handleTimeSeek: s.handleTimeSeek,
       handleVolumeChange: s.handleVolumeChange,
       addToQueue: s.addToQueue,
+      playNext: s.playNext,
       addToPlaylist: s.setPlaylist,
     }))
   );

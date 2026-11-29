@@ -4,10 +4,19 @@ import { asObject, parseId } from './chat.validation';
 import { cancelUpload, createUpload, getAttachment } from './services/attachment.service';
 import { listConversations, openDirectConversation } from './services/conversation.service';
 import { setBlocked, setMuted } from './services/block.service';
+import {
+  clearConversation,
+  setArchived,
+  setMarkedUnread,
+  setPinned,
+} from './services/chat-list.service';
 import { listStarred, setStarred } from './services/star.service';
+import { listPins } from './services/pin.service';
 import {
   confirmDelivered,
   listMessages,
+  listShared,
+  listSharedSongs,
   markRead,
   searchMessages,
   sendMessage,
@@ -101,6 +110,26 @@ export const putBlocked = respond((req) =>
   setBlocked(req.user!.userid, req.params.conversationId, asObject(req.body).blocked)
 );
 
+/** Pins the conversation to the top of your list, or unpins it: `{ pinned }`. */
+export const putPinned = respond((req) =>
+  setPinned(req.user!.userid, req.params.conversationId, asObject(req.body).pinned)
+);
+
+/** Moves the conversation into Archived, or back: `{ archived }`. */
+export const putArchived = respond((req) =>
+  setArchived(req.user!.userid, req.params.conversationId, asObject(req.body).archived)
+);
+
+/** Marks the conversation unread to come back to, or clears that: `{ unread }`. */
+export const putMarkedUnread = respond((req) =>
+  setMarkedUnread(req.user!.userid, req.params.conversationId, asObject(req.body).unread)
+);
+
+/** Deletes the chat for you only: the other person keeps their copy. */
+export const postClear = respond((req) =>
+  clearConversation(req.user!.userid, req.params.conversationId)
+);
+
 /** Your starred messages, the latest starred first. */
 export const getStarred = respond((req) => listStarred(req.user!.userid));
 
@@ -108,6 +137,19 @@ export const getStarred = respond((req) => listStarred(req.user!.userid));
 export const putStarred = respond((req) =>
   setStarred(req.user!.userid, req.params.messageId, asObject(req.body).starred)
 );
+
+/** Photos and videos, songs, links or files shared in the conversation: `?kind=&before=`. */
+export const getShared = respond((req) =>
+  listShared(req.user!.userid, req.params.conversationId, req.query)
+);
+
+/** Every song the two people shared, each once, the latest first: "Our songs". */
+export const getSharedSongs = respond((req) =>
+  listSharedSongs(req.user!.userid, req.params.conversationId)
+);
+
+/** The conversation's pinned messages, the latest pinned first. */
+export const getPins = respond((req) => listPins(req.user!.userid, req.params.conversationId));
 
 /** Messages in the conversation with the words in `q`, newest first. */
 export const getSearch = respond((req) =>

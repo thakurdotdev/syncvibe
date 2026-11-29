@@ -22,6 +22,14 @@ class ConversationMember extends Model<
   declare lastDeliveredAt: CreationOptional<Date | null>;
   /** No notifications from this conversation, on any of this member's devices. */
   declare muted: CreationOptional<boolean>;
+  /** Pinned to the top of this member's list, at this time; the latest pinned goes first. */
+  declare pinnedAt: CreationOptional<Date | null>;
+  /** Out of this member's list, in Archived, until the other person writes (unless muted). */
+  declare archived: CreationOptional<boolean>;
+  /** Marked unread to come back to; reading the conversation clears it. */
+  declare markedUnread: CreationOptional<boolean>;
+  /** Deleted for this member up to and including this message; the other member keeps theirs. */
+  declare clearedMessageId: CreationOptional<number>;
   declare joinedAt: CreationOptional<Date>;
 }
 
@@ -42,6 +50,19 @@ ConversationMember.init(
     },
     lastDeliveredAt: { type: DataTypes.DATE, field: 'last_delivered_at' },
     muted: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+    pinnedAt: { type: DataTypes.DATE, field: 'pinned_at' },
+    archived: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+    markedUnread: {
+      type: DataTypes.BOOLEAN,
+      field: 'marked_unread',
+      allowNull: false,
+      defaultValue: false,
+    },
+    clearedMessageId: {
+      ...bigint('clearedMessageId', 'cleared_message_id'),
+      allowNull: false,
+      defaultValue: 0,
+    },
     joinedAt: {
       type: DataTypes.DATE,
       field: 'joined_at',
