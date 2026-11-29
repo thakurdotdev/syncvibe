@@ -47,6 +47,7 @@ import {
 } from '@/lib/chatFiles';
 import { putConversationOnScreen, registerConversationScreen } from '@/lib/chatScreen';
 import { useListenTogether } from '@/hooks/useListenTogether';
+import { listeningLine, useListeningNow } from '@/hooks/useListeningNow';
 import { traceMark, traceStart } from '@/lib/perfTrace';
 import { BUTTON_PRESS_SCALE, EASE_OUT, SHEET_CLOSE_WAIT_MS as SHEET_CLOSE_MS } from '@/lib/motion';
 import {
@@ -721,6 +722,10 @@ const ChatWithUser = () => {
   const conversationId = conversation?.id;
   const listenTogether = useListenTogether();
   const peer = conversation?.peer;
+  // Asked only while they're online and this chat is in front.
+  const listening = listeningLine(
+    useListeningNow(peer?.userid, focused && isOnline && !conversation?.blocked)
+  );
   const handleListenTogether = useCallback(() => {
     if (!peer) return;
     Keyboard.dismiss();
@@ -902,6 +907,7 @@ const ChatWithUser = () => {
         user={conversation?.peer}
         isOnline={isOnline}
         isTyping={isTyping}
+        listening={listening}
       />
       <PinnedBar pins={pins} meId={meId} onJump={jumpTo} />
 

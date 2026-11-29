@@ -23,6 +23,8 @@ interface MessageHeaderProps {
     | undefined;
   isOnline: boolean;
   isTyping: boolean | undefined;
+  /** What they're playing now, if they share it: shown in place of "Online". */
+  listening?: string | null;
 }
 
 const MessageHeader: React.FC<MessageHeaderProps> = ({
@@ -33,6 +35,7 @@ const MessageHeader: React.FC<MessageHeaderProps> = ({
   user,
   isOnline,
   isTyping,
+  listening,
 }) => {
   const { colors } = useTheme();
 
@@ -69,6 +72,16 @@ const MessageHeader: React.FC<MessageHeaderProps> = ({
           </Text>
           {isTyping ? (
             <Text style={[styles.status, { color: colors.foreground }]}>typing…</Text>
+          ) : listening ? (
+            <View style={styles.listening}>
+              <Ionicons name='headset' size={12} color={colors.mutedForeground} />
+              <Text
+                style={[styles.status, styles.listeningText, { color: colors.mutedForeground }]}
+                numberOfLines={1}
+              >
+                {listening}
+              </Text>
+            </View>
           ) : isOnline ? (
             <Text style={[styles.status, { color: colors.mutedForeground }]}>Online</Text>
           ) : null}
@@ -129,6 +142,8 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     marginTop: 1,
   },
+  listening: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  listeningText: { flexShrink: 1 },
 });
 
 export default React.memo(MessageHeader);

@@ -24,6 +24,7 @@ import {
 } from '@/lib/chat';
 import { allowGallery } from '@/lib/chatFiles';
 import { useListenTogether } from '@/hooks/useListenTogether';
+import { listeningLine, useListeningNow } from '@/hooks/useListeningNow';
 import { songArtists, songCoverOf } from '@/lib/chatSongs';
 import { LIST_PRESS_DELAY, ROW_PRESS_SCALE } from '@/lib/motion';
 import { selectConversation, useChatStore, type ChatMessage } from '@/stores/chatStore';
@@ -97,6 +98,9 @@ export default function ChatInfoScreen() {
     Boolean(conversation && s.presence[conversation.peer.userid])
   );
   const listenTogether = useListenTogether();
+  const listening = listeningLine(
+    useListeningNow(conversation?.peer.userid, isOnline && !conversation?.blocked)
+  );
 
   const [tab, setTab] = useState<SharedKind>('media');
   const [confirm, setConfirm] = useState<'block' | 'delete' | null>(null);
@@ -382,6 +386,17 @@ export default function ChatInfoScreen() {
             @{conversation.peer.username}
           </Text>
         ) : null}
+        {listening ? (
+          <View style={styles.listening}>
+            <Ionicons name='headset' size={13} color={colors.mutedForeground} />
+            <Text
+              style={[styles.handle, styles.listeningText, { color: colors.mutedForeground }]}
+              numberOfLines={1}
+            >
+              {listening}
+            </Text>
+          </View>
+        ) : null}
       </View>
 
       <SettingsGroup>
@@ -592,6 +607,8 @@ const styles = StyleSheet.create({
   profile: { alignItems: 'center', gap: 4, paddingTop: 8, paddingBottom: 20 },
   name: { fontSize: 22, fontWeight: '700', letterSpacing: -0.3, marginTop: 10 },
   handle: { fontSize: 14 },
+  listening: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 4, maxWidth: '80%' },
+  listeningText: { flexShrink: 1 },
   tabs: { paddingHorizontal: SIDE, paddingTop: 20, paddingBottom: 12 },
   gridRow: { flexDirection: 'row', paddingHorizontal: SIDE, marginBottom: GRID_GAP },
   tile: { borderRadius: 6, overflow: 'hidden' },
