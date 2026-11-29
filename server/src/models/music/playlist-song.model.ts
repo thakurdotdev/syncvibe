@@ -16,6 +16,8 @@ class PlaylistSong extends Model<
   declare songRefId: number | null;
   declare songId: string | null;
   declare songData: Record<string, unknown> | null;
+  /** Set when the owner reorders the playlist; null sorts first (see playlistSongOrder). */
+  declare position: CreationOptional<number | null>;
   declare createdat: CreationOptional<Date>;
 }
 
@@ -42,6 +44,10 @@ PlaylistSong.init(
     },
     songData: {
       type: DataTypes.JSON,
+      allowNull: true,
+    },
+    position: {
+      type: DataTypes.INTEGER,
       allowNull: true,
     },
     createdat: {

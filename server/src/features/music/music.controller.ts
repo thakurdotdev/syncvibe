@@ -1,8 +1,19 @@
 import type { Request, Response } from 'express';
-import { fn, col, Op, QueryTypes } from 'sequelize';
+import { fn, col, literal, Op, QueryTypes, type Order } from 'sequelize';
 import { Playlist, PlaylistSong, Song } from '@/models/index';
 import sequelize from '@/utils/sequelize';
 import { catalogSong, UnknownSongError } from './services/catalog.service';
+import { parseItemIds } from './services/playlist-order.logic';
+
+/**
+ * Songs you placed by reordering, in that order, after any without a place: those are songs
+ * added since (or a playlist never reordered), newest first.
+ */
+const playlistSongOrder: Order = [
+  ['position', 'ASC NULLS FIRST'],
+  ['createdat', 'DESC'],
+  ['id', 'DESC'],
+];
 
 /** The cause is for the log: database errors describe our tables. */
 const failed = (res: Response, error: unknown) => {
@@ -142,6 +153,38 @@ export const removeSongFromPlaylist = async (req: Request, res: Response): Promi
   }
 };
 
+/**
+ * Saves the order of a playlist: `itemIds` are its rows (the `id` of each song in `details`),
+ * top first. A row added meanwhile on another device isn't in the list; it gets no place, so it
+ * shows first, as a new song does. Ids that aren't on this playlist are ignored.
+ */
+export const reorderPlaylist = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const { playlistId, itemIds } = req.body as { playlistId: number; itemIds: unknown };
+    const ids = parseItemIds(itemIds);
+    if (!ids) {
+      res.status(400).json({ error: 'itemIds must be a list of playlist song ids' });
+      return;
+    }
+    const userId = req.user!.userid;
+    const playlist = await Playlist.findOne({ where: { id: playlistId, userId } });
+    if (!playlist) {
+      res.status(404).json({ error: 'Playlist not found' });
+      return;
+    }
+
+    // One statement for the whole playlist. The ids are checked integers, so writing them
+    // into the SQL is safe.
+    await PlaylistSong.update(
+      { position: literal(`array_position(ARRAY[${ids.join(',')}]::int[], id)`) },
+      { where: { playlistId: playlist.id } }
+    );
+    res.status(200).json({ message: 'Playlist reordered' });
+  } catch (error) {
+    failed(res, error);
+  }
+};
+
 export const getPlaylists = async (req: Request, res: Response): Promise<void> => {
   try {
     const userId = req.user!.userid;
@@ -158,6 +201,7 @@ export const getPlaylists = async (req: Request, res: Response): Promise<void> =
         'description',
         'createdat',
         [fn('COUNT', col('songs.id')), 'songCount'],
+        [fn('MAX', col('songs.createdat')), 'lastAddedAt'],
       ],
       include: [{ model: PlaylistSong, as: 'songs', attributes: [] }],
       order: [['createdat', 'DESC']],
@@ -193,14 +237,14 @@ export const getPlaylists = async (req: Request, res: Response): Promise<void> =
                 ps."createdat",
                 ROW_NUMBER() OVER (
                   PARTITION BY ps."playlistId"
-                  ORDER BY ps."createdat" DESC, ps.id DESC
+                  ORDER BY ps.position ASC NULLS FIRST, ps."createdat" DESC, ps.id DESC
                 ) AS preview_rank
               FROM playlist_songs ps
               WHERE ps."playlistId" IN (:playlistIds)
             ) ranked
             LEFT JOIN songs s ON s.id = ranked."songRefId"
             WHERE ranked.preview_rank <= 5
-            ORDER BY ranked."playlistId", ranked."createdat" DESC, ranked.id DESC
+            ORDER BY ranked."playlistId", ranked.preview_rank
           `,
           { replacements: { playlistIds }, type: QueryTypes.SELECT }
         )) as PlaylistPreviewRow[])
@@ -254,7 +298,8 @@ export const getPlaylists = async (req: Request, res: Response): Promise<void> =
         songCount: Number(playlist.get('songCount') ?? 0),
         image,
         previewSongs,
-        lastAddedAt: previewSongs[0]?.addedAt ?? null,
+        // The newest song, which needn't be the first one once the playlist is reordered.
+        lastAddedAt: playlist.get('lastAddedAt') ?? null,
       };
     });
 
@@ -278,7 +323,7 @@ export const getPlaylistSongs = async (req: Request, res: Response): Promise<voi
     const songs = await PlaylistSong.findAll({
       where: { playlistId },
       include: [{ model: Song, as: 'song', attributes: ['songData'] }],
-      order: [['createdat', 'DESC']],
+      order: playlistSongOrder,
     });
 
     const updatedSongs = songs.map((playlistSong) => {
