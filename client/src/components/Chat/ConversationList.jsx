@@ -13,12 +13,14 @@ import {
   PinOff,
   Search,
   Star,
+  Trash,
   UserX,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { getProfileCloudinaryUrl } from '@/Utils/Cloudinary';
 import {
+  clearConversation,
   openConversationWith,
   setArchived,
   setMarkedUnread,
@@ -27,7 +29,7 @@ import {
 } from '@/lib/chat';
 import { cn } from '@/lib/utils';
 import { useChatDraftStore } from '@/stores/chatDraftStore';
-import { previewOf, unreadOf, useChatStore } from '@/stores/chatStore';
+import { isListed, previewOf, unreadOf, useChatStore } from '@/stores/chatStore';
 import { Avatar, AvatarFallback, AvatarImage } from '../ui/avatar';
 import { Badge } from '../ui/badge';
 import PresenceDot from '../ui/presence-dot';
@@ -35,6 +37,16 @@ import { Card } from '../ui/card';
 import { Input } from '../ui/input';
 import { ScrollArea, ScrollBar } from '../ui/scroll-area';
 import { Skeleton } from '../ui/skeleton';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '../ui/alert-dialog';
 import { Button } from '../ui/button';
 import {
   DropdownMenu,
@@ -155,76 +167,114 @@ const Row = ({
   </div>
 );
 
-/** The "…" on a conversation: pin, read or unread, mute, archive. */
-const RowMenu = ({ conversation, onMarkedUnread }) => {
+/** The "…" on a conversation: pin, read or unread, mute, archive, delete for yourself. */
+const RowMenu = ({ conversation, onMarkedUnread, onDeleted }) => {
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const report = (fallback) => (error) => toast.error(error?.message || fallback);
   const pinned = Boolean(conversation.pinnedAt);
   const archived = Boolean(conversation.archived);
   const muted = Boolean(conversation.muted);
   const unread = unreadOf(conversation) > 0;
   const { id } = conversation;
+  const firstName = conversation.peer.name?.split(' ')[0] || 'They';
 
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button
-          variant='ghost'
-          size='icon'
-          className='absolute right-2 top-2 h-7 w-7 rounded-full bg-card/90 text-muted-foreground opacity-0 transition-opacity focus-visible:opacity-100 data-[state=open]:opacity-100 [@media(hover:hover)]:group-hover/row:opacity-100 [@media(hover:none)]:opacity-100'
-          aria-label={`Options for ${conversation.peer.name}`}
-        >
-          <MoreHorizontal className='h-4 w-4' />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align='end' className='w-48'>
-        <DropdownMenuItem
-          className='cursor-pointer'
-          onSelect={() => setPinned(id, !pinned).catch(report("Couldn't change that"))}
-        >
-          {pinned ? <PinOff className='mr-2 h-4 w-4' /> : <Pin className='mr-2 h-4 w-4' />}
-          {pinned ? 'Unpin' : 'Pin to top'}
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          className='cursor-pointer'
-          onSelect={() => {
-            setMarkedUnread(id, !unread).catch(report("Couldn't change that"));
-            if (!unread) onMarkedUnread(id);
-          }}
-        >
-          <MailOpen className='mr-2 h-4 w-4' />
-          {unread ? 'Mark as read' : 'Mark as unread'}
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          className='cursor-pointer'
-          onSelect={() => setMuted(id, !muted).catch(report("Couldn't change that"))}
-        >
-          {muted ? <Bell className='mr-2 h-4 w-4' /> : <BellOff className='mr-2 h-4 w-4' />}
-          {muted ? 'Unmute' : 'Mute'}
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          className='cursor-pointer'
-          onSelect={() =>
-            setArchived(id, !archived)
-              .then(() =>
-                toast(archived ? 'Moved back to your chats' : 'Archived', {
-                  action: {
-                    label: 'Undo',
-                    onClick: () => setArchived(id, archived).catch(report("Couldn't undo")),
-                  },
-                })
-              )
-              .catch(report("Couldn't change that"))
-          }
-        >
-          {archived ? (
-            <ArchiveRestore className='mr-2 h-4 w-4' />
-          ) : (
-            <Archive className='mr-2 h-4 w-4' />
-          )}
-          {archived ? 'Unarchive' : 'Archive'}
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button
+            variant='ghost'
+            size='icon'
+            className='absolute right-2 top-2 h-7 w-7 rounded-full bg-card/90 text-muted-foreground opacity-0 transition-opacity focus-visible:opacity-100 data-[state=open]:opacity-100 [@media(hover:hover)]:group-hover/row:opacity-100 [@media(hover:none)]:opacity-100'
+            aria-label={`Options for ${conversation.peer.name}`}
+          >
+            <MoreHorizontal className='h-4 w-4' />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align='end' className='w-48'>
+          <DropdownMenuItem
+            className='cursor-pointer'
+            onSelect={() => setPinned(id, !pinned).catch(report("Couldn't change that"))}
+          >
+            {pinned ? <PinOff className='mr-2 h-4 w-4' /> : <Pin className='mr-2 h-4 w-4' />}
+            {pinned ? 'Unpin' : 'Pin to top'}
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            className='cursor-pointer'
+            onSelect={() => {
+              setMarkedUnread(id, !unread).catch(report("Couldn't change that"));
+              if (!unread) onMarkedUnread(id);
+            }}
+          >
+            <MailOpen className='mr-2 h-4 w-4' />
+            {unread ? 'Mark as read' : 'Mark as unread'}
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            className='cursor-pointer'
+            onSelect={() => setMuted(id, !muted).catch(report("Couldn't change that"))}
+          >
+            {muted ? <Bell className='mr-2 h-4 w-4' /> : <BellOff className='mr-2 h-4 w-4' />}
+            {muted ? 'Unmute' : 'Mute'}
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            className='cursor-pointer'
+            onSelect={() =>
+              setArchived(id, !archived)
+                .then(() =>
+                  toast(archived ? 'Moved back to your chats' : 'Archived', {
+                    action: {
+                      label: 'Undo',
+                      onClick: () => setArchived(id, archived).catch(report("Couldn't undo")),
+                    },
+                  })
+                )
+                .catch(report("Couldn't change that"))
+            }
+          >
+            {archived ? (
+              <ArchiveRestore className='mr-2 h-4 w-4' />
+            ) : (
+              <Archive className='mr-2 h-4 w-4' />
+            )}
+            {archived ? 'Unarchive' : 'Archive'}
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            className='cursor-pointer text-destructive focus:bg-destructive/10 focus:text-destructive'
+            onSelect={() => setConfirmDelete(true)}
+          >
+            <Trash className='mr-2 h-4 w-4' />
+            Delete chat
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete this chat?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Its messages leave all your devices. {firstName} keeps their copy and won&apos;t be
+              told. A new message brings the chat back.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className='bg-destructive text-white hover:bg-destructive/90'
+              onClick={() =>
+                clearConversation(id)
+                  .then(() => {
+                    onDeleted(id);
+                    toast('Chat deleted');
+                  })
+                  .catch(report("Couldn't delete the chat"))
+              }
+            >
+              Delete for me
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
   );
 };
 
@@ -320,8 +370,9 @@ const ConversationList = () => {
     }
 
     if (!loaded) return <ListSkeleton />;
-    const archived = conversations.filter((c) => c.archived);
-    const shown = conversations.filter((c) => Boolean(c.archived) === showArchived);
+    const listed = conversations.filter(isListed);
+    const archived = listed.filter((c) => c.archived);
+    const shown = listed.filter((c) => Boolean(c.archived) === showArchived);
     const archivedUnread = archived.filter((c) => unreadOf(c) > 0).length;
 
     if (showArchived) {
@@ -349,7 +400,7 @@ const ConversationList = () => {
       );
     }
 
-    if (!conversations.length) {
+    if (!listed.length) {
       return (
         <Empty
           icon={MessageSquarePlus}

@@ -742,6 +742,19 @@ export const setMarkedUnread = (conversationId, unread) =>
     unread ? "Couldn't mark it unread" : "Couldn't mark it read"
   );
 
+/**
+ * Deletes the chat for you alone, on all your devices. The other person keeps their copy and
+ * isn't told; the next message brings it back to your list.
+ */
+export const clearConversation = async (conversationId) => {
+  try {
+    const { data } = await http.post(`/conversations/${conversationId}/clear`);
+    store().setConversationSettings(conversationId, data);
+  } catch (error) {
+    throw httpError(error, "Couldn't delete the chat");
+  }
+};
+
 const typingSent = new Map();
 
 export const setTyping = (conversationId, typing) => {

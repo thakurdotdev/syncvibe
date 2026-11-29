@@ -67,6 +67,21 @@ const patchConversation = (state, conversationId, patch) => {
   return next;
 };
 
+/** Drops what you deleted of a conversation from its thread; messages being sent stay. */
+const withoutCleared = (threads, conversationId, upTo) => {
+  const thread = threads[conversationId];
+  if (!thread || !upTo || !thread.messages.some((m) => m.id != null && m.id <= upTo)) {
+    return threads;
+  }
+  return {
+    ...threads,
+    [conversationId]: {
+      ...thread,
+      messages: thread.messages.filter((m) => m.id == null || m.id > upTo),
+    },
+  };
+};
+
 const patchThread = (state, conversationId, patch) => {
   const current = state.threads[conversationId];
   if (!current) return state.threads;
@@ -121,10 +136,14 @@ export const useChatStore = create((set, get) => ({
         const before = held.get(c.id);
         return before && JSON.stringify(before) === JSON.stringify(c) ? before : c;
       });
+      // Deleted on another device while this one wasn't listening.
+      let threads = state.threads;
+      for (const c of list) threads = withoutCleared(threads, c.id, c.clearedMessageId);
       return {
         conversations: sortConversations([...fresh, ...opened]),
         conversationsLoaded: true,
         presence,
+        threads,
       };
     }),
 
@@ -387,9 +406,26 @@ export const useChatStore = create((set, get) => ({
         if (typeof settings[key] === 'boolean') patch[key] = settings[key];
       }
       if (settings.pinnedAt !== undefined) patch.pinnedAt = settings.pinnedAt;
-      const next = patchConversation(state, conversationId, patch);
+      const cleared = settings.clearedMessageId;
+      const next = patchConversation(
+        state,
+        conversationId,
+        cleared
+          ? (c) => ({
+              ...patch,
+              clearedMessageId: cleared,
+              lastMessage:
+                c.lastMessage?.id != null && c.lastMessage.id <= cleared ? null : c.lastMessage,
+              unreadCount:
+                c.lastMessage?.id != null && c.lastMessage.id > cleared ? c.unreadCount : 0,
+            })
+          : patch
+      );
       if (!next) return {};
-      return { conversations: 'pinnedAt' in patch ? sortConversations(next) : next };
+      return {
+        conversations: 'pinnedAt' in patch ? sortConversations(next) : next,
+        threads: withoutCleared(state.threads, conversationId, cleared),
+      };
     }),
 
   setTyping: (conversationId, typing) =>
@@ -406,6 +442,13 @@ export const selectThread = (conversationId) => (state) =>
 
 export const selectConversation = (conversationId) => (state) =>
   state.conversations.find((c) => c.id === conversationId) ?? null;
+
+/**
+ * Whether a conversation belongs in your list. One you deleted stays out until its next
+ * message, as on the server; one you've only just opened shows.
+ */
+export const isListed = (conversation) =>
+  !(conversation.clearedMessageId && !conversation.lastMessage);
 
 /** A chat marked unread counts as one, like a message waiting. */
 export const unreadOf = (conversation) =>
