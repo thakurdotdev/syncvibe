@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { useListenTogether } from '@/hooks/use-listen-together';
+import { useListeningNow } from '@/hooks/use-listening-now';
 import {
   MAX_FILES_AT_ONCE,
   checkFile,
@@ -106,6 +107,7 @@ const OpenThread = ({ conversation }) => {
 
   const inCall = useCallStore(selectBusy);
   const listenTogether = useListenTogether();
+  const listening = useListeningNow(conversation.peer.userid, online && !conversation.blocked);
 
   const [replyTo, setReplyTo] = useState(null);
   const [editing, setEditing] = useState(null);
@@ -380,6 +382,7 @@ const OpenThread = ({ conversation }) => {
           peer={peer}
           online={online}
           typing={typing}
+          listening={listening}
           onBack={isMobile ? () => setActive(null) : null}
           onOpenProfile={() => setInfoOpen(true)}
           onCall={inCall || conversation.blocked ? null : () => startCall(conversation.peer)}
