@@ -60,7 +60,7 @@ const ChatHeader = ({
   const firstName = peer?.name?.split(' ')[0] || 'them';
 
   return (
-    <Card className='sticky top-0 z-10 flex w-full flex-row items-center gap-3 rounded-none border-b p-3 shadow-xs'>
+    <Card className='sticky top-0 z-10 flex w-full flex-row items-center gap-2 rounded-none border-b p-2 shadow-xs sm:gap-3 sm:p-3'>
       {onBack && (
         <Button
           onClick={onBack}
@@ -75,7 +75,7 @@ const ChatHeader = ({
 
       <button
         type='button'
-        className='flex min-w-0 cursor-pointer items-center gap-3 text-left'
+        className='flex min-w-0 flex-1 cursor-pointer items-center gap-3 text-left'
         onClick={onOpenProfile}
       >
         <span className='relative shrink-0'>
@@ -103,13 +103,13 @@ const ChatHeader = ({
         </div>
       </button>
 
-      <div className='ml-auto flex items-center gap-1'>
+      <div className='ml-auto flex shrink-0 items-center sm:gap-1'>
         <Tooltip>
           <TooltipTrigger asChild>
             <Button
               variant='ghost'
               size='icon'
-              className='h-11 w-11 rounded-full'
+              className='hidden h-11 w-11 rounded-full sm:inline-flex'
               aria-label='Search this chat'
               onClick={onSearch}
             >
@@ -140,7 +140,7 @@ const ChatHeader = ({
               <Button
                 variant='ghost'
                 size='icon'
-                className='h-11 w-11 rounded-full'
+                className='hidden h-11 w-11 rounded-full sm:inline-flex'
                 aria-label={`Make a Blend with ${peer?.name}`}
                 onClick={onBlend}
               >
@@ -177,6 +177,17 @@ const ChatHeader = ({
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align='end' className='w-52'>
+            {/* On a phone the header keeps only its main buttons; these move in here. */}
+            <DropdownMenuItem className='cursor-pointer sm:hidden' onSelect={onSearch}>
+              <Search className='mr-2 h-4 w-4' />
+              Search this chat
+            </DropdownMenuItem>
+            {onBlend && (
+              <DropdownMenuItem className='cursor-pointer sm:hidden' onSelect={onBlend}>
+                <Blend className='mr-2 h-4 w-4' />
+                Make a Blend
+              </DropdownMenuItem>
+            )}
             <DropdownMenuItem className='cursor-pointer' onSelect={() => onMute(!muted)}>
               {muted ? <Bell className='mr-2 h-4 w-4' /> : <BellOff className='mr-2 h-4 w-4' />}
               {muted ? 'Unmute notifications' : 'Mute notifications'}
