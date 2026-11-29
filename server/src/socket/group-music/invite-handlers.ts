@@ -27,6 +27,7 @@ import { seedRoom, startSeededRoom, type RoomSeed } from './engine';
 import { effects } from './effects';
 import { applySavedSettings } from './saved-room';
 import { sendPushNotification } from '../notification';
+import { blockBetween } from '@/features/chat/services/block.service';
 import type { SocketIdentity } from '../auth';
 import { createRateLimiter } from '@/utils/rate-limiter';
 import { fitsSongLimit } from '@/utils/song-size';
@@ -408,6 +409,17 @@ export const setupInviteHandlers = (io: Server, socket: Socket, userId?: string 
     const [invitee, sender] = await Promise.all([account(inviteeUserId), account(userId)]);
     if (!invitee) {
       socket.emit('invite-error', { error: 'User not found' });
+      return;
+    }
+    // A block in chat covers rooms too: no invite either way. Whoever was blocked isn't told why.
+    const block = await blockBetween(Number(userId), invitee.userid).catch(() => 'unknown');
+    if (block) {
+      socket.emit('invite-error', {
+        error:
+          block === 'unknown'
+            ? "Couldn't send the invite. Try again."
+            : "You can't invite this person",
+      });
       return;
     }
 
