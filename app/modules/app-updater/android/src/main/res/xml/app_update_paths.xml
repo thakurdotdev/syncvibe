@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
-    <external-files-path name="updates" path="updates/" />
+    <!-- Where the app downloads the update to (filesDir/updates). -->
+    <files-path name="updates" path="updates/" />
 </paths>
