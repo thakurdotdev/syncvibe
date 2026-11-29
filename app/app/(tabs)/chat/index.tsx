@@ -28,7 +28,7 @@ import { traceMark } from '@/lib/perfTrace';
 import { openConversation } from '@/lib/chatScreen';
 import { LIST_PRESS_DELAY, ROW_PRESS_SCALE } from '@/lib/motion';
 import { useChatDraftStore } from '@/stores/chatDraftStore';
-import { unreadOf, useChatStore, type Conversation } from '@/stores/chatStore';
+import { isListed, unreadOf, useChatStore, type Conversation } from '@/stores/chatStore';
 
 interface SearchUser {
   userid: number;
@@ -72,10 +72,13 @@ const ChatListScreen: React.FC = () => {
   const allConversations = useChatStore((s) => s.conversations);
   // Archived chats wait behind their own row at the top.
   const conversations = useMemo(
-    () => allConversations.filter((c) => !c.archived),
+    () => allConversations.filter((c) => !c.archived && isListed(c)),
     [allConversations]
   );
-  const archived = useMemo(() => allConversations.filter((c) => c.archived), [allConversations]);
+  const archived = useMemo(
+    () => allConversations.filter((c) => c.archived && isListed(c)),
+    [allConversations]
+  );
   const archivedUnread = archived.filter((c) => unreadOf(c) > 0).length;
   const [held, setHeld] = useState<Conversation | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
