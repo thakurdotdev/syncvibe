@@ -3,7 +3,7 @@ import { fn, col, literal, Op, QueryTypes, type Order } from 'sequelize';
 import { Playlist, PlaylistSong, Song } from '@/models/index';
 import sequelize from '@/utils/sequelize';
 import { catalogSong, UnknownSongError } from './services/catalog.service';
-import { parseItemIds } from './services/playlist-order.logic';
+import { parseItemIds, parseSongIds } from './services/playlist-order.logic';
 
 /**
  * Songs you placed by reordering, in that order, after any without a place: those are songs
@@ -25,12 +25,83 @@ const failed = (res: Response, error: unknown) => {
   res.status(500).json({ error: 'Something went wrong' });
 };
 
+/** New songs are asked of the song API this many at a time. */
+const CATALOG_BATCH = 6;
+
+/**
+ * The catalog's rows for these songs, in their order. A song the song API doesn't know, or
+ * couldn't be asked about, is left out rather than failing the rest.
+ */
+const catalogSongs = async (songIds: string[]): Promise<Song[]> => {
+  const stored = await Song.findAll({ where: { songId: songIds } });
+  const bySongId = new Map(stored.map((song) => [song.songId, song]));
+  const missing = songIds.filter((id) => !bySongId.has(id));
+  for (let i = 0; i < missing.length; i += CATALOG_BATCH) {
+    const batch = missing.slice(i, i + CATALOG_BATCH);
+    const results = await Promise.allSettled(batch.map((id) => catalogSong({ id })));
+    results.forEach((result) => {
+      if (result.status === 'fulfilled') bySongId.set(result.value.songId, result.value);
+      else if (!(result.reason instanceof UnknownSongError)) {
+        console.error('Could not catalog a song for a new playlist:', result.reason);
+      }
+    });
+  }
+  const rows = songIds.flatMap((id) => bySongId.get(id) ?? []);
+  // Two ids can name one catalog row; a playlist holds each row once.
+  const seen = new Set<number>();
+  return rows.filter((song) => !seen.has(song.id) && seen.add(song.id));
+};
+
+/**
+ * Makes a playlist. With `songs` (ids, or songs as `{ id }`) it starts with them, in that order:
+ * saving an album, an artist's songs or any other list as a playlist of your own.
+ */
 export const createPlaylist = async (req: Request, res: Response): Promise<void> => {
   try {
-    const { name, description } = req.body as { name: string; description?: string };
+    const { name, description, songs } = req.body as {
+      name: string;
+      description?: string;
+      songs?: unknown;
+    };
     const userId = req.user!.userid;
-    const playlist = await Playlist.create({ name, description, userId });
-    res.status(200).json({ message: 'Playlist created', data: playlist });
+    const songIds = parseSongIds(songs);
+    if (songIds.length === 0) {
+      const playlist = await Playlist.create({ name, description, userId });
+      res.status(200).json({ message: 'Playlist created', data: playlist });
+      return;
+    }
+
+    const title = typeof name === 'string' ? name.trim().slice(0, 200) : '';
+    if (!title) {
+      res.status(400).json({ message: 'Give the playlist a name' });
+      return;
+    }
+    const rows = await catalogSongs(songIds);
+    if (rows.length === 0) {
+      res.status(502).json({ message: "Couldn't get these songs. Try again." });
+      return;
+    }
+
+    const playlist = await sequelize.transaction(async (transaction) => {
+      const created = await Playlist.create({ name: title, description, userId }, { transaction });
+      await PlaylistSong.bulkCreate(
+        rows.map((song, index) => ({
+          playlistId: created.id,
+          songRefId: song.id,
+          songId: song.songId,
+          songData: song.songData,
+          position: index + 1,
+        })),
+        { transaction }
+      );
+      return created;
+    });
+    res.status(200).json({
+      message: 'Playlist created',
+      data: playlist,
+      added: rows.length,
+      skipped: songIds.length - rows.length,
+    });
   } catch (error) {
     failed(res, error);
   }
