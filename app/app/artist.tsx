@@ -16,6 +16,7 @@ import {
   Rise,
 } from '@/components/music/detail/Hero';
 import { TrackRow } from '@/components/music/detail/TrackRow';
+import { SaveAsPlaylist } from '@/components/music/detail/SaveAsPlaylist';
 import { useCollection, useRoomAction } from '@/components/music/detail/useCollection';
 import { AlbumCard, ArtistCard, PlaylistCard } from '@/components/music/MusicCards';
 import { CardRow } from '@/components/music/MusicLists';
@@ -187,6 +188,7 @@ export default function ArtistScreen() {
       variant='portrait'
       title={artist.name}
       collection={collection}
+      headerRight={<SaveAsPlaylist songs={songs} name={cleanText(artist.name)} />}
       data={visible}
       renderItem={renderItem}
       keyExtractor={keyOf}

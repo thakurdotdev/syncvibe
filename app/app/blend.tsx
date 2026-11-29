@@ -1,3 +1,4 @@
+import { SaveAsPlaylist } from '@/components/music/detail/SaveAsPlaylist';
 import { playStationFrom } from '@/components/music/home/playStation';
 import { DECK_CLEARANCE } from '@/components/music/UnifiedBottomDeck';
 import { StackHeader } from '@/components/ui/AppHeader';
@@ -105,7 +106,12 @@ export default function BlendScreen() {
       edges={['left', 'right']}
       style={[styles.root, { backgroundColor: colors.background }]}
     >
-      <StackHeader title='Blend' />
+      <StackHeader
+        title='Blend'
+        right={
+          blend ? <SaveAsPlaylist songs={blend.songs} name={`Blend with ${first}`} /> : undefined
+        }
+      />
       {isLoading ? (
         <ActivityIndicator style={styles.center} color={colors.mutedForeground} />
       ) : !blend ? (
