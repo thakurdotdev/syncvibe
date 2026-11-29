@@ -5,10 +5,9 @@ import {
   MixRow,
   NewReleasesRow,
   PickList,
-  RightNowCard,
   SIDE,
-  StationChips,
 } from '@/components/music/home/HomeFeed';
+import { RightNow } from '@/components/music/home/RightNow';
 import { FriendsStrip } from '@/components/music/home/PersonalHome';
 import { DECK_CLEARANCE } from '@/components/music/UnifiedBottomDeck';
 import { TabHeader, useTopBarScroll } from '@/components/ui/AppHeader';
@@ -137,6 +136,22 @@ function HomeScreen() {
     };
   }, [shelves]);
 
+  // The card's own mix: this time of day's, or For you when there isn't one yet.
+  const rightNow = useMemo(
+    () =>
+      hero
+        ? { key: 'right-now', title: hero.title, subtitle: hero.subtitle, songs: hero.songs }
+        : {
+            key: 'for-you',
+            title: 'For you',
+            subtitle: signedIn
+              ? 'New for you, and songs you keep coming back to'
+              : 'Popular right now',
+            songs: forYou,
+          },
+    [hero, signedIn, forYou]
+  );
+
   const picks = useMemo(
     () => uniqueSongs(recommendations?.songs ?? []).slice(0, PICKS),
     [recommendations?.songs]
@@ -184,20 +199,7 @@ function HomeScreen() {
             </View>
           ) : (
             <>
-              <StationChips stations={stations} />
-              {hero ? (
-                <RightNowCard title={hero.title} subtitle={hero.subtitle} songs={hero.songs} />
-              ) : (
-                <RightNowCard
-                  title='For you'
-                  subtitle={
-                    signedIn
-                      ? 'New for you, and songs you keep coming back to'
-                      : 'Popular right now'
-                  }
-                  songs={forYou}
-                />
-              )}
+              <RightNow stations={stations} fallback={rightNow} />
               {continueAlbum && <ContinueRow shelf={continueAlbum} />}
               <MixRow shelves={mixes} />
               {picks.length ? (
