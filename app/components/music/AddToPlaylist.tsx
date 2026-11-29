@@ -1,31 +1,18 @@
+import SwipeableModal, { SheetFlatList } from '@/components/SwipeableModal';
+import { Button } from '@/components/ui/button';
+import { CachedImage } from '@/components/ui/CachedImage';
+import { Input } from '@/components/ui/input';
 import PressableScale from '@/components/ui/PressableScale';
+import { useTheme } from '@/context/ThemeContext';
+import { toast } from '@/context/ToastContext';
+import { ENTER, LIST_PRESS_DELAY, ROW_PRESS_SCALE } from '@/lib/motion';
 import { usePlaylistState } from '@/stores/playerStore';
 import { Song } from '@/types/song';
 import useApi from '@/utils/hooks/useApi';
-import { useTheme } from '@/context/ThemeContext';
-import { MaterialIcons } from '@expo/vector-icons';
-import React, { useState, useEffect } from 'react';
-import {
-  ActivityIndicator,
-  Alert,
-  FlatList,
-  NativeScrollEvent,
-  NativeSyntheticEvent,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
-import { CachedImage } from '@/components/ui/CachedImage';
-import SwipeableModal from '../SwipeableModal';
-import Animated, {
-  useAnimatedStyle,
-  useSharedValue,
-  withDelay,
-  withSequence,
-  withTiming,
-} from 'react-native-reanimated';
-import { scheduleOnRN } from 'react-native-worklets';
-import { ENTER, EXIT } from '@/lib/motion';
+import { Feather } from '@expo/vector-icons';
+import React, { useCallback, useEffect, useState } from 'react';
+import { ActivityIndicator, Dimensions, StyleSheet, Text, TextInput, View } from 'react-native';
+import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 
 export interface Playlist {
   id: string;
@@ -40,414 +27,329 @@ interface AddToPlaylistProps {
   song: Song | undefined;
 }
 
+/** Search only helps once there are more playlists than fit on screen. */
+const SEARCH_FROM = 7;
+/** How long the tick shows before the sheet closes by itself. */
+const SUCCESS_HOLD_MS = 700;
+
+const coverOf = (images: any[] | undefined) =>
+  images?.length ? images[1]?.link || images[0]?.link || '' : '';
+
+const PlaylistRow = ({
+  playlist,
+  state,
+  onPress,
+}: {
+  playlist: Playlist;
+  state: 'idle' | 'adding' | 'added' | 'disabled';
+  onPress: (id: string) => void;
+}) => {
+  const { colors } = useTheme();
+  const cover = coverOf(playlist.image);
+  const count = Number(playlist.songCount) || 0;
+  const tick = useSharedValue(0);
+  const tickStyle = useAnimatedStyle(() => ({
+    opacity: tick.get(),
+    transform: [{ scale: 0.6 + tick.get() * 0.4 }],
+  }));
+
+  useEffect(() => {
+    tick.set(state === 'added' ? withTiming(1, ENTER) : 0);
+  }, [state, tick]);
+
+  return (
+    <PressableScale
+      onPress={() => onPress(playlist.id)}
+      disabled={state !== 'idle'}
+      scaleTo={ROW_PRESS_SCALE}
+      unstable_pressDelay={LIST_PRESS_DELAY}
+      accessibilityRole='button'
+      accessibilityLabel={`Add to ${playlist.name}`}
+      style={[styles.row, state === 'disabled' && styles.dimmed]}
+    >
+      <View style={[styles.cover, { backgroundColor: colors.raised }]}>
+        {cover ? (
+          <CachedImage source={{ uri: cover }} style={StyleSheet.absoluteFill} />
+        ) : (
+          <Feather name='music' size={18} color={colors.mutedForeground} />
+        )}
+      </View>
+      <View style={styles.rowText}>
+        <Text style={[styles.name, { color: colors.foreground }]} numberOfLines={1}>
+          {playlist.name}
+        </Text>
+        <Text style={[styles.meta, { color: colors.mutedForeground }]}>
+          {count} {count === 1 ? 'song' : 'songs'}
+        </Text>
+      </View>
+      {state === 'adding' ? (
+        <ActivityIndicator size='small' color={colors.mutedForeground} />
+      ) : state === 'added' ? (
+        <Animated.View style={[styles.done, { backgroundColor: colors.primary }, tickStyle]}>
+          <Feather name='check' size={16} color={colors.primaryForeground} />
+        </Animated.View>
+      ) : (
+        <Feather name='plus' size={18} color={colors.mutedForeground} />
+      )}
+    </PressableScale>
+  );
+};
+
+/**
+ * Adds a song to one of your playlists, or to a new one made right here: naming it creates it
+ * and adds the song in one go, without a second sheet over this one.
+ */
 const AddToPlaylist: React.FC<AddToPlaylistProps> = ({ dialogOpen, setDialogOpen, song }) => {
   const { colors } = useTheme();
   const { userPlaylist, setUserPlaylist } = usePlaylistState();
   const api = useApi();
 
-  const [newPlaylistDialog, setNewPlaylistDialog] = useState(false);
+  const [creating, setCreating] = useState(false);
   const [newPlaylistName, setNewPlaylistName] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [addingSong, setAddingSong] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedPlaylistId, setSelectedPlaylistId] = useState<string | null>(null);
-  const [addingSuccess, setAddingSuccess] = useState(false);
-  const scrollOffset = useSharedValue(0);
+  const [added, setAdded] = useState(false);
 
-  const handleScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-    scrollOffset.set(event.nativeEvent.contentOffset.y);
-  };
-
-  const successOpacity = useSharedValue(0);
-  const successStyle = useAnimatedStyle(() => ({ opacity: successOpacity.get() }));
-
-  useEffect(() => {
-    scrollOffset.set(0);
-    if (!dialogOpen) {
+  // Each opening starts fresh.
+  const [wasOpen, setWasOpen] = useState(dialogOpen);
+  if (dialogOpen !== wasOpen) {
+    setWasOpen(dialogOpen);
+    if (dialogOpen) {
+      setCreating(false);
+      setNewPlaylistName('');
       setSearchQuery('');
       setSelectedPlaylistId(null);
-      setAddingSuccess(false);
+      setAdded(false);
     }
-  }, [dialogOpen]);
+  }
 
+  // Once the tick has shown, the sheet closes by itself.
   useEffect(() => {
-    if (!addingSuccess) {
-      successOpacity.set(0);
-      return;
-    }
-    const finish = () => {
-      setDialogOpen(false);
-      setAddingSuccess(false);
-      setSelectedPlaylistId(null);
-    };
-    successOpacity.set(
-      withSequence(
-        withTiming(1, ENTER),
-        withDelay(
-          900,
-          withTiming(0, EXIT, (finished) => {
-            'worklet';
-            if (finished) scheduleOnRN(finish);
-          })
-        )
-      )
-    );
-  }, [addingSuccess]);
+    if (!added) return;
+    const timer = setTimeout(() => setDialogOpen(false), ENTER.duration + SUCCESS_HOLD_MS);
+    return () => clearTimeout(timer);
+  }, [added, setDialogOpen]);
 
-  const getPlaylists = async () => {
+  const getPlaylists = useCallback(async () => {
     try {
       const { data } = await api.get('/api/playlist/get');
       if (data?.data) setUserPlaylist(data.data);
     } catch (error) {
       console.error('Error fetching playlists:', error);
     }
-  };
+  }, [api, setUserPlaylist]);
 
-  const handleCreatePlaylist = async () => {
-    if (!newPlaylistName.trim()) return;
-    setLoading(true);
-    try {
-      const response = await api.post(
-        `/api/playlist/create`,
-        { name: newPlaylistName },
-        { withCredentials: true }
-      );
-      if (response.status === 200) {
-        await getPlaylists();
-        setNewPlaylistDialog(false);
-        setNewPlaylistName('');
+  const addTo = useCallback(
+    async (playlistId: string) => {
+      if (!playlistId || !song || selectedPlaylistId) return;
+      setSelectedPlaylistId(playlistId);
+      try {
+        const response = await api.post(
+          `/api/playlist/add-song`,
+          { playlistId, songId: song.id, songData: JSON.stringify(song) },
+          { withCredentials: true }
+        );
+        if (response.status === 201) {
+          setAdded(true);
+          void getPlaylists();
+        } else {
+          setSelectedPlaylistId(null);
+        }
+      } catch (error: any) {
+        toast(error.response?.data?.message || "Couldn't add the song. Try again.", {
+          type: 'error',
+        });
+        setSelectedPlaylistId(null);
       }
-    } catch (error: any) {
-      Alert.alert(error.response?.data.message || 'Failed to create playlist');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleAddToPlaylist = async (playlistId: string) => {
-    if (!playlistId || !song || addingSong) return;
-    setSelectedPlaylistId(playlistId);
-    setAddingSong(true);
-    try {
-      const response = await api.post(
-        `/api/playlist/add-song`,
-        { playlistId, songId: song.id, songData: JSON.stringify(song) },
-        { withCredentials: true }
-      );
-      if (response.status === 201) {
-        setAddingSuccess(true);
-        await getPlaylists();
-      }
-    } catch (error: any) {
-      Alert.alert(error.response?.data.message || 'Failed to add song to playlist');
-      setSelectedPlaylistId(null);
-    } finally {
-      setAddingSong(false);
-    }
-  };
-
-  const getImageUrl = (images: any[]) => {
-    if (images && images.length > 0) return images[1]?.link || images[0]?.link;
-    return '';
-  };
-
-  const filteredPlaylists = userPlaylist.filter((p) =>
-    p.name.toLowerCase().includes(searchQuery.toLowerCase())
+    },
+    [api, song, selectedPlaylistId, getPlaylists]
   );
 
-  const renderPlaylistItem = ({ item }: { item: Playlist }) => {
-    const isSelected = selectedPlaylistId === item.id;
-    const isDisabled = addingSong && !isSelected;
-
-    return (
-      <PressableScale
-        onPress={() => !addingSong && handleAddToPlaylist(item.id)}
-        style={[
-          {
-            flexDirection: 'row',
-            alignItems: 'center',
-            backgroundColor: isSelected ? colors.accent : colors.secondary,
-            borderRadius: 12,
-            padding: 12,
-            marginBottom: 8,
-            borderWidth: isSelected ? 1 : 0,
-            borderColor: isSelected ? colors.primary : 'transparent',
-            opacity: isDisabled ? 0.45 : 1,
-          },
-        ]}
-      >
-        <CachedImage
-          source={
-            item.image && getImageUrl(item.image)
-              ? { uri: getImageUrl(item.image) }
-              : require('../../assets/syncvibe.png')
-          }
-          style={{ width: 48, height: 48, borderRadius: 8, marginRight: 14 }}
-        />
-        <View style={{ flex: 1 }}>
-          <Text
-            style={{ color: colors.foreground, fontWeight: '600', fontSize: 15 }}
-            numberOfLines={1}
-          >
-            {item.name}
-          </Text>
-          <Text style={{ color: colors.mutedForeground, fontSize: 13, marginTop: 2 }}>
-            {item.songCount || 0} {item.songCount === 1 ? 'song' : 'songs'}
-          </Text>
-        </View>
-        {isSelected && (
-          <View
-            style={{
-              width: 34,
-              height: 34,
-              borderRadius: 17,
-              backgroundColor: addingSuccess ? colors.primary : colors.primary,
-              justifyContent: 'center',
-              alignItems: 'center',
-            }}
-          >
-            {addingSuccess ? (
-              <Animated.View style={successStyle}>
-                <MaterialIcons name='check' size={18} color={colors.primaryForeground} />
-              </Animated.View>
-            ) : (
-              <ActivityIndicator size='small' color={colors.primaryForeground} />
-            )}
-          </View>
-        )}
-      </PressableScale>
-    );
+  const createAndAdd = async () => {
+    const name = newPlaylistName.trim();
+    if (!name || saving) return;
+    setSaving(true);
+    try {
+      const response = await api.post(`/api/playlist/create`, { name }, { withCredentials: true });
+      const created: Playlist | undefined = response.data?.data;
+      await getPlaylists();
+      setCreating(false);
+      setNewPlaylistName('');
+      if (created?.id) void addTo(created.id);
+    } catch (error: any) {
+      toast(error.response?.data?.message || "Couldn't create the playlist. Try again.", {
+        type: 'error',
+      });
+    } finally {
+      setSaving(false);
+    }
   };
 
-  return (
-    <>
-      <SwipeableModal
-        isVisible={dialogOpen}
-        onClose={() => setDialogOpen(false)}
-        backdropOpacity={0.6}
-        scrollable={true}
-        useScrollView={false}
-        scrollOffset={scrollOffset}
-        maxHeight='90%'
-      >
-        <View style={{ padding: 16 }}>
-          <View
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              marginBottom: 20,
-              paddingHorizontal: 4,
-            }}
-          >
-            <MaterialIcons name='playlist-add' size={22} color={colors.primary} />
-            <Text
-              style={{
-                color: colors.foreground,
-                fontSize: 18,
-                fontWeight: '700',
-                marginLeft: 10,
-                flex: 1,
-                letterSpacing: -0.3,
-              }}
-            >
-              Add to Playlist
-            </Text>
-            <PressableScale
-              onPress={() => setDialogOpen(false)}
-              style={{
-                padding: 6,
-                borderRadius: 20,
-                backgroundColor: colors.secondary,
-              }}
-              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            >
-              <MaterialIcons name='close' size={18} color={colors.mutedForeground} />
-            </PressableScale>
-          </View>
+  const query = searchQuery.trim().toLowerCase();
+  const playlists = query
+    ? userPlaylist.filter((p: Playlist) => p.name.toLowerCase().includes(query))
+    : userPlaylist;
 
-          <View
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              backgroundColor: colors.secondary,
-              borderRadius: 12,
-              paddingHorizontal: 12,
-              marginBottom: 14,
-              height: 46,
-              borderWidth: 1,
-              borderColor: colors.border,
-            }}
-          >
-            <MaterialIcons
-              name='search'
-              size={18}
-              color={colors.mutedForeground}
-              style={{ marginRight: 8 }}
-            />
+  const stateOf = (id: string) =>
+    selectedPlaylistId === id
+      ? added
+        ? 'added'
+        : 'adding'
+      : selectedPlaylistId
+        ? 'disabled'
+        : 'idle';
+
+  const newPlaylist = creating ? (
+    <View style={styles.create}>
+      <Input
+        variant='filled'
+        value={newPlaylistName}
+        onChangeText={setNewPlaylistName}
+        placeholder='Name your playlist'
+        returnKeyType='done'
+        onSubmitEditing={createAndAdd}
+        maxLength={100}
+        autoFocus
+      />
+      <View style={styles.createActions}>
+        <Button
+          variant='ghost'
+          style={styles.flex}
+          onPress={() => setCreating(false)}
+          disabled={saving}
+        >
+          Cancel
+        </Button>
+        <Button
+          style={styles.flex}
+          onPress={createAndAdd}
+          isLoading={saving}
+          disabled={!newPlaylistName.trim() || saving}
+        >
+          Create and add
+        </Button>
+      </View>
+    </View>
+  ) : (
+    <PressableScale
+      onPress={() => setCreating(true)}
+      disabled={Boolean(selectedPlaylistId)}
+      scaleTo={ROW_PRESS_SCALE}
+      accessibilityRole='button'
+      style={styles.row}
+    >
+      <View style={[styles.cover, { backgroundColor: colors.raised }]}>
+        <Feather name='plus' size={20} color={colors.foreground} />
+      </View>
+      <Text style={[styles.name, styles.rowText, { color: colors.foreground }]}>New playlist</Text>
+    </PressableScale>
+  );
+
+  const height = Dimensions.get('window').height * 0.7;
+
+  return (
+    <SwipeableModal
+      isVisible={dialogOpen}
+      onClose={() => setDialogOpen(false)}
+      maxHeight={height}
+      style={{ height }}
+    >
+      <View style={styles.container}>
+        <Text style={[styles.title, { color: colors.foreground }]}>Add to playlist</Text>
+        {song?.name ? (
+          <Text style={[styles.subtitle, { color: colors.mutedForeground }]} numberOfLines={1}>
+            {song.name}
+          </Text>
+        ) : null}
+
+        {userPlaylist.length >= SEARCH_FROM ? (
+          <View style={[styles.search, { backgroundColor: colors.raised }]}>
+            <Feather name='search' size={15} color={colors.mutedForeground} />
             <TextInput
-              placeholder='Search playlists...'
-              placeholderTextColor={colors.mutedForeground}
               value={searchQuery}
               onChangeText={setSearchQuery}
-              style={{ flex: 1, color: colors.foreground, fontSize: 15, height: 46 }}
-              selectionColor={colors.primary}
+              placeholder='Find a playlist'
+              placeholderTextColor={colors.mutedForeground}
+              autoCorrect={false}
+              style={[styles.searchInput, { color: colors.foreground }]}
             />
             {searchQuery ? (
               <PressableScale
                 onPress={() => setSearchQuery('')}
-                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                hitSlop={10}
+                accessibilityRole='button'
+                accessibilityLabel='Clear search'
               >
-                <MaterialIcons name='close' size={16} color={colors.mutedForeground} />
+                <Feather name='x' size={15} color={colors.mutedForeground} />
               </PressableScale>
             ) : null}
           </View>
+        ) : null}
 
-          <PressableScale
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              justifyContent: 'center',
-              backgroundColor: colors.primary,
-              borderRadius: 12,
-              paddingVertical: 13,
-              marginBottom: 18,
-            }}
-            onPress={() => setNewPlaylistDialog(true)}
-            disabled={loading}
-          >
-            <MaterialIcons name='add' size={20} color={colors.primaryForeground} />
-            <Text
-              style={{
-                color: colors.primaryForeground,
-                fontWeight: '600',
-                marginLeft: 8,
-                fontSize: 15,
-              }}
-            >
-              New Playlist
-            </Text>
-          </PressableScale>
-
-          {loading ? (
-            <View style={{ alignItems: 'center', paddingVertical: 32, gap: 10 }}>
-              <ActivityIndicator size='small' color={colors.primary} />
-              <Text style={{ color: colors.mutedForeground, fontSize: 14 }}>
-                Loading playlists…
+        <SheetFlatList
+          data={playlists}
+          keyExtractor={(item: Playlist) => String(item.id)}
+          keyboardShouldPersistTaps='handled'
+          contentContainerStyle={styles.list}
+          ListHeaderComponent={query ? null : newPlaylist}
+          ListEmptyComponent={
+            query ? (
+              <Text style={[styles.empty, { color: colors.mutedForeground }]}>
+                No playlist called “{searchQuery.trim()}”
               </Text>
-            </View>
-          ) : (
-            <FlatList
-              data={filteredPlaylists}
-              renderItem={renderPlaylistItem}
-              keyExtractor={(item) => item.id}
-              onScroll={handleScroll}
-              scrollEventThrottle={16}
-              ListEmptyComponent={
-                <View style={{ alignItems: 'center', paddingVertical: 40, gap: 12 }}>
-                  <MaterialIcons name='queue-music' size={44} color={colors.border} />
-                  <Text
-                    style={{ color: colors.mutedForeground, textAlign: 'center', fontSize: 14 }}
-                  >
-                    {searchQuery
-                      ? 'No matching playlists found'
-                      : 'No playlists yet. Create one to get started!'}
-                  </Text>
-                </View>
-              }
-              contentContainerStyle={{ paddingBottom: 8 }}
-              showsVerticalScrollIndicator={true}
-              nestedScrollEnabled={true}
-              scrollEnabled={true}
-              style={{ maxHeight: 400 }}
-            />
+            ) : null
+          }
+          renderItem={({ item }: { item: Playlist }) => (
+            <PlaylistRow playlist={item} state={stateOf(item.id)} onPress={addTo} />
           )}
-        </View>
-      </SwipeableModal>
-
-      <SwipeableModal
-        isVisible={newPlaylistDialog}
-        onClose={() => setNewPlaylistDialog(false)}
-        backdropOpacity={0.5}
-        maxHeight='auto'
-      >
-        <View style={{ padding: 20 }}>
-          <Text
-            style={{
-              color: colors.foreground,
-              fontSize: 18,
-              fontWeight: '700',
-              marginBottom: 18,
-              letterSpacing: -0.3,
-            }}
-          >
-            New Playlist
-          </Text>
-
-          <TextInput
-            placeholder='Playlist name'
-            placeholderTextColor={colors.mutedForeground}
-            value={newPlaylistName}
-            onChangeText={setNewPlaylistName}
-            style={{
-              backgroundColor: colors.secondary,
-              color: colors.foreground,
-              borderRadius: 12,
-              padding: 14,
-              marginBottom: 18,
-              fontSize: 15,
-              borderWidth: 1,
-              borderColor: colors.border,
-            }}
-            autoFocus
-            selectionColor={colors.primary}
-          />
-
-          <View style={{ flexDirection: 'row', gap: 10 }}>
-            <PressableScale
-              style={{
-                flex: 1,
-                backgroundColor: colors.secondary,
-                borderRadius: 12,
-                padding: 13,
-                alignItems: 'center',
-                borderWidth: 1,
-                borderColor: colors.border,
-              }}
-              onPress={() => {
-                setNewPlaylistDialog(false);
-                setNewPlaylistName('');
-              }}
-            >
-              <Text style={{ color: colors.foreground, fontWeight: '500', fontSize: 15 }}>
-                Cancel
-              </Text>
-            </PressableScale>
-
-            <PressableScale
-              style={{
-                flex: 1,
-                backgroundColor: colors.primary,
-                borderRadius: 12,
-                padding: 13,
-                alignItems: 'center',
-                opacity: !newPlaylistName.trim() || loading ? 0.5 : 1,
-              }}
-              onPress={handleCreatePlaylist}
-              disabled={!newPlaylistName.trim() || loading}
-            >
-              {loading ? (
-                <ActivityIndicator size='small' color={colors.primaryForeground} />
-              ) : (
-                <Text style={{ color: colors.primaryForeground, fontWeight: '600', fontSize: 15 }}>
-                  Create
-                </Text>
-              )}
-            </PressableScale>
-          </View>
-        </View>
-      </SwipeableModal>
-    </>
+        />
+      </View>
+    </SwipeableModal>
   );
 };
+
+const styles = StyleSheet.create({
+  flex: { flex: 1 },
+  container: { flex: 1, paddingTop: 8 },
+  title: { fontSize: 17, fontWeight: '700', paddingHorizontal: 20 },
+  subtitle: { fontSize: 13.5, paddingHorizontal: 20, marginTop: 2 },
+  search: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    height: 40,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    marginHorizontal: 16,
+    marginTop: 14,
+  },
+  searchInput: { flex: 1, fontSize: 14, paddingVertical: 0 },
+  list: { paddingHorizontal: 8, paddingTop: 8, paddingBottom: 24 },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 12,
+  },
+  dimmed: { opacity: 0.45 },
+  cover: {
+    width: 48,
+    height: 48,
+    borderRadius: 8,
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  rowText: { flex: 1, minWidth: 0 },
+  name: { fontSize: 15, fontWeight: '600' },
+  meta: { fontSize: 13, marginTop: 1 },
+  done: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+  create: { paddingHorizontal: 12, paddingVertical: 8, gap: 10 },
+  createActions: { flexDirection: 'row', gap: 10 },
+  empty: { textAlign: 'center', fontSize: 14, marginTop: 40, paddingHorizontal: 24 },
+});
 
 export default AddToPlaylist;

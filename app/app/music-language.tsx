@@ -9,6 +9,7 @@ import { useUser } from '@/context/UserContext';
 import { useTheme } from '@/context/ThemeContext';
 import { useToast } from '@/context/ToastContext';
 import { Button } from '@/components/ui/button';
+import { StackHeader } from '@/components/ui/AppHeader';
 import { LANGUAGES, LANGUAGE_STORAGE_KEY } from '@/lib/languages';
 import { useSaveTaste } from '@/queries/usePersonal';
 
@@ -95,16 +96,17 @@ export default function LanguagePreferenceScreen() {
       setSelectedLanguages(langString);
       // Saved with the account too, so recommendations and the web use them.
       if (user?.userid) saveTaste({ languages: Array.from(selectedLangs) });
-      toast('Preferences updated successfully!', { type: 'success' });
+      toast('Music languages saved', { type: 'success' });
       router.back();
     } catch (error) {
       console.error(error);
-      toast('Failed to save preferences', { type: 'error' });
+      toast("Couldn't save your languages. Try again.", { type: 'error' });
     }
   };
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
+      <StackHeader title='Music languages' />
       <View style={styles.header}>
         <Text style={[styles.title, { color: colors.foreground }]}>
           Choose your music languages
@@ -152,11 +154,10 @@ export default function LanguagePreferenceScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    justifyContent: 'space-between',
   },
   header: {
     paddingHorizontal: 24,
-    paddingTop: 24,
+    paddingTop: 12,
     paddingBottom: 12,
   },
   title: {

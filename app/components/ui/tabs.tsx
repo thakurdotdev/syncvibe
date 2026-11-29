@@ -1,4 +1,5 @@
 import { useTheme } from '@/context/ThemeContext';
+import { alpha } from '@/lib/color';
 import React, { memo, useCallback } from 'react';
 import PressableScale from '@/components/ui/PressableScale';
 import { FlatList, StyleProp, StyleSheet, Text, TextStyle, View, ViewStyle } from 'react-native';
@@ -67,15 +68,11 @@ const TabButton = memo(function TabButton<T extends string>({
   const paddingHorizontal = isSmall ? 12 : isLarge ? 18 : 14;
   const fontSize = isSmall ? 12.5 : isLarge ? 15 : 13.5;
 
+  // The same pair as Segmented: in dark, a raised pill on a card track; in light, the reverse.
   const activeBg =
-    variant === 'segmented' ? (isDark ? 'rgba(255,255,255,0.15)' : colors.card) : colors.primary;
+    variant === 'segmented' ? (isDark ? colors.raised : colors.card) : colors.primary;
 
-  const inactiveBg =
-    variant === 'segmented'
-      ? 'transparent'
-      : isDark
-        ? 'rgba(255,255,255,0.06)'
-        : 'rgba(0,0,0,0.04)';
+  const inactiveBg = variant === 'segmented' ? 'transparent' : colors.raised;
 
   const activeTextColor = variant === 'segmented' ? colors.foreground : colors.primaryForeground;
 
@@ -133,11 +130,9 @@ const TabButton = memo(function TabButton<T extends string>({
               {
                 backgroundColor: isActive
                   ? variant === 'segmented'
-                    ? colors.primary + '25'
-                    : 'rgba(255,255,255,0.22)'
-                  : isDark
-                    ? 'rgba(255,255,255,0.09)'
-                    : 'rgba(0,0,0,0.07)',
+                    ? alpha(colors.primary, 0.15)
+                    : alpha(colors.primaryForeground, 0.22)
+                  : colors.hairline,
               },
             ]}
           >
@@ -202,8 +197,8 @@ export function Tabs<T extends string = string>({
         style={[
           styles.segmentedContainer,
           {
-            backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.05)',
-            borderColor: colors.border + '40',
+            backgroundColor: isDark ? colors.card : colors.raised,
+            borderColor: colors.hairline,
           },
           containerStyle,
         ]}

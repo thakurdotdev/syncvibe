@@ -1,5 +1,5 @@
 import { SONG_LIST_WINDOW } from '@/lib/lists';
-import { ROW_PRESS_SCALE } from '@/lib/motion';
+import { LIST_PRESS_DELAY, ROW_PRESS_SCALE } from '@/lib/motion';
 import { SongCard } from '@/components/music/MusicCards';
 import SearchHistory from '@/components/music/SearchHistory';
 import PressableScale from '@/components/ui/PressableScale';
@@ -140,6 +140,7 @@ export const SongsPanel = memo(function SongsPanel({
             key={item.id}
             onPress={() => onPickQuery(item.query)}
             scaleTo={ROW_PRESS_SCALE}
+            unstable_pressDelay={LIST_PRESS_DELAY}
             accessibilityRole='button'
             style={styles.suggestion}
           >
@@ -235,6 +236,7 @@ export const HistoryPanel = memo(function HistoryPanel({ query }: { query: strin
           <PressableScale
             onPress={() => router.push('/song-history')}
             scaleTo={ROW_PRESS_SCALE}
+            unstable_pressDelay={LIST_PRESS_DELAY}
             accessibilityRole='button'
             style={styles.seeAll}
           >
@@ -277,6 +279,7 @@ const PlaylistRow = memo(function PlaylistRow({
         })
       }
       scaleTo={ROW_PRESS_SCALE}
+      unstable_pressDelay={LIST_PRESS_DELAY}
       accessibilityRole='button'
       accessibilityLabel={`${playlist.name}${meta ? `, ${meta}` : ''}`}
       style={styles.row}
@@ -411,6 +414,7 @@ export const PeoplePanel = memo(function PeoplePanel({ query }: { query: string 
         onPress={() => openChat(item)}
         disabled={openingId !== null}
         scaleTo={ROW_PRESS_SCALE}
+        unstable_pressDelay={LIST_PRESS_DELAY}
         accessibilityRole='button'
         accessibilityLabel={`Message ${item.name}`}
         style={styles.row}

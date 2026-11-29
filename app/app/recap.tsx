@@ -4,12 +4,14 @@ import { HeaderOrb, StackHeader } from '@/components/ui/AppHeader';
 import PressableScale from '@/components/ui/PressableScale';
 import Button from '@/components/ui/button';
 import { useTheme } from '@/context/ThemeContext';
-import { ROW_PRESS_SCALE } from '@/lib/motion';
+import { LIST_PRESS_DELAY, ROW_PRESS_SCALE } from '@/lib/motion';
 import { useRecap } from '@/queries/usePersonal';
 import { fonts } from '@/theme/typography';
 import { convertToHttps } from '@/utils/getHttpsUrls';
 import { Ionicons } from '@expo/vector-icons';
 import { ActivityIndicator, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
+import Animated from 'react-native-reanimated';
+import { useArrival } from '@/hooks/useArrival';
 import { CachedImage } from '@/components/ui/CachedImage';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -37,6 +39,7 @@ const Stat = ({ value, label }: { value: string | number; label: string }) => {
 export default function RecapScreen() {
   const { colors } = useTheme();
   const { data: recap, isLoading, isError, refetch } = useRecap();
+  const arrival = useArrival(isLoading);
 
   const share = () => {
     if (!recap) return;
@@ -120,6 +123,7 @@ export default function RecapScreen() {
               key={song.id}
               onPress={() => playStationFrom(topSongs, index)}
               scaleTo={ROW_PRESS_SCALE}
+              unstable_pressDelay={LIST_PRESS_DELAY}
               accessibilityRole='button'
               accessibilityLabel={`Play ${song.name}, ${plays} plays`}
               style={styles.row}
@@ -186,7 +190,14 @@ export default function RecapScreen() {
           ) : undefined
         }
       />
-      {body()}
+      {/* Keyed, so the page fades in once when it replaces the spinner. */}
+      <Animated.View
+        key={isLoading ? 'loading' : 'ready'}
+        entering={isLoading ? undefined : arrival}
+        style={styles.root}
+      >
+        {body()}
+      </Animated.View>
     </SafeAreaView>
   );
 }

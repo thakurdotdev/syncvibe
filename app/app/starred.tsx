@@ -6,13 +6,15 @@ import { useTheme } from '@/context/ThemeContext';
 import { toast } from '@/context/ToastContext';
 import { loadStarred, setMessageStarred } from '@/lib/chat';
 import { openConversation } from '@/lib/chatScreen';
-import { BUTTON_PRESS_SCALE, ROW_PRESS_SCALE } from '@/lib/motion';
+import { BUTTON_PRESS_SCALE, LIST_PRESS_DELAY, ROW_PRESS_SCALE } from '@/lib/motion';
 import { previewOf, useChatStore, type ChatMessage } from '@/stores/chatStore';
 import { Ionicons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
-import React from 'react';
+import React, { useCallback, useMemo } from 'react';
 import { ActivityIndicator, FlatList, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import Animated from 'react-native-reanimated';
+import { useArrival } from '@/hooks/useArrival';
 
 const formatWhen = (iso: string) => {
   const date = new Date(iso);
@@ -22,6 +24,11 @@ const formatWhen = (iso: string) => {
     day: 'numeric',
     ...(sameYear ? {} : { year: 'numeric' }),
   });
+};
+
+const open = (message: ChatMessage) => {
+  useChatStore.getState().requestJump(message.conversationId, message.id!);
+  openConversation(message.conversationId);
 };
 
 /** Messages you starred, from every chat, the latest starred first. Tap one to go to it. */
@@ -43,54 +50,60 @@ export default function StarredScreen() {
 
   // Unstarred here or on another device: it leaves the list straight away.
   const shown = messages?.filter((m) => m.id != null && starred[m.id]) ?? null;
+  const arrival = useArrival(messages == null);
 
-  const open = (message: ChatMessage) => {
-    useChatStore.getState().requestJump(message.conversationId, message.id!);
-    openConversation(message.conversationId);
-  };
+  const byId = useMemo(() => new Map(conversations.map((c) => [c.id, c])), [conversations]);
 
-  const renderItem = ({ item }: { item: ChatMessage }) => {
-    const conversation = conversations.find((c) => c.id === item.conversationId);
-    const peerName = conversation?.peer.name ?? 'Chat';
-    const fromMe = item.senderId === meId;
-    return (
-      <PressableScale
-        onPress={() => open(item)}
-        scaleTo={ROW_PRESS_SCALE}
-        accessibilityRole='button'
-        accessibilityHint='Opens the chat at this message'
-        style={styles.row}
-      >
-        <Avatar name={peerName} profilepic={conversation?.peer.profilepic ?? undefined} size='sm' />
-        <View style={styles.rowText}>
-          <View style={styles.rowTop}>
-            <Text style={[styles.name, { color: colors.foreground }]} numberOfLines={1}>
-              {fromMe ? `You → ${peerName}` : peerName}
-            </Text>
-            <Text style={[styles.when, { color: colors.mutedForeground }]}>
-              {formatWhen(item.createdAt)}
+  const renderItem = useCallback(
+    ({ item }: { item: ChatMessage }) => {
+      const conversation = byId.get(item.conversationId);
+      const peerName = conversation?.peer.name ?? 'Chat';
+      const fromMe = item.senderId === meId;
+      return (
+        <PressableScale
+          onPress={() => open(item)}
+          scaleTo={ROW_PRESS_SCALE}
+          unstable_pressDelay={LIST_PRESS_DELAY}
+          accessibilityRole='button'
+          accessibilityHint='Opens the chat at this message'
+          style={styles.row}
+        >
+          <Avatar
+            name={peerName}
+            profilepic={conversation?.peer.profilepic ?? undefined}
+            size='sm'
+          />
+          <View style={styles.rowText}>
+            <View style={styles.rowTop}>
+              <Text style={[styles.name, { color: colors.foreground }]} numberOfLines={1}>
+                {fromMe ? `You → ${peerName}` : peerName}
+              </Text>
+              <Text style={[styles.when, { color: colors.mutedForeground }]}>
+                {formatWhen(item.createdAt)}
+              </Text>
+            </View>
+            <Text style={[styles.preview, { color: colors.mutedForeground }]} numberOfLines={2}>
+              {previewOf(item, null)}
             </Text>
           </View>
-          <Text style={[styles.preview, { color: colors.mutedForeground }]} numberOfLines={2}>
-            {previewOf(item, null)}
-          </Text>
-        </View>
-        <PressableScale
-          onPress={() =>
-            setMessageStarred(item, false).catch(() =>
-              toast("Couldn't unstar it. Try again.", { type: 'error' })
-            )
-          }
-          scaleTo={BUTTON_PRESS_SCALE}
-          hitSlop={10}
-          accessibilityRole='button'
-          accessibilityLabel='Unstar'
-        >
-          <Ionicons name='star' size={18} color={colors.foreground} />
+          <PressableScale
+            onPress={() =>
+              setMessageStarred(item, false).catch(() =>
+                toast("Couldn't unstar it. Try again.", { type: 'error' })
+              )
+            }
+            scaleTo={BUTTON_PRESS_SCALE}
+            hitSlop={10}
+            accessibilityRole='button'
+            accessibilityLabel='Unstar'
+          >
+            <Ionicons name='star' size={18} color={colors.foreground} />
+          </PressableScale>
         </PressableScale>
-      </PressableScale>
-    );
-  };
+      );
+    },
+    [byId, meId, colors]
+  );
 
   return (
     <SafeAreaView
@@ -115,30 +128,32 @@ export default function StarredScreen() {
           </PressableScale>
         </View>
       ) : (
-        <FlatList
-          data={shown ?? []}
-          keyExtractor={(m) => String(m.id)}
-          renderItem={renderItem}
-          contentContainerStyle={[styles.list, { paddingBottom: DECK_CLEARANCE }]}
-          refreshControl={
-            <RefreshControl
-              refreshing={isRefetching}
-              onRefresh={() => void refetch()}
-              tintColor={colors.mutedForeground}
-            />
-          }
-          ListEmptyComponent={
-            <View style={styles.empty}>
-              <Ionicons name='star-outline' size={28} color={colors.mutedForeground} />
-              <Text style={[styles.emptyTitle, { color: colors.foreground }]}>
-                No starred messages
-              </Text>
-              <Text style={[styles.emptyText, { color: colors.mutedForeground }]}>
-                Hold a message and tap Star to find it here later.
-              </Text>
-            </View>
-          }
-        />
+        <Animated.View entering={arrival} style={styles.root}>
+          <FlatList
+            data={shown ?? []}
+            keyExtractor={(m) => String(m.id)}
+            renderItem={renderItem}
+            contentContainerStyle={[styles.list, { paddingBottom: DECK_CLEARANCE }]}
+            refreshControl={
+              <RefreshControl
+                refreshing={isRefetching}
+                onRefresh={() => void refetch()}
+                tintColor={colors.mutedForeground}
+              />
+            }
+            ListEmptyComponent={
+              <View style={styles.empty}>
+                <Ionicons name='star-outline' size={28} color={colors.mutedForeground} />
+                <Text style={[styles.emptyTitle, { color: colors.foreground }]}>
+                  No starred messages
+                </Text>
+                <Text style={[styles.emptyText, { color: colors.mutedForeground }]}>
+                  Hold a message and tap Star to find it here later.
+                </Text>
+              </View>
+            }
+          />
+        </Animated.View>
       )}
     </SafeAreaView>
   );

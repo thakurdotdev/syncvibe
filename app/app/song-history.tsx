@@ -9,7 +9,6 @@ import { useUser } from '@/context/UserContext';
 import { Song } from '@/types/song';
 import useApi from '@/utils/hooks/useApi';
 import { Feather, Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -23,8 +22,10 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { HeaderOrb, StackHeader } from '@/components/ui/AppHeader';
 import { DECK_CLEARANCE } from '@/components/music/UnifiedBottomDeck';
+import { alpha } from '@/lib/color';
 
-const ITEMS_PER_PAGE = 15;
+// A page more than a screen holds, so a fling doesn't run into the loader every few rows.
+const ITEMS_PER_PAGE = 30;
 
 type SortOption = {
   label: string;
@@ -105,7 +106,7 @@ const SongHistory = () => {
     debounceTimeout.current = setTimeout(() => {
       const nextQuery = searchQuery.trim();
       setDebouncedSearchQuery(nextQuery.length >= 2 ? nextQuery : '');
-    }, 500);
+    }, 300);
 
     return () => {
       if (debounceTimeout.current) {
@@ -229,7 +230,7 @@ const SongHistory = () => {
           }
         />
         <Text style={[styles.headerSubtitle, { color: colors.mutedForeground }]}>
-          {totalSongs} {totalSongs === 1 ? 'track' : 'tracks'}
+          {initialLoading ? ' ' : `${totalSongs} ${totalSongs === 1 ? 'track' : 'tracks'}`}
         </Text>
         <View style={styles.searchContainer}>
           <Input
@@ -307,6 +308,13 @@ const SongHistory = () => {
   };
 
   const renderEmptyState = () => {
+    if (loading && initialLoading) {
+      return (
+        <View style={styles.emptyContainer}>
+          <ActivityIndicator color={colors.mutedForeground} />
+        </View>
+      );
+    }
     if (loading) return null;
 
     return (
@@ -324,18 +332,6 @@ const SongHistory = () => {
     );
   };
 
-  // Only show the full-screen loader for the initial load
-  if (loading && initialLoading) {
-    return (
-      <SafeAreaView style={[styles.loadingContainer, { backgroundColor: colors.background }]}>
-        <ActivityIndicator size='large' color={colors.primary} />
-        <Text style={[styles.loadingText, { color: colors.foreground }]}>
-          Loading your music history...
-        </Text>
-      </SafeAreaView>
-    );
-  }
-
   return (
     <SafeAreaView
       edges={['left', 'right']}
@@ -345,13 +341,9 @@ const SongHistory = () => {
       {renderSortIndicator()}
 
       {/* Common loader for search and filtering */}
+      {/* The first load shows in the list itself, under the header, so back works straight away. */}
       {(isFiltering || (loading && !initialLoading)) && (
-        <View
-          style={[
-            styles.filteringIndicator,
-            { backgroundColor: `${colors.primary}CC` }, // CC adds 80% opacity
-          ]}
-        >
+        <View style={[styles.filteringIndicator, { backgroundColor: alpha(colors.primary, 0.8) }]}>
           <ActivityIndicator
             size='small'
             color={colors.primaryForeground}
@@ -449,17 +441,6 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
   },
-  loadingContainer: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  loadingText: {
-    color: 'white',
-    marginTop: 16,
-    fontSize: 16,
-    fontWeight: '500',
-  },
   header: {
     paddingBottom: 14,
   },
@@ -491,7 +472,6 @@ const styles = StyleSheet.create({
   },
   emptyContainer: {
     flex: 1,
-    backgroundColor: '#121212',
     alignItems: 'center',
     justifyContent: 'center',
     padding: 20,

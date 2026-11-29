@@ -5,7 +5,7 @@ import PressableScale from '@/components/ui/PressableScale';
 import Button from '@/components/ui/button';
 import { useTheme } from '@/context/ThemeContext';
 import { useUser } from '@/context/UserContext';
-import { ROW_PRESS_SCALE } from '@/lib/motion';
+import { LIST_PRESS_DELAY, ROW_PRESS_SCALE } from '@/lib/motion';
 import { useBlend } from '@/queries/usePersonal';
 import { fonts } from '@/theme/typography';
 import { Song } from '@/types/song';
@@ -15,6 +15,8 @@ import { useLocalSearchParams } from 'expo-router';
 import { ActivityIndicator, FlatList, StyleSheet, Text, View } from 'react-native';
 import { CachedImage } from '@/components/ui/CachedImage';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import Animated from 'react-native-reanimated';
+import { useArrival } from '@/hooks/useArrival';
 
 const Avatar = ({ name, uri, size }: { name?: string; uri?: string | null; size: number }) => {
   const { colors } = useTheme();
@@ -46,6 +48,7 @@ export default function BlendScreen() {
   const { user } = useUser();
   const { userId } = useLocalSearchParams<{ userId: string }>();
   const { data: blend, isLoading, error } = useBlend(userId);
+  const arrival = useArrival(isLoading);
   const message =
     (error as { response?: { data?: { error?: string } } } | null)?.response?.data?.error ??
     "Couldn't make this Blend. Try again later.";
@@ -59,6 +62,7 @@ export default function BlendScreen() {
       <PressableScale
         onPress={() => blend && playStationFrom(blend.songs, index)}
         scaleTo={ROW_PRESS_SCALE}
+        unstable_pressDelay={LIST_PRESS_DELAY}
         accessibilityRole='button'
         accessibilityLabel={`Play ${item.name}${tag ? `, from ${tag}` : ''}`}
         style={styles.row}
@@ -112,32 +116,34 @@ export default function BlendScreen() {
           </Text>
         </View>
       ) : (
-        <FlatList
-          data={blend.songs}
-          keyExtractor={(song) => song.id}
-          renderItem={renderSong}
-          contentContainerStyle={[styles.list, { paddingBottom: DECK_CLEARANCE }]}
-          ListHeaderComponent={
-            <View style={styles.header}>
-              <View style={styles.avatars}>
-                <Avatar name={user?.name} uri={user?.profilepic} size={56} />
-                <View style={styles.overlap}>
-                  <Avatar name={blend.partner.name} uri={blend.partner.profilepic} size={56} />
+        <Animated.View entering={arrival} style={styles.root}>
+          <FlatList
+            data={blend.songs}
+            keyExtractor={(song) => song.id}
+            renderItem={renderSong}
+            contentContainerStyle={[styles.list, { paddingBottom: DECK_CLEARANCE }]}
+            ListHeaderComponent={
+              <View style={styles.header}>
+                <View style={styles.avatars}>
+                  <Avatar name={user?.name} uri={user?.profilepic} size={56} />
+                  <View style={styles.overlap}>
+                    <Avatar name={blend.partner.name} uri={blend.partner.profilepic} size={56} />
+                  </View>
                 </View>
+                <Text style={[styles.heading, { color: colors.foreground }]}>You + {first}</Text>
+                <Text style={[styles.sub, { color: colors.mutedForeground }]}>
+                  A Blend of both your tastes, new every day
+                </Text>
+                <Button
+                  title='Play'
+                  icon={<Ionicons name='play' size={16} color={colors.primaryForeground} />}
+                  onPress={() => playStationFrom(blend.songs, 0)}
+                  style={styles.play}
+                />
               </View>
-              <Text style={[styles.heading, { color: colors.foreground }]}>You + {first}</Text>
-              <Text style={[styles.sub, { color: colors.mutedForeground }]}>
-                A Blend of both your tastes, new every day
-              </Text>
-              <Button
-                title='Play'
-                icon={<Ionicons name='play' size={16} color={colors.primaryForeground} />}
-                onPress={() => playStationFrom(blend.songs, 0)}
-                style={styles.play}
-              />
-            </View>
-          }
-        />
+            }
+          />
+        </Animated.View>
       )}
     </SafeAreaView>
   );

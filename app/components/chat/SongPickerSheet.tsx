@@ -2,7 +2,7 @@ import SwipeableModal, { SheetFlatList } from '@/components/SwipeableModal';
 import { CachedImage } from '@/components/ui/CachedImage';
 import PressableScale from '@/components/ui/PressableScale';
 import { useTheme } from '@/context/ThemeContext';
-import { ROW_PRESS_SCALE } from '@/lib/motion';
+import { LIST_PRESS_DELAY, ROW_PRESS_SCALE } from '@/lib/motion';
 import { usePlaybackState } from '@/stores/playerStore';
 import type { Song } from '@/types/song';
 import { searchSongs } from '@/utils/api/getSongs';
@@ -25,6 +25,7 @@ const SongRow = ({ song, label, onPick }: { song: Song; label?: string; onPick: 
     <PressableScale
       onPress={onPick}
       scaleTo={ROW_PRESS_SCALE}
+      unstable_pressDelay={LIST_PRESS_DELAY}
       accessibilityRole='button'
       accessibilityLabel={`Send ${song.name}`}
       style={styles.row}

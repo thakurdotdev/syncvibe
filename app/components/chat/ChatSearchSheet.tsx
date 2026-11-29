@@ -2,7 +2,7 @@ import SwipeableModal, { SheetFlatList } from '@/components/SwipeableModal';
 import PressableScale from '@/components/ui/PressableScale';
 import { useTheme } from '@/context/ThemeContext';
 import { MIN_SEARCH_LENGTH, searchConversation } from '@/lib/chat';
-import { ROW_PRESS_SCALE } from '@/lib/motion';
+import { LIST_PRESS_DELAY, ROW_PRESS_SCALE } from '@/lib/motion';
 import { previewOf, type ChatMessage } from '@/stores/chatStore';
 import { Feather } from '@expo/vector-icons';
 import React, { useEffect, useRef, useState } from 'react';
@@ -144,6 +144,7 @@ const ChatSearchSheet: React.FC<ChatSearchSheetProps> = ({
                 onPick(item);
               }}
               scaleTo={ROW_PRESS_SCALE}
+              unstable_pressDelay={LIST_PRESS_DELAY}
               accessibilityRole='button'
               accessibilityHint='Goes to this message'
               style={styles.row}

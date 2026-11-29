@@ -2,7 +2,7 @@ import { CachedImage } from '@/components/ui/CachedImage';
 import PressableScale from '@/components/ui/PressableScale';
 import { useTheme } from '@/context/ThemeContext';
 import { songArtists, songCoverOf } from '@/lib/chatSongs';
-import { BUTTON_PRESS_SCALE, ROW_PRESS_SCALE } from '@/lib/motion';
+import { BUTTON_PRESS_SCALE, LIST_PRESS_DELAY, ROW_PRESS_SCALE } from '@/lib/motion';
 import { usePlayerControls, useSongPlaybackState } from '@/stores/playerStore';
 import type { ChatMessage } from '@/stores/chatStore';
 import { Ionicons } from '@expo/vector-icons';
@@ -41,6 +41,7 @@ const SongCard: React.FC<SongCardProps> = ({ message, isOwn, corners, onLongPres
       onLongPress={() => onLongPress(message)}
       delayLongPress={LONG_PRESS_MS}
       scaleTo={ROW_PRESS_SCALE}
+      unstable_pressDelay={LIST_PRESS_DELAY}
       accessibilityRole='button'
       accessibilityLabel={`${song.name}${artists ? ` by ${artists}` : ''}. ${
         isPlaying ? 'Playing. Tap to pause' : 'Tap to play'

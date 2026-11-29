@@ -113,6 +113,16 @@ class SearchHistoryManager {
     }
   }
 
+  /** Put back a history taken earlier with getHistory (Undo after clearing). */
+  public async restoreHistory(items: SearchHistoryItem[]): Promise<void> {
+    try {
+      this.cache = items;
+      await storageCache.setItem(SEARCH_HISTORY_KEY, JSON.stringify(items));
+    } catch (error) {
+      console.error('Error restoring search history:', error);
+    }
+  }
+
   /**
    * Clear all search history
    */

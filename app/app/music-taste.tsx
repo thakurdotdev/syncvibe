@@ -7,13 +7,15 @@ import Input from '@/components/ui/input';
 import Toggle from '@/components/ui/Toggle';
 import { useTheme } from '@/context/ThemeContext';
 import { toast } from '@/context/ToastContext';
-import { ROW_PRESS_SCALE } from '@/lib/motion';
+import { LIST_PRESS_DELAY, ROW_PRESS_SCALE } from '@/lib/motion';
 import { useSaveTaste, useTaste } from '@/queries/usePersonal';
 import { convertToHttps } from '@/utils/getHttpsUrls';
 import { Ionicons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import Animated from 'react-native-reanimated';
+import { useArrival } from '@/hooks/useArrival';
 import { CachedImage } from '@/components/ui/CachedImage';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -60,6 +62,7 @@ const ArtistAvatar = ({ artist, size }: { artist: TasteArtist; size: number }) =
 export default function MusicTasteScreen() {
   const { colors } = useTheme();
   const { data: taste, isLoading } = useTaste();
+  const arrival = useArrival(isLoading || !taste);
   const { mutate: save } = useSaveTaste();
   const [query, setQuery] = useState('');
   const { data: results = [], isFetching } = useArtistSearch(query);
@@ -90,7 +93,8 @@ export default function MusicTasteScreen() {
       {isLoading || !taste ? (
         <ActivityIndicator style={styles.center} color={colors.mutedForeground} />
       ) : (
-        <ScrollView
+        <Animated.ScrollView
+          entering={arrival}
           keyboardShouldPersistTaps='handled'
           contentContainerStyle={{ paddingBottom: DECK_CLEARANCE }}
         >
@@ -141,6 +145,7 @@ export default function MusicTasteScreen() {
                       onPress={() => add(artist)}
                       disabled={added}
                       scaleTo={ROW_PRESS_SCALE}
+                      unstable_pressDelay={LIST_PRESS_DELAY}
                       accessibilityRole='button'
                       accessibilityLabel={added ? `${artist.name}, added` : `Add ${artist.name}`}
                       style={[styles.result, { opacity: added ? 0.6 : 1 }]}
@@ -177,7 +182,7 @@ export default function MusicTasteScreen() {
               }
             />
           </SettingsGroup>
-        </ScrollView>
+        </Animated.ScrollView>
       )}
     </SafeAreaView>
   );

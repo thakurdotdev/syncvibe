@@ -518,7 +518,11 @@ export const useGroupPlaybackStore = create<GroupPlaybackStore>()((set, get) => 
 
       try {
         const { position, duration } = TrackPlayer.getProgress();
-        set({ currentTime: position, duration: duration || get().duration });
+        const state = get();
+        const nextDuration = duration || state.duration;
+        // Paused, the position doesn't move: setting it anyway woke every subscriber twice a second.
+        if (position === state.currentTime && nextDuration === state.duration) return;
+        set({ currentTime: position, duration: nextDuration });
       } catch {
         // TrackPlayer not ready
       }

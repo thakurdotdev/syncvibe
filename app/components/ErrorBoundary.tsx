@@ -1,6 +1,7 @@
 import PressableScale from '@/components/ui/PressableScale';
+import { colorPalettes } from '@/theme/color';
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { Appearance, StyleSheet, Text, View } from 'react-native';
 
 interface Props {
   children: React.ReactNode;
@@ -11,6 +12,10 @@ interface State {
   error: Error | null;
 }
 
+/**
+ * Catches a crash anywhere below it. It sits above the theme provider (which may be what
+ * failed), so it takes Mono's colours for the phone's light or dark setting directly.
+ */
 class ErrorBoundary extends React.Component<Props, State> {
   state: State = {
     hasError: false,
@@ -23,25 +28,36 @@ class ErrorBoundary extends React.Component<Props, State> {
 
   componentDidCatch(error: Error, info: React.ErrorInfo): void {
     console.error('App crashed:', error, info);
-    // You could log this to a service
   }
 
   render(): React.ReactNode {
     if (this.state.hasError) {
+      const scheme = Appearance.getColorScheme() === 'light' ? 'light' : 'dark';
+      const colors = colorPalettes.mono[scheme];
       return (
-        <View style={styles.container}>
-          <View style={styles.card}>
-            <Text style={styles.title}>Something went wrong</Text>
+        <View style={[styles.container, { backgroundColor: colors.background }]}>
+          <View
+            style={[styles.card, { backgroundColor: colors.card, borderColor: colors.hairline }]}
+          >
+            <Text style={[styles.title, { color: colors.foreground }]}>Something went wrong</Text>
+            <Text style={[styles.body, { color: colors.mutedForeground }]}>
+              SyncVibe hit a problem it couldn&apos;t recover from. Trying again usually fixes it.
+            </Text>
 
-            <View style={styles.errorContainer}>
-              <Text style={styles.errorText}>{this.state.error?.toString()}</Text>
+            <View style={[styles.errorContainer, { backgroundColor: colors.raised }]}>
+              <Text style={[styles.errorText, { color: colors.mutedForeground }]} numberOfLines={6}>
+                {this.state.error?.toString()}
+              </Text>
             </View>
 
             <PressableScale
-              style={styles.button}
+              style={[styles.button, { backgroundColor: colors.primary }]}
               onPress={() => this.setState({ hasError: false })}
+              accessibilityRole='button'
             >
-              <Text style={styles.buttonText}>Restart App</Text>
+              <Text style={[styles.buttonText, { color: colors.primaryForeground }]}>
+                Try again
+              </Text>
             </PressableScale>
           </View>
         </View>
@@ -57,53 +73,32 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: '#121212', // Dark background
     padding: 20,
   },
   card: {
     width: '100%',
     maxWidth: 400,
-    backgroundColor: '#1E1E1E', // Slightly lighter than background
-    borderRadius: 12,
+    borderRadius: 20,
+    borderWidth: StyleSheet.hairlineWidth,
     padding: 24,
-    alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 5,
   },
-  title: {
-    color: '#FFFFFF',
-    fontSize: 22,
-    fontWeight: '600',
+  title: { fontSize: 20, fontWeight: '700', letterSpacing: -0.3 },
+  body: { fontSize: 14.5, lineHeight: 20, marginTop: 6, marginBottom: 18 },
+  errorContainer: {
+    borderRadius: 10,
+    padding: 12,
+    width: '100%',
     marginBottom: 20,
   },
-  errorContainer: {
-    backgroundColor: '#2A2A2A',
-    borderRadius: 8,
-    padding: 16,
-    width: '100%',
-    marginBottom: 24,
-  },
-  errorText: {
-    color: '#E0E0E0',
-    fontSize: 14,
-    fontFamily: 'monospace',
-  },
+  errorText: { fontSize: 12.5, fontFamily: 'monospace' },
   button: {
-    backgroundColor: '#FFFFFF',
-    paddingVertical: 12,
-    paddingHorizontal: 24,
-    borderRadius: 8,
+    height: 48,
+    borderRadius: 12,
     width: '100%',
     alignItems: 'center',
+    justifyContent: 'center',
   },
-  buttonText: {
-    color: '#121212',
-    fontSize: 16,
-    fontWeight: '600',
-  },
+  buttonText: { fontSize: 16, fontWeight: '600' },
 });
 
 export default ErrorBoundary;

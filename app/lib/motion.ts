@@ -1,4 +1,4 @@
-import { Easing, ReduceMotion } from 'react-native-reanimated';
+import { Easing, FadeIn, ReduceMotion } from 'react-native-reanimated';
 
 /**
  * Motion presets for the app (the native twin of client/src/lib/motion.js).
@@ -69,6 +69,12 @@ export const LIST_PRESS_DELAY = 70;
  * memory (components/ui/CachedImage) appears in the first frame.
  */
 export const IMAGE_FADE_MS = 120;
+
+/**
+ * A page's content arriving after its spinner: a short fade, so it settles in instead of
+ * replacing the spinner in one frame. See hooks/useArrival, which skips it for cached content.
+ */
+export const CONTENT_IN = FadeIn.duration(200).easing(EASE_OUT).reduceMotion(system);
 
 /** Popovers start here, never from 0. */
 export const POP_FROM_SCALE = 0.95;

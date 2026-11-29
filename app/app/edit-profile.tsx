@@ -4,11 +4,13 @@ import { useToast } from '@/context/ToastContext';
 import { router } from 'expo-router';
 import { UserIcon, AtSignIcon } from '@/components/ui/icons';
 import React, { useState } from 'react';
-import { View, Text, ScrollView, KeyboardAvoidingView, Platform, StyleSheet } from 'react-native';
+import { View, StyleSheet } from 'react-native';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { StackHeader } from '@/components/ui/AppHeader';
+import { SettingsGroup } from '@/components/profile/SettingsGroup';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
-import Card from '@/components/ui/card';
 
 export default function EditProfileScreen() {
   const { user, updateUser } = useUser();
@@ -21,136 +23,104 @@ export default function EditProfileScreen() {
   const [bio, setBio] = useState(user?.bio || '');
   const [isSaving, setIsSaving] = useState(false);
 
+  const unchanged =
+    name === (user?.name || '') && username === (user?.username || '') && bio === (user?.bio || '');
+
   const handleSave = async () => {
     if (isSaving) return;
     setIsSaving(true);
 
     try {
       await updateUser({ name, username, bio });
-      toast('Profile updated successfully!', { type: 'success' });
+      toast('Profile updated', { type: 'success' });
       router.back();
     } catch (error) {
       console.error('Error updating profile:', error);
-      toast('Failed to update profile details', { type: 'error' });
+      toast("Couldn't update your profile. Try again.", { type: 'error' });
     } finally {
       setIsSaving(false);
     }
   };
 
-  const SectionHeader = ({ title }: { title: string }) => (
-    <Text style={[styles.sectionHeader, { color: colors.mutedForeground }]}>{title}</Text>
-  );
-
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      style={[styles.container, { backgroundColor: colors.background }]}
-    >
-      <ScrollView
-        style={styles.scrollView}
-        contentContainerStyle={[
-          styles.scrollContent,
-          { paddingBottom: Math.max(insets.bottom + 20, 40) },
-        ]}
+    <View style={[styles.root, { backgroundColor: colors.background }]}>
+      <StackHeader title='Edit profile' />
+      {/* Scrolls the field you're typing in above the keyboard (edge-to-edge Android doesn't
+          resize the window for it). */}
+      <KeyboardAwareScrollView
+        bottomOffset={24}
+        keyboardShouldPersistTaps='handled'
         showsVerticalScrollIndicator={false}
+        contentContainerStyle={[
+          styles.content,
+          { paddingBottom: Math.max(insets.bottom, 16) + 24 },
+        ]}
       >
-        <View style={styles.section}>
-          <SectionHeader title='PERSONAL INFORMATION' />
-          <Card style={styles.cardContainer}>
+        <SettingsGroup title='About you'>
+          <View style={styles.fields}>
             <Input
-              labelText='Full Name'
+              labelText='Name'
               value={name}
               onChangeText={setName}
-              placeholder='Enter your full name'
-              leftIcon={<UserIcon size={18} color={colors.primary} />}
+              placeholder='Your name'
+              leftIcon={<UserIcon size={18} color={colors.mutedForeground} />}
               variant='filled'
+              autoComplete='name'
+              returnKeyType='next'
               editable={!isSaving}
             />
             <Input
               labelText='Username'
               value={username}
               onChangeText={setUsername}
-              placeholder='Choose a unique username'
-              leftIcon={<AtSignIcon size={18} color={colors.primary} />}
+              placeholder='Choose a username'
+              leftIcon={<AtSignIcon size={18} color={colors.mutedForeground} />}
               variant='filled'
+              autoCapitalize='none'
+              autoCorrect={false}
+              autoComplete='username'
               editable={!isSaving}
             />
-          </Card>
-        </View>
+          </View>
+        </SettingsGroup>
 
-        <View style={styles.section}>
-          <SectionHeader title='ABOUT' />
-          <Card style={styles.cardContainer}>
+        <SettingsGroup title='Bio'>
+          <View style={styles.fields}>
             <Input
-              labelText='Bio'
               value={bio}
               onChangeText={setBio}
-              placeholder='Tell others about yourself, your interests, and what you love about music...'
+              placeholder='What you listen to, what you love about music…'
               variant='filled'
               multiline
               editable={!isSaving}
               inputStyle={styles.multilineInput}
             />
-          </Card>
-        </View>
+          </View>
+        </SettingsGroup>
 
-        <View style={styles.buttonContainer}>
+        <View style={styles.fields}>
           <Button
             onPress={handleSave}
             variant='default'
             size='lg'
             isLoading={isSaving}
-            disabled={isSaving}
-            style={[styles.saveButton, { backgroundColor: colors.primary }]}
+            disabled={isSaving || unchanged}
           >
-            Save Changes
+            Save changes
           </Button>
         </View>
-      </ScrollView>
-    </KeyboardAvoidingView>
+      </KeyboardAwareScrollView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-  scrollView: {
-    flex: 1,
-  },
-  scrollContent: {
-    paddingHorizontal: 20,
-    paddingTop: 20,
-  },
-  section: {
-    marginBottom: 32,
-  },
-  sectionHeader: {
-    fontSize: 12,
-    fontWeight: '600',
-    letterSpacing: 1,
-    marginBottom: 16,
-    textTransform: 'uppercase',
-  },
-  cardContainer: {
-    padding: 20,
-    gap: 20,
-  },
+  root: { flex: 1 },
+  content: { paddingTop: 8, gap: 28 },
+  fields: { paddingHorizontal: 20, paddingTop: 8, gap: 16 },
   multilineInput: {
     minHeight: 120,
     textAlignVertical: 'top',
     paddingTop: 12,
-  },
-  buttonContainer: {
-    marginTop: 20,
-  },
-  saveButton: {
-    borderRadius: 12,
-    paddingVertical: 16,
-    elevation: 3,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.15,
-    shadowRadius: 8,
   },
 });

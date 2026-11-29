@@ -9,9 +9,11 @@ import useApi from '@/utils/hooks/useApi';
 import type { PlaylistPreviewSong } from '@/types/music';
 import { useLikedIds } from '@/queries/usePersonal';
 import { router } from 'expo-router';
-import { AlertCircle, Edit3, Trash2, X } from '@/components/ui/icons';
+import { Edit3, Trash2 } from '@/components/ui/icons';
+import { Input } from '@/components/ui/input';
+import { SheetLayout } from '@/components/security/SheetLayout';
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
-import { FlatList, Keyboard, StyleSheet, Text, TextInput, View } from 'react-native';
+import { FlatList, Keyboard, StyleSheet, Text, View } from 'react-native';
 import { CachedImage } from '@/components/ui/CachedImage';
 import Animated from 'react-native-reanimated';
 import { TabLoading } from '@/components/ui/TabLoading';
@@ -19,7 +21,12 @@ import { TabSafeAreaView } from '@/components/ui/TabSafeAreaView';
 import { TabHeader, useTopBarScroll } from '@/components/ui/AppHeader';
 import { DECK_CLEARANCE } from '@/components/music/UnifiedBottomDeck';
 import PressableScale from '@/components/ui/PressableScale';
-import { BUTTON_PRESS_SCALE, ROW_PRESS_SCALE, SHEET_CLOSE_WAIT_MS } from '@/lib/motion';
+import {
+  BUTTON_PRESS_SCALE,
+  LIST_PRESS_DELAY,
+  ROW_PRESS_SCALE,
+  SHEET_CLOSE_WAIT_MS,
+} from '@/lib/motion';
 import { Ionicons } from '@expo/vector-icons';
 
 const linkOf = (item: unknown): string => {
@@ -52,7 +59,7 @@ const lastAddedTime = (p: any) => {
 
 const PlaylistScreen = () => {
   const api = useApi();
-  const { colors, theme } = useTheme();
+  const { colors } = useTheme();
   const { user } = useUser();
   const { scrollY, onScroll, listRef, scrollToTop } = useTopBarScroll<FlatList<any>>();
   const { userPlaylist, setUserPlaylist } = usePlaylistState();
@@ -109,7 +116,7 @@ const PlaylistScreen = () => {
     setLoading(true);
     try {
       if (!formData.name?.trim()) {
-        toast('Please enter a playlist name');
+        toast('Give the playlist a name');
         setLoading(false);
         return;
       }
@@ -120,20 +127,19 @@ const PlaylistScreen = () => {
           name: formData.name.trim(),
           description: formData.description?.trim(),
         });
-        toast('Playlist updated successfully!');
+        toast('Playlist saved', { type: 'success' });
       } else {
         await api.post(`/api/playlist/create`, {
           name: formData.name.trim(),
           description: formData.description?.trim(),
         });
-        toast('Playlist created successfully!');
+        toast('Playlist created', { type: 'success' });
       }
 
       setShowUpdateModal(false);
       getPlaylists();
     } catch (error: any) {
-      const errorMessage = error.response?.data?.message || 'An error occurred.';
-      toast(errorMessage);
+      toast(error.response?.data?.message || "Couldn't save. Try again.", { type: 'error' });
     } finally {
       setLoading(false);
     }
@@ -147,13 +153,12 @@ const PlaylistScreen = () => {
       await api.delete(`/api/playlist/delete`, {
         data: { playlistId: selectedPlaylist.id },
       });
-      toast('Playlist deleted successfully!');
+      toast('Playlist deleted', { type: 'success' });
       setShowDeleteModal(false);
       setShowActionsModal(false);
       getPlaylists();
     } catch (error: any) {
-      const errorMessage = error.response?.data?.message || 'An error occurred.';
-      toast(errorMessage);
+      toast(error.response?.data?.message || "Couldn't delete it. Try again.", { type: 'error' });
     } finally {
       setLoading(false);
     }
@@ -198,8 +203,6 @@ const PlaylistScreen = () => {
     }
     return list;
   }, [userPlaylist, sort]);
-
-  const isDark = theme === 'dark';
 
   if (!user) {
     // Signed out only for a moment: the auth gate sends you to sign in.
@@ -267,178 +270,91 @@ const PlaylistScreen = () => {
           }
         />
 
-        {/* Actions Modal */}
-        <SwipeableModal
-          isVisible={showActionsModal}
-          onClose={() => setShowActionsModal(false)}
-          maxHeight='35%'
-        >
-          <View style={styles.modalBody}>
-            <View style={styles.modalHeaderRow}>
-              <Text style={[styles.modalTitle, { color: colors.foreground }]}>
-                Playlist Options
-              </Text>
-              <PressableScale
-                style={[
-                  styles.modalCloseBtn,
-                  { backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.05)' },
-                ]}
-                onPress={() => setShowActionsModal(false)}
-              >
-                <X size={18} color={colors.mutedForeground} />
-              </PressableScale>
-            </View>
-
-            <View style={{ gap: 12 }}>
-              <Button
-                variant='secondary'
-                title='Edit Playlist'
-                icon={<Edit3 size={18} color={colors.primary} />}
-                iconPosition='left'
-                onPress={handleUpdateAction}
-              />
-
-              <Button
-                variant='destructive'
-                title='Delete Playlist'
-                icon={<Trash2 size={18} color={colors.destructiveForeground} />}
-                iconPosition='left'
-                onPress={handleDeleteAction}
-              />
-            </View>
-          </View>
+        {/* Long-press options */}
+        <SwipeableModal isVisible={showActionsModal} onClose={() => setShowActionsModal(false)}>
+          <SheetLayout icon='list' title={selectedPlaylist?.name || 'Playlist'}>
+            <Button
+              size='lg'
+              variant='secondary'
+              title='Edit details'
+              icon={<Edit3 size={18} color={colors.foreground} />}
+              onPress={handleUpdateAction}
+            />
+            <Button
+              size='lg'
+              variant='ghost'
+              title='Delete playlist'
+              icon={<Trash2 size={18} color={colors.destructive} />}
+              textStyle={{ color: colors.destructive }}
+              onPress={handleDeleteAction}
+            />
+          </SheetLayout>
         </SwipeableModal>
 
-        {/* Create / Edit Modal (maxHeight="90%" so it opens fully!) */}
+        {/* Create / edit */}
         <SwipeableModal
           isVisible={showUpdateModal}
           onClose={() => setShowUpdateModal(false)}
-          maxHeight={520}
-          scrollable={true}
-          useScrollView={true}
+          maxHeight='90%'
+          scrollable
+          useScrollView
         >
-          <View style={styles.modalBody}>
-            <View style={styles.modalHeaderRow}>
-              <Text style={[styles.modalTitle, { color: colors.foreground }]}>
-                {selectedPlaylist ? 'Edit Playlist' : 'Create Playlist'}
-              </Text>
-              <PressableScale
-                style={[
-                  styles.modalCloseBtn,
-                  { backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.05)' },
-                ]}
-                onPress={() => setShowUpdateModal(false)}
-              >
-                <X size={18} color={colors.mutedForeground} />
-              </PressableScale>
-            </View>
-
-            <View style={{ gap: 18, paddingBottom: 20 }}>
-              <View>
-                <Text style={[styles.inputLabel, { color: colors.foreground }]}>Playlist Name</Text>
-                <TextInput
-                  style={[
-                    styles.textInput,
-                    {
-                      backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.03)',
-                      color: colors.foreground,
-                      borderColor: isDark ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.08)',
-                    },
-                  ]}
-                  value={formData.name}
-                  onChangeText={(text) => setFormData((prev) => ({ ...prev, name: text }))}
-                  placeholder='My Awesome Playlist'
-                  placeholderTextColor={colors.mutedForeground}
-                  selectionColor={colors.primary}
-                />
-              </View>
-
-              <View>
-                <Text style={[styles.inputLabel, { color: colors.foreground }]}>
-                  Description (Optional)
-                </Text>
-                <TextInput
-                  style={[
-                    styles.textInput,
-                    styles.textAreaInput,
-                    {
-                      backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.03)',
-                      color: colors.foreground,
-                      borderColor: isDark ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.08)',
-                    },
-                  ]}
-                  value={formData.description}
-                  onChangeText={(text) => setFormData((prev) => ({ ...prev, description: text }))}
-                  placeholder='Give your playlist a nice description...'
-                  placeholderTextColor={colors.mutedForeground}
-                  multiline={true}
-                  numberOfLines={3}
-                  selectionColor={colors.primary}
-                />
-              </View>
-
-              <Button
-                variant='default'
-                size='lg'
-                title={selectedPlaylist ? 'Save Changes' : 'Create Playlist'}
-                disabled={loading}
-                isLoading={loading}
-                onPress={handleSavePlaylist}
-              />
-            </View>
-          </View>
+          <SheetLayout
+            icon={selectedPlaylist ? 'edit-3' : 'plus'}
+            title={selectedPlaylist ? 'Edit playlist' : 'New playlist'}
+          >
+            <Input
+              variant='filled'
+              labelText='Name'
+              value={formData.name}
+              onChangeText={(text) => setFormData((prev) => ({ ...prev, name: text }))}
+              placeholder='Late-night drives'
+              returnKeyType='next'
+              maxLength={100}
+            />
+            <Input
+              variant='filled'
+              labelText='Description (optional)'
+              value={formData.description}
+              onChangeText={(text) => setFormData((prev) => ({ ...prev, description: text }))}
+              placeholder='What it’s for, when you play it…'
+              multiline
+              inputStyle={styles.textAreaInput}
+            />
+            <Button
+              size='lg'
+              title={selectedPlaylist ? 'Save' : 'Create playlist'}
+              disabled={loading || !formData.name.trim()}
+              isLoading={loading}
+              onPress={handleSavePlaylist}
+            />
+          </SheetLayout>
         </SwipeableModal>
 
-        {/* Delete Confirmation Modal */}
-        <SwipeableModal
-          isVisible={showDeleteModal}
-          onClose={() => setShowDeleteModal(false)}
-          maxHeight='38%'
-        >
-          <View style={styles.modalBody}>
-            <View style={{ alignItems: 'center', marginBottom: 20 }}>
-              <View
-                style={{
-                  backgroundColor:
-                    theme === 'dark' ? 'rgba(127, 29, 29, 0.3)' : 'rgba(254, 202, 202, 0.3)',
-                  padding: 14,
-                  borderRadius: 20,
-                  marginBottom: 14,
-                }}
-              >
-                <AlertCircle size={28} color={colors.destructive} />
-              </View>
-              <Text style={[styles.modalTitle, { color: colors.foreground, marginBottom: 6 }]}>
-                Delete Playlist
-              </Text>
-              <Text style={[styles.deleteSubText, { color: colors.mutedForeground }]}>
-                Are you sure you want to delete "{selectedPlaylist?.name}"? This action cannot be
-                undone.
-              </Text>
-            </View>
-
-            <View style={{ flexDirection: 'row', gap: 12 }}>
-              <Button
-                variant='secondary'
-                title='Cancel'
-                size='default'
-                style={{ flex: 1 }}
-                onPress={() => setShowDeleteModal(false)}
-              />
-
-              <Button
-                variant='destructive'
-                title='Delete'
-                size='default'
-                isLoading={loading}
-                disabled={loading}
-                icon={<Trash2 size={18} color={colors.destructiveForeground} />}
-                iconPosition='left'
-                style={{ flex: 1 }}
-                onPress={handleDeletePlaylist}
-              />
-            </View>
-          </View>
+        {/* Delete */}
+        <SwipeableModal isVisible={showDeleteModal} onClose={() => setShowDeleteModal(false)}>
+          <SheetLayout
+            icon='trash-2'
+            tone='destructive'
+            title='Delete playlist?'
+            description={`“${selectedPlaylist?.name ?? 'This playlist'}” and its songs list will be gone for good. The songs stay in your library.`}
+          >
+            <Button
+              size='lg'
+              variant='destructive'
+              title='Delete'
+              isLoading={loading}
+              disabled={loading}
+              onPress={handleDeletePlaylist}
+            />
+            <Button
+              size='lg'
+              variant='ghost'
+              title='Keep it'
+              disabled={loading}
+              onPress={() => setShowDeleteModal(false)}
+            />
+          </SheetLayout>
         </SwipeableModal>
       </TabSafeAreaView>
     </View>
@@ -537,6 +453,7 @@ const LikedRow = memo(function LikedRow() {
     <PressableScale
       onPress={() => router.push('/liked')}
       scaleTo={ROW_PRESS_SCALE}
+      unstable_pressDelay={LIST_PRESS_DELAY}
       accessibilityRole='button'
       accessibilityLabel={`Liked songs, ${meta}`}
       style={styles.row}
@@ -583,6 +500,7 @@ const PlaylistRow = memo(function PlaylistRow({
       onLongPress={more}
       delayLongPress={350}
       scaleTo={ROW_PRESS_SCALE}
+      unstable_pressDelay={LIST_PRESS_DELAY}
       accessibilityRole='button'
       accessibilityLabel={`${playlist.name}, ${meta}`}
       accessibilityHint='Long press to edit or delete'
@@ -666,44 +584,7 @@ const styles = StyleSheet.create({
   },
 
   // Modal Styles
-  modalBody: {
-    padding: 22,
-  },
-  modalHeaderRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 20,
-  },
-  modalTitle: {
-    fontSize: 20,
-    fontWeight: '700',
-    letterSpacing: -0.3,
-  },
-  modalCloseBtn: {
-    borderRadius: 20,
-    padding: 6,
-  },
-  inputLabel: {
-    fontSize: 14,
-    fontWeight: '600',
-    marginBottom: 6,
-  },
-  textInput: {
-    padding: 14,
-    borderRadius: 12,
-    fontSize: 15,
-    borderWidth: 1,
-  },
-  textAreaInput: {
-    height: 90,
-    textAlignVertical: 'top',
-  },
-  deleteSubText: {
-    fontSize: 14,
-    textAlign: 'center',
-    lineHeight: 20,
-  },
+  textAreaInput: { minHeight: 90, textAlignVertical: 'top', paddingTop: 12 },
 });
 
 /** The covers behind the front one, back first, so the front is drawn last. */

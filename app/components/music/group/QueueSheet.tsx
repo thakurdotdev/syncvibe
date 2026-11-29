@@ -6,7 +6,6 @@ import { BUTTON_PRESS_SCALE, IMAGE_FADE_MS, LIST_PRESS_DELAY, ROW_PRESS_SCALE } 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   FlatList,
   NativeScrollEvent,
   NativeSyntheticEvent,
@@ -19,6 +18,7 @@ import { CachedImage } from '@/components/ui/CachedImage';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Feather, Ionicons } from '@expo/vector-icons';
 import SwipeableModal from '@/components/SwipeableModal';
+import { useConfirmTap } from '@/hooks/useConfirmTap';
 import { Input } from '@/components/ui/input';
 import { useTheme } from '@/context/ThemeContext';
 import { toast } from '@/context/ToastContext';
@@ -622,19 +622,13 @@ export const QueueSheet: React.FC<{ inline?: boolean; embedded?: boolean }> = ({
 
   const handlePlayNext = useCallback((song: Song) => playNext(song), [playNext]);
 
-  const handleClearQueue = useCallback(() => {
-    Alert.alert('Clear Upcoming Queue', 'Remove all upcoming tracks from the queue?', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Clear',
-        style: 'destructive',
-        onPress: () => {
-          clearQueue();
-          toast('Upcoming queue cleared', { type: 'info' });
-        },
-      },
-    ]);
+  // Everyone in the room loses these songs, so it asks, but in place: a dialog would cover the
+  // queue it is about to clear.
+  const clearUpcoming = useCallback(() => {
+    clearQueue();
+    toast('Upcoming queue cleared', { type: 'info' });
   }, [clearQueue]);
+  const { armed: clearArmed, tap: handleClearQueue } = useConfirmTap(clearUpcoming);
 
   const currentArtist = currentSong?.artist_map?.primary_artists?.[0]?.name || 'Unknown Artist';
 
@@ -741,12 +735,19 @@ export const QueueSheet: React.FC<{ inline?: boolean; embedded?: boolean }> = ({
               <PressableScale
                 onPress={handleClearQueue}
                 accessibilityRole='button'
-                accessibilityLabel='Clear upcoming queue'
+                accessibilityLabel={
+                  clearArmed ? 'Tap again to clear the upcoming queue' : 'Clear upcoming queue'
+                }
                 hitSlop={10}
                 style={styles.textAction}
               >
-                <Text style={[styles.textActionLabel, { color: colors.mutedForeground }]}>
-                  Clear
+                <Text
+                  style={[
+                    styles.textActionLabel,
+                    { color: clearArmed ? colors.destructive : colors.mutedForeground },
+                  ]}
+                >
+                  {clearArmed ? 'Clear all?' : 'Clear'}
                 </Text>
               </PressableScale>
             </View>
@@ -764,6 +765,7 @@ export const QueueSheet: React.FC<{ inline?: boolean; embedded?: boolean }> = ({
     isPlaying,
     autoPlay,
     handleClearQueue,
+    clearArmed,
     shuffleQueue,
     canControl,
     toggleAutoRecommendations,

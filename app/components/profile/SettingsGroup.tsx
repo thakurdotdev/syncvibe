@@ -1,4 +1,4 @@
-import { ROW_PRESS_SCALE } from '@/lib/motion';
+import { LIST_PRESS_DELAY, ROW_PRESS_SCALE } from '@/lib/motion';
 import PressableScale from '@/components/ui/PressableScale';
 import { useTheme } from '@/context/ThemeContext';
 import { Feather, Ionicons } from '@expo/vector-icons';
@@ -69,6 +69,7 @@ export const SettingsRow = memo(function SettingsRow({
     <PressableScale
       onPress={onPress}
       scaleTo={ROW_PRESS_SCALE}
+      unstable_pressDelay={LIST_PRESS_DELAY}
       accessibilityRole='button'
       accessibilityLabel={label}
       style={styles.row}

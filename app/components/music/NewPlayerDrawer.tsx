@@ -105,10 +105,10 @@ const NewPlayerDrawer: React.FC<PlayerDrawerProps> = ({
   const handleAddToQueue = () => {
     if (isSongInQueue) {
       removeFromQueue(song.id);
-      toast('Removed from Queue');
+      toast('Removed from queue');
     } else {
       addToQueue(song);
-      toast('Added to Queue');
+      toast('Added to queue');
     }
     close();
   };
@@ -315,13 +315,11 @@ const NewPlayerDrawer: React.FC<PlayerDrawerProps> = ({
         subtitle={song.name}
         onPick={handleSendTo}
       />
-      {playlistModal && (
-        <AddToPlaylist
-          dialogOpen={playlistModal}
-          setDialogOpen={() => setPlaylistModal(false)}
-          song={song}
-        />
-      )}
+      <AddToPlaylist
+        dialogOpen={playlistModal}
+        setDialogOpen={() => setPlaylistModal(false)}
+        song={song}
+      />
     </>
   );
 };

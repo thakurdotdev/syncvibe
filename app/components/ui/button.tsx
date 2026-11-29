@@ -43,7 +43,7 @@ export const Button: React.FC<ButtonProps> = ({
   textStyle,
   ...props
 }) => {
-  const { colors, theme } = useTheme();
+  const { colors } = useTheme();
   const [isPressed, setIsPressed] = useState(false);
 
   const getVariantStyles = (
@@ -75,33 +75,21 @@ export const Button: React.FC<ButtonProps> = ({
         };
       case 'outline':
         return {
-          backgroundColor: isPressed
-            ? theme === 'light'
-              ? 'rgba(0, 0, 0, 0.03)'
-              : 'rgba(255, 255, 255, 0.05)'
-            : 'transparent',
+          backgroundColor: isPressed ? colors.hairline : 'transparent',
           color: disabled ? colors.mutedForeground : colors.primary,
           borderColor: isPressed ? colors.primary : colors.border,
           borderWidth: 1,
         };
       case 'secondary':
         return {
-          backgroundColor: disabled
-            ? colors.secondaryDisabled
-            : isPressed
-              ? colors.secondaryActive
-              : 'transparent',
+          backgroundColor: !disabled && isPressed ? colors.secondaryActive : 'transparent',
           color: colors.secondaryForeground,
           borderColor: colors.hairline,
           borderWidth: StyleSheet.hairlineWidth,
         };
       case 'ghost':
         return {
-          backgroundColor: isPressed
-            ? theme === 'light'
-              ? 'rgba(0, 0, 0, 0.03)'
-              : 'rgba(255, 255, 255, 0.05)'
-            : 'transparent',
+          backgroundColor: isPressed ? colors.hairline : 'transparent',
           color: disabled ? colors.mutedForeground : colors.primary,
         };
       case 'link':
@@ -224,7 +212,8 @@ export const Button: React.FC<ButtonProps> = ({
       paddingHorizontal: sizeStyles.paddingHorizontal,
       height: sizeStyles.height,
       width: sizeStyles.width,
-      opacity: disabled ? 0.5 : 1,
+      // Filled variants have their own disabled colours; dimming them too made them unreadable.
+      opacity: disabled && !HAS_DISABLED_COLOR[variant] ? 0.5 : 1,
       borderRadius: 12,
     },
     style,
@@ -243,14 +232,33 @@ export const Button: React.FC<ButtonProps> = ({
       }}
       style={buttonStyle}
     >
-      {/* The finished fill sits over the flat colour, which still shows while pressed. */}
-      {gloss && !disabled && !isPressed && <Gloss tone={gloss} />}
+      {/* The finished fill sits over the flat colour, which shows through while pressed. Hidden
+          rather than unmounted, so a press doesn't rebuild a gradient view each time. */}
+      {gloss && (
+        <View
+          pointerEvents='none'
+          style={[StyleSheet.absoluteFill, (disabled || isPressed) && styles.hidden]}
+        >
+          <Gloss tone={gloss} />
+        </View>
+      )}
       {renderContent(isPressed)}
     </PressableScale>
   );
 };
 
+const HAS_DISABLED_COLOR: Record<ButtonVariant, boolean> = {
+  default: true,
+  destructive: true,
+  // Its disabled colour is a fill it doesn't have when enabled, so it dims instead.
+  secondary: false,
+  outline: false,
+  ghost: false,
+  link: false,
+};
+
 const styles = StyleSheet.create({
+  hidden: { opacity: 0 },
   button: {
     flexDirection: 'row',
     justifyContent: 'center',

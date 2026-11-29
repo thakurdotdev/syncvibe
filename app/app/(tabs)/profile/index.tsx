@@ -4,6 +4,7 @@ import { ProfileIdentity } from '@/components/profile/ProfileIdentity';
 import { SettingsGroup, SettingsRow } from '@/components/profile/SettingsGroup';
 import { UpdateCard } from '@/components/profile/UpdateCard';
 import { StackHeader } from '@/components/ui/AppHeader';
+import { ConfirmSheet } from '@/components/ui/ConfirmSheet';
 import { CURRENT_APP_VERSION, useAppUpdateStore } from '@/stores/appUpdateStore';
 import { useTheme } from '@/context/ThemeContext';
 import type { ThemeChoice } from '@/theme/color';
@@ -11,7 +12,7 @@ import { useUser } from '@/context/UserContext';
 import { hasStoredSession } from '@/lib/auth-client';
 import { router } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 const THEME_NAMES: Record<ThemeChoice, string> = {
   mono: 'Mono',
@@ -30,6 +31,7 @@ export default function ProfileScreen() {
   const { colors, themePreference, palette } = useTheme();
   const isUpdateAvailable = useAppUpdateStore((s) => s.isUpdateAvailable);
   const [showDeveloper, setShowDeveloper] = useState(false);
+  const [confirmingLogout, setConfirmingLogout] = useState(false);
 
   useEffect(() => {
     hasStoredSession().then((signedIn) => {
@@ -37,19 +39,9 @@ export default function ProfileScreen() {
     });
   }, [user, getProfile]);
 
-  const confirmLogout = useCallback(() => {
-    Alert.alert('Log out?', "You'll need to sign in again to use SyncVibe.", [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Log out',
-        style: 'destructive',
-        onPress: async () => {
-          // The auth gate takes you to sign-in.
-          await logout();
-        },
-      },
-    ]);
-  }, [logout]);
+  const confirmLogout = useCallback(() => setConfirmingLogout(true), []);
+  // The auth gate takes you to sign-in.
+  const doLogout = useCallback(() => void logout(), [logout]);
 
   // Signed out only for a moment: the auth gate sends you to sign in.
   if (loading || !user) {
@@ -137,6 +129,16 @@ export default function ProfileScreen() {
       </ScrollView>
 
       <DeveloperProfileModal isVisible={showDeveloper} onClose={() => setShowDeveloper(false)} />
+      <ConfirmSheet
+        isVisible={confirmingLogout}
+        onClose={() => setConfirmingLogout(false)}
+        onConfirm={doLogout}
+        icon='log-out'
+        destructive
+        title='Log out?'
+        description="You'll need to sign in again to use SyncVibe on this phone."
+        confirmLabel='Log out'
+      />
     </View>
   );
 }

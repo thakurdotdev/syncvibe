@@ -100,16 +100,15 @@ export const HeaderIconButton = memo(function HeaderIconButton({
   tone?: 'default' | 'primary' | 'overlay' | 'plain';
   children?: ReactNode;
 }) {
-  const { colors, theme } = useTheme();
+  const { colors } = useTheme();
   const bg =
     tone === 'primary'
       ? colors.primary
       : tone === 'plain'
         ? 'transparent'
         : tone === 'overlay'
-          ? theme === 'dark'
-            ? 'rgba(0,0,0,0.35)'
-            : 'rgba(255,255,255,0.7)'
+          ? // The page's own colour, see-through: readable over artwork in every palette.
+            alpha(colors.background, 0.7)
           : colors.raised;
   const fg = tone === 'primary' ? colors.primaryForeground : colors.foreground;
 

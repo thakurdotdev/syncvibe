@@ -1,4 +1,3 @@
-import { useGroupMusic } from '@/context/GroupMusicContext';
 import {
   IMAGE_FADE_MS,
   LIST_PRESS_DELAY,
@@ -7,13 +6,12 @@ import {
   SPRING_PRESS,
 } from '@/lib/motion';
 import { useTheme } from '@/context/ThemeContext';
+import { alpha } from '@/lib/color';
 import { usePlayerStore, useSongPlaybackState } from '@/stores/playerStore';
 import { Album, Artist, Playlist } from '@/types/music';
 import { Song } from '@/types/song';
 import { convertToHttps, ensureHttpsForSongUrls } from '@/utils/getHttpsUrls';
 import { Ionicons } from '@expo/vector-icons';
-import { useTrackProgress } from '@/hooks/useTrackProgress';
-import { usePlayerProgress } from '@/hooks/usePlayerProgress';
 import { router } from 'expo-router';
 import { usePrefetchDetails } from '@/queries/useMusic';
 import { memo, default as React, useCallback, useEffect, useMemo, useState } from 'react';
@@ -55,12 +53,6 @@ interface ArtistCardProps {
   onPress?: () => void | Promise<void>;
   onLongPress?: () => void | Promise<void>;
 }
-
-const formatTime = (time: number) => {
-  const minutes = Math.floor(time / 60);
-  const seconds = Math.floor(time % 60);
-  return `${minutes}:${seconds < 10 ? '0' : ''}${seconds}`;
-};
 
 interface CustomSliderProps {
   value: number;
@@ -221,8 +213,7 @@ export const SongCard = memo(
     onRemoveFromPlaylist,
   }: SongCardProps & { disableOnLongPress?: boolean; onRemoveFromPlaylist?: () => void }) => {
     const { isCurrentSong, isPlaying } = useSongPlaybackState(song.id);
-    const { colors, theme } = useTheme();
-    const isDark = theme === 'dark';
+    const { colors } = useTheme();
 
     const [playerDrawerOpen, setPlayerDrawerOpen] = useState(false);
 
@@ -242,73 +233,50 @@ export const SongCard = memo(
     }, []);
 
     return (
-      <View style={{ marginVertical: 2 }}>
+      <View style={rowStyles.wrap}>
         <PressableScale
           onPress={handlePress}
           onLongPress={disableOnLongPress ? undefined : handleLongPress}
           delayLongPress={350}
           unstable_pressDelay={LIST_PRESS_DELAY}
           scaleTo={ROW_PRESS_SCALE}
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            paddingVertical: 7,
-            paddingHorizontal: 8,
-            borderRadius: 12,
-            backgroundColor: isCurrentSong ? `${colors.primary}14` : 'transparent',
-          }}
+          style={[rowStyles.row, isCurrentSong && { backgroundColor: alpha(colors.primary, 0.08) }]}
         >
           <View
-            style={{
-              width: 46,
-              height: 46,
-              borderRadius: 8,
-              overflow: 'hidden',
-              backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.04)',
-              borderWidth: 1,
-              borderColor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)',
-            }}
+            style={[
+              rowStyles.cover,
+              { backgroundColor: colors.raised, borderColor: colors.hairline },
+            ]}
           >
             <CachedImage
               {...coverProps(coverUrl(song.image, 1))}
-              style={{ width: '100%', height: '100%' }}
+              style={rowStyles.coverImage}
               alt='Song cover'
             />
             {isCurrentSong && (
-              <View
-                style={{
-                  ...StyleSheet.absoluteFill,
-                  backgroundColor: 'rgba(0,0,0,0.45)',
-                  justifyContent: 'center',
-                  alignItems: 'center',
-                }}
-              >
+              // On the cover art, so white on a dark scrim whatever the theme.
+              <View style={rowStyles.scrim}>
                 <Ionicons name={isPlaying ? 'pause' : 'play'} size={18} color='#fff' />
               </View>
             )}
           </View>
 
-          <View style={{ flex: 1, paddingHorizontal: 12, justifyContent: 'center' }}>
+          <View style={rowStyles.text}>
             <Text
-              style={{
-                color: isCurrentSong ? colors.primary : colors.foreground,
-                fontWeight: '600',
-                fontSize: 14.5,
-                letterSpacing: -0.2,
-              }}
+              style={[
+                rowStyles.title,
+                { color: isCurrentSong ? colors.primary : colors.foreground },
+              ]}
               numberOfLines={1}
             >
               {song.name}
             </Text>
-            <Text
-              style={{ color: colors.mutedForeground, fontSize: 12.5, marginTop: 2 }}
-              numberOfLines={1}
-            >
+            <Text style={[rowStyles.subtitle, { color: colors.mutedForeground }]} numberOfLines={1}>
               {song.subtitle || song.artist_map?.artists?.[0]?.name}
             </Text>
           </View>
 
-          <View style={{ paddingRight: 4, justifyContent: 'center' }}>
+          <View style={rowStyles.trailing}>
             <Ionicons
               name={isCurrentSong ? (isPlaying ? 'pause-circle' : 'play-circle') : 'play-outline'}
               size={22}
@@ -511,6 +479,35 @@ export const ArtistCard = memo(
   }
 );
 
+const rowStyles = StyleSheet.create({
+  wrap: { marginVertical: 2 },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 7,
+    paddingHorizontal: 8,
+    borderRadius: 12,
+  },
+  cover: {
+    width: 46,
+    height: 46,
+    borderRadius: 8,
+    overflow: 'hidden',
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  coverImage: { width: '100%', height: '100%' },
+  scrim: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  text: { flex: 1, paddingHorizontal: 12, justifyContent: 'center' },
+  title: { fontWeight: '600', fontSize: 14.5, letterSpacing: -0.2 },
+  subtitle: { fontSize: 12.5, marginTop: 2 },
+  trailing: { paddingRight: 4, justifyContent: 'center' },
+});
+
 const cardStyles = StyleSheet.create({
   cover: { width: '100%', aspectRatio: 1, borderRadius: 8 },
   text: { marginTop: 8, gap: 1 },
@@ -535,88 +532,5 @@ const cardStyles = StyleSheet.create({
     letterSpacing: -0.15,
     lineHeight: 17,
     textAlign: 'center',
-  },
-});
-
-export const ProgressBar = memo(() => {
-  const { colors } = useTheme();
-  const { position, duration } = usePlayerProgress();
-
-  const progressPercent = duration > 0 ? (position / duration) * 100 : 0;
-
-  return (
-    <View
-      style={{
-        width: '100%',
-        overflow: 'hidden',
-        borderRadius: 2,
-        height: 3,
-        backgroundColor: 'transparent',
-      }}
-    >
-      <View
-        style={{
-          height: '100%',
-          width: `${Math.min(100, progressPercent)}%`,
-          backgroundColor: colors.primary,
-          borderRadius: 2,
-        }}
-      />
-    </View>
-  );
-});
-
-export const GroupSongControls = memo(() => {
-  const { position, duration } = useTrackProgress();
-  const { handleSeek } = useGroupMusic();
-
-  return (
-    <View className='w-full py-4'>
-      <View className='flex-row items-center'>
-        <CustomSlider
-          value={position}
-          maxValue={duration}
-          onSeek={handleSeek}
-          trackColor='#fff'
-          inactiveTrackColor='rgba(127, 127, 127, 0.2)'
-          thumbSize={12}
-          trackHeight={4}
-        />
-      </View>
-      <View className='flex-row justify-between'>
-        <Text style={styles.timeText}>{formatTime(position)}</Text>
-        <Text style={styles.timeText}>{formatTime(duration)}</Text>
-      </View>
-    </View>
-  );
-});
-
-const styles = StyleSheet.create({
-  timeText: {
-    fontSize: 12,
-    color: '#6b7280',
-    width: 40,
-    textAlign: 'center',
-  },
-  slider: {
-    flex: 1,
-    height: 40,
-  },
-  sliderContainer: {
-    borderRadius: 8,
-  },
-  controls: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  playButton: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: '#ffffff',
-    marginHorizontal: 24,
   },
 });
