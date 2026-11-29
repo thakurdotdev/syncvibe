@@ -7,7 +7,6 @@ import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
-import android.os.Bundle
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import expo.modules.kotlin.exception.CodedException
@@ -24,40 +23,29 @@ private const val APK_MIME_TYPE = "application/vnd.android.package-archive"
 private const val UPDATES_DIR = "updates"
 private const val HASH_BUFFER_BYTES = 64 * 1024
 
-private class UpdateStorageUnavailableException :
-  CodedException(message = "External app storage is not available")
-
 private class UpdateFileMissingException :
   CodedException(message = "The downloaded update is no longer on this device")
 
 /**
- * Downloads the update through the system DownloadManager and hands it to the system installer.
+ * Where the update's APK goes, whether it is the right file, and handing it to Android's installer.
  *
- * The download runs in the system's own process, so a 150 MB APK costs this app no memory, keeps
- * going when the app is closed, and shows the system's progress notification. Hashing reads the
- * file through one small buffer. Nothing here loads the APK into memory.
+ * The app downloads the APK itself (stores/appUpdateStore, expo-file-system) into its own files
+ * folder. It used Android's DownloadManager until 1.34.0, but on some phones (Android 17 among
+ * them) the system kept those downloads queued and never started them, while the same link
+ * downloaded fine in a browser. Hashing reads the file through one small buffer: nothing here
+ * loads the APK into memory.
  */
 class AppUpdaterModule : Module() {
   private val context: Context
     get() = appContext.reactContext ?: throw Exceptions.ReactContextLost()
 
-  private val downloadManager: DownloadManager
-    get() = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-
   override fun definition() = ModuleDefinition {
     Name("AppUpdater")
 
-    AsyncFunction("startDownload") { url: String, version: String, title: String ->
-      enqueueDownload(url, version, title)
-    }
-
-    AsyncFunction("getDownload") { id: Long ->
-      queryDownload(id)
-    }
-
-    AsyncFunction("removeDownload") { id: Long ->
-      downloadManager.remove(id)
-      Unit
+    // A file:// address for expo-file-system to download the APK to: in the app's own files
+    // folder, which it may write to, and which the installer reads through this module's provider.
+    AsyncFunction("apkUri") { version: String ->
+      Uri.fromFile(apkFile(version)).toString()
     }
 
     AsyncFunction("verify") Coroutine { version: String, sha256: String?, size: Long? ->
@@ -91,71 +79,32 @@ class AppUpdaterModule : Module() {
     AsyncFunction("cleanup") Coroutine { ->
       withContext(Dispatchers.IO) {
         updatesDir().listFiles()?.forEach { it.delete() }
-        // Where versions before this module kept their APKs. Nothing else ever removed those.
-        File(context.filesDir, UPDATES_DIR).deleteRecursively()
+        // Where 1.34.0 and before had DownloadManager put them, and any of its downloads still
+        // queued: a stuck one would otherwise wait in the system's list for good.
+        context.getExternalFilesDir(UPDATES_DIR)?.deleteRecursively()
+        // A phone whose download service is off or broken can throw here: nothing to clear then.
+        runCatching { removeSystemDownloads() }
       }
       Unit
     }
   }
 
-  private fun updatesDir(): File =
-    context.getExternalFilesDir(UPDATES_DIR) ?: throw UpdateStorageUnavailableException()
+  private fun updatesDir(): File = File(context.filesDir, UPDATES_DIR).apply { mkdirs() }
 
   private fun apkName(version: String) =
     "SyncVibe-${version.replace(Regex("[^0-9A-Za-z._-]"), "_")}.apk"
 
   private fun apkFile(version: String) = File(updatesDir(), apkName(version))
 
-  private fun enqueueDownload(url: String, version: String, title: String): Long {
-    // Every download this app has left with the system goes first: a stuck or forgotten one (from
-    // an earlier try, or an app killed mid-start) can hold a new one in "queued" indefinitely. The
-    // updater is this app's only user of DownloadManager, and a query sees only this app's rows.
-    removeAllDownloads()
-    // DownloadManager writes to "name-1.apk" when the name is taken, and installs look for the name.
-    updatesDir().listFiles()?.forEach { it.delete() }
-    val request = DownloadManager.Request(Uri.parse(url))
-      .setTitle(title)
-      .setMimeType(APK_MIME_TYPE)
-      .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
-      .setAllowedOverMetered(true)
-      .setAllowedOverRoaming(true)
-      .setDestinationInExternalFilesDir(context, UPDATES_DIR, apkName(version))
-    return downloadManager.enqueue(request)
-  }
-
-  private fun removeAllDownloads() {
+  /** This app's downloads in the system's DownloadManager, from versions that used it. */
+  private fun removeSystemDownloads() {
+    val downloadManager = context.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager ?: return
     val ids = mutableListOf<Long>()
     downloadManager.query(DownloadManager.Query())?.use { cursor ->
       val column = cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_ID)
       while (cursor.moveToNext()) ids.add(cursor.getLong(column))
     }
     if (ids.isNotEmpty()) downloadManager.remove(*ids.toLongArray())
-  }
-
-  private fun queryDownload(id: Long): Bundle? {
-    val cursor = downloadManager.query(DownloadManager.Query().setFilterById(id)) ?: return null
-    return cursor.use {
-      if (!it.moveToFirst()) return@use null
-      val status = when (it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))) {
-        DownloadManager.STATUS_RUNNING -> "running"
-        DownloadManager.STATUS_PAUSED -> "paused"
-        DownloadManager.STATUS_SUCCESSFUL -> "successful"
-        DownloadManager.STATUS_FAILED -> "failed"
-        else -> "pending"
-      }
-      Bundle().apply {
-        putString("status", status)
-        putDouble(
-          "bytesDownloaded",
-          it.getLong(it.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)).toDouble()
-        )
-        putDouble(
-          "totalBytes",
-          it.getLong(it.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)).toDouble()
-        )
-        putInt("reason", it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON)))
-      }
-    }
   }
 
   private fun verifyApk(version: String, sha256: String?, size: Long?): String {

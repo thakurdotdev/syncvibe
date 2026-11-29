@@ -1,16 +1,5 @@
 import { requireOptionalNativeModule } from 'expo';
 
-export type DownloadStatus = 'pending' | 'running' | 'paused' | 'successful' | 'failed';
-
-export interface DownloadInfo {
-  status: DownloadStatus;
-  bytesDownloaded: number;
-  /** -1 until the server has answered. */
-  totalBytes: number;
-  /** DownloadManager's COLUMN_REASON: why it is paused or failed. */
-  reason: number;
-}
-
 export type VerifyResult =
   | 'ok'
   | 'missing'
@@ -22,14 +11,13 @@ export type VerifyResult =
   | 'downgrade';
 
 interface AppUpdaterNative {
-  startDownload(url: string, version: string, title: string): Promise<number>;
-  /** Null when the system no longer knows the download, e.g. it was removed from Downloads. */
-  getDownload(id: number): Promise<DownloadInfo | null>;
-  removeDownload(id: number): Promise<void>;
+  /** Where to download a version's APK to, as a file:// address in the app's own files. */
+  apkUri(version: string): Promise<string>;
   verify(version: string, sha256: string | null, size: number | null): Promise<VerifyResult>;
   canInstall(): Promise<boolean>;
   openInstallSettings(): Promise<void>;
   install(version: string): Promise<void>;
+  /** Removes downloaded APKs, and any download older versions left queued with the system. */
   cleanup(): Promise<void>;
 }
 

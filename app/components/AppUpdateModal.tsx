@@ -101,15 +101,14 @@ const SheetButton = ({ label, onPress, primary }: SheetButtonProps) => {
 
 /**
  * The update flow, from "there's a new version" to Android's installer. A short sheet the app can
- * sit behind: closing it never stops the download, which belongs to the system. A critical update
- * is the one case it can't be closed.
+ * sit behind: closing it never stops the download, which runs until it's done or cancelled. A
+ * critical update is the one case it can't be closed.
  */
 export const AppUpdateModal: React.FC = () => {
   const { colors } = useTheme();
   const latest = useAppUpdateStore((s) => s.latest);
   const phase = useAppUpdateStore((s) => s.phase);
   const sheetVisible = useAppUpdateStore((s) => s.sheetVisible);
-  const waitingForNetwork = useAppUpdateStore((s) => s.waitingForNetwork);
   const stalled = useAppUpdateStore((s) => s.stalled);
   const errorMessage = useAppUpdateStore((s) => s.errorMessage);
 
@@ -124,13 +123,11 @@ export const AppUpdateModal: React.FC = () => {
     idle: { title: critical ? 'Update required' : 'Update available', subtitle: details },
     downloading: {
       title: 'Downloading update',
-      subtitle: waitingForNetwork
-        ? 'Waiting for a connection…'
-        : stalled
-          ? "Android's downloader hasn't started it. You can get it from the browser instead."
-          : critical
-            ? 'This takes a minute or two.'
-            : 'You can keep using SyncVibe.',
+      subtitle: stalled
+        ? "It isn't moving. Check your connection, or get it from the browser instead."
+        : critical
+          ? 'This takes a minute or two.'
+          : 'You can keep using SyncVibe while it downloads.',
     },
     verifying: { title: 'Checking the download', subtitle: 'This only takes a moment.' },
     ready: { title: 'Ready to install', subtitle: 'Android will ask you to confirm.' },
