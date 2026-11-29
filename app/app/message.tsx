@@ -49,11 +49,7 @@ import {
 } from '@/lib/chatFiles';
 import { putConversationOnScreen, registerConversationScreen } from '@/lib/chatScreen';
 import { traceMark, traceStart } from '@/lib/perfTrace';
-import {
-  BUTTON_PRESS_SCALE,
-  EASE_OUT,
-  SHEET_CLOSE_WAIT_MS as SHEET_CLOSE_MS,
-} from '@/lib/motion';
+import { BUTTON_PRESS_SCALE, EASE_OUT, SHEET_CLOSE_WAIT_MS as SHEET_CLOSE_MS } from '@/lib/motion';
 import {
   messageStatus,
   previewOf,
