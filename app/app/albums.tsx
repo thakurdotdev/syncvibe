@@ -23,6 +23,7 @@ import {
   type ChipArtist,
 } from '@/components/music/detail/Hero';
 import { TrackRow } from '@/components/music/detail/TrackRow';
+import { SaveAsPlaylist } from '@/components/music/detail/SaveAsPlaylist';
 import { useCollection, useRoomAction } from '@/components/music/detail/useCollection';
 import { useTheme } from '@/context/ThemeContext';
 import { useAlbumDetails } from '@/queries/useMusic';
@@ -84,6 +85,7 @@ export default function AlbumScreen() {
       title={album.name}
       backdrop={cover}
       collection={collection}
+      headerRight={<SaveAsPlaylist songs={songs} name={cleanText(album.name)} />}
       data={songs}
       renderItem={renderItem}
       keyExtractor={keyOf}

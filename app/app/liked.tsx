@@ -8,6 +8,7 @@ import {
 import { mosaicOf, runtime, songCount } from '@/components/music/detail/format';
 import { DisplayTitle, Kicker, MetaLine, Rise, SleeveHero } from '@/components/music/detail/Hero';
 import { TrackRow } from '@/components/music/detail/TrackRow';
+import { SaveAsPlaylist } from '@/components/music/detail/SaveAsPlaylist';
 import { useCollection, useRoomAction } from '@/components/music/detail/useCollection';
 import { useTheme } from '@/context/ThemeContext';
 import { useLikedSongs } from '@/queries/usePersonal';
@@ -62,6 +63,7 @@ export default function LikedSongsScreen() {
       title='Liked songs'
       backdrop={mosaicOf(songs)[0]}
       collection={collection}
+      headerRight={<SaveAsPlaylist songs={songs} name='Liked songs' />}
       data={songs}
       renderItem={renderItem}
       keyExtractor={keyOf}
