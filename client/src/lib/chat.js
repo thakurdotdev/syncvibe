@@ -570,6 +570,8 @@ export const markRead = (conversationId) => {
   const conversation = state.conversations.find((c) => c.id === conversationId);
   const thread = state.threads[conversationId];
   if (!conversation || !thread) return;
+  // Opened it again: "marked unread" has done its job, even with nothing new to read.
+  if (conversation.markedUnread) setMarkedUnread(conversationId, false).catch(() => {});
 
   const lastSeen = thread.messages.findLast((m) => m.id != null && m.senderId !== state.meId);
   if (!lastSeen || lastSeen.id <= conversation.myLastReadMessageId) return;
@@ -678,6 +680,67 @@ export const setBlocked = async (conversationId, blocked) => {
   }
   store().setConversationSettings(conversationId, { blocked });
 };
+
+// ── Your list: pinned, archived, marked unread ─────────────────────────────
+
+export const MAX_PINNED = 3;
+
+/**
+ * Changes how the conversation sits in your list. Shown at once and put back on failure; the
+ * server's answer is what stays, so a refused pin (already three) leaves it unpinned.
+ */
+const changeListSettings = async (conversationId, path, body, shown, fallback) => {
+  const before = store().conversations.find((c) => c.id === conversationId);
+  store().setConversationSettings(conversationId, shown);
+  try {
+    const { data } = await http.put(`/conversations/${conversationId}/${path}`, body);
+    store().setConversationSettings(conversationId, data);
+  } catch (error) {
+    if (before) {
+      store().setConversationSettings(conversationId, {
+        pinnedAt: before.pinnedAt ?? null,
+        archived: Boolean(before.archived),
+        markedUnread: Boolean(before.markedUnread),
+      });
+    }
+    throw httpError(error, fallback);
+  }
+};
+
+export const setPinned = (conversationId, pinned) => {
+  if (pinned) {
+    const count = store().conversations.filter((c) => c.pinnedAt && c.id !== conversationId).length;
+    if (count >= MAX_PINNED) {
+      return Promise.reject(new ChatError('FORBIDDEN', `You can pin up to ${MAX_PINNED} chats`));
+    }
+  }
+  return changeListSettings(
+    conversationId,
+    'pin',
+    { pinned },
+    pinned ? { pinnedAt: new Date().toISOString(), archived: false } : { pinnedAt: null },
+    pinned ? "Couldn't pin the chat" : "Couldn't unpin the chat"
+  );
+};
+
+/** Archiving also unpins, as the server does. */
+export const setArchived = (conversationId, archived) =>
+  changeListSettings(
+    conversationId,
+    'archive',
+    { archived },
+    archived ? { archived, pinnedAt: null } : { archived },
+    archived ? "Couldn't archive the chat" : "Couldn't unarchive the chat"
+  );
+
+export const setMarkedUnread = (conversationId, unread) =>
+  changeListSettings(
+    conversationId,
+    'unread',
+    { unread },
+    { markedUnread: unread },
+    unread ? "Couldn't mark it unread" : "Couldn't mark it read"
+  );
 
 const typingSent = new Map();
 
