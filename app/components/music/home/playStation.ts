@@ -36,11 +36,11 @@ export const playStationFrom = async (songs: Song[], index: number) => {
     const ready = firstMissing < 0 ? rest : rest.slice(0, firstMissing);
     const later = firstMissing < 0 ? [] : rest.slice(firstMissing);
 
-    // Starts the song first, as a queue of its own. Setting the queue before it starts would ask
-    // for recommendations based on whatever was playing before.
-    usePlayerStore.setState({ playlist: [], originalPlaylist: [] });
-    usePlayerStore.getState().playSong(first);
-    usePlayerStore.getState().addToQueue(ready);
+    // One list, then the song, back to back: the shared player sends them as one `load`, so the
+    // song you tap starts this queue even if it was already in the old one.
+    const { setPlaylist, playSong } = usePlayerStore.getState();
+    setPlaylist([first, ...ready]);
+    playSong(first);
 
     if (later.length) {
       const fetched = await Promise.allSettled(
