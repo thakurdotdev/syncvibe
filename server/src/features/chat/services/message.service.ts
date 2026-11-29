@@ -26,6 +26,8 @@ import {
   parseOptionalId,
   parsePageSize,
   parseSearch,
+  parseSharedKind,
+  type SharedKind,
 } from '../chat.validation';
 import {
   isStoredFile,
@@ -433,6 +435,68 @@ export const searchMessages = async (
     limit: SEARCH_LIMIT,
   });
   return { messages: await presentMessages(found) };
+};
+
+const SHARED_PAGE_SIZE = 60;
+
+/** Which messages each of a chat's info tabs lists. GIFs aren't media here; they're replies. */
+const sharedWhere = (kind: SharedKind) => {
+  const fileKind = sequelize.literal("attachment->>'kind'");
+  switch (kind) {
+    case 'media':
+      return {
+        [Op.or]: [
+          { type: 'image' },
+          { type: 'file', [Op.and]: [sequelize.where(fileKind, 'video')] },
+        ],
+      };
+    case 'songs':
+      return { type: 'song' };
+    case 'links':
+      return {
+        type: 'text',
+        [Op.or]: [
+          sequelize.where(sequelize.literal("meta->'link'"), Op.ne, null),
+          { body: { [Op.iRegexp]: 'https?://' } },
+        ],
+      };
+    case 'files':
+      return {
+        type: 'file',
+        [Op.and]: [sequelize.where(fileKind, { [Op.in]: ['audio', 'file'] })],
+      };
+  }
+};
+
+/**
+ * What has been shared in a conversation, for its info page: photos and videos, songs, links or
+ * files (voice messages among them). Newest first, a page at a time, without what you deleted.
+ */
+export const listShared = async (
+  userId: number,
+  conversationIdInput: unknown,
+  query: { kind?: unknown; before?: unknown }
+): Promise<{ messages: MessageDto[]; hasMore: boolean }> => {
+  const conversationId = parseId(conversationIdInput, 'conversationId');
+  const kind = parseSharedKind(query.kind);
+  const before = parseOptionalId(query.before, 'before');
+  await requireMembers(conversationId, userId);
+  const cleared = await clearedUpTo(conversationId, userId);
+
+  const found = await Message.findAll({
+    where: {
+      conversationId,
+      deletedAt: null,
+      id: { [Op.gt]: cleared, ...(before ? { [Op.lt]: before } : {}) },
+      ...sharedWhere(kind),
+    },
+    order: [['id', 'DESC']],
+    limit: SHARED_PAGE_SIZE + 1,
+  });
+  return {
+    messages: await presentMessages(found.slice(0, SHARED_PAGE_SIZE)),
+    hasMore: found.length > SHARED_PAGE_SIZE,
+  };
 };
 
 // ── Changing a message ──────────────────────────────────────────────────────

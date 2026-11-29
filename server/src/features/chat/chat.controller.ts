@@ -15,6 +15,7 @@ import { listPins } from './services/pin.service';
 import {
   confirmDelivered,
   listMessages,
+  listShared,
   markRead,
   searchMessages,
   sendMessage,
@@ -134,6 +135,11 @@ export const getStarred = respond((req) => listStarred(req.user!.userid));
 /** Stars or unstars a message: `{ starred }`. */
 export const putStarred = respond((req) =>
   setStarred(req.user!.userid, req.params.messageId, asObject(req.body).starred)
+);
+
+/** Photos and videos, songs, links or files shared in the conversation: `?kind=&before=`. */
+export const getShared = respond((req) =>
+  listShared(req.user!.userid, req.params.conversationId, req.query)
 );
 
 /** The conversation's pinned messages, the latest pinned first. */
