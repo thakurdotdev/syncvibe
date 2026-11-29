@@ -7,6 +7,7 @@ import { StackHeader } from '@/components/ui/AppHeader';
 import { CachedImage } from '@/components/ui/CachedImage';
 import { ConfirmSheet } from '@/components/ui/ConfirmSheet';
 import PressableScale from '@/components/ui/PressableScale';
+import { Button } from '@/components/ui/button';
 import { Segmented, type SegmentOption } from '@/components/ui/Segmented';
 import Toggle from '@/components/ui/Toggle';
 import { useTheme } from '@/context/ThemeContext';
@@ -16,6 +17,7 @@ import {
   clearConversation,
   freshAttachment,
   loadShared,
+  loadSharedSongs,
   setBlocked,
   setMuted,
   type SharedKind,
@@ -26,10 +28,11 @@ import { songArtists, songCoverOf } from '@/lib/chatSongs';
 import { LIST_PRESS_DELAY, ROW_PRESS_SCALE } from '@/lib/motion';
 import { selectConversation, useChatStore, type ChatMessage } from '@/stores/chatStore';
 import { useMediaStore } from '@/stores/mediaStore';
-import { usePlayerControls } from '@/stores/playerStore';
 import { getOptimizedImageUrl } from '@/utils/Cloudinary';
 import { Ionicons } from '@expo/vector-icons';
-import { useInfiniteQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { useCollection } from '@/components/music/detail/useCollection';
+import type { Song } from '@/types/song';
 import * as WebBrowser from 'expo-web-browser';
 import { router, useLocalSearchParams } from 'expo-router';
 import React, { useCallback, useMemo, useState } from 'react';
@@ -67,14 +70,17 @@ const formatDay = (iso: string) =>
 const firstLink = (message: ChatMessage) =>
   message.link?.url ?? /https?:\/\/\S+/i.exec(message.body ?? '')?.[0] ?? null;
 
-type Row = { key: string; items: ChatMessage[] };
+/** A grid row of media, one shared item, or (Songs) one of "Our songs" at its place in the list. */
+type Row = { key: string; items: ChatMessage[]; songIndex?: number };
 
 /** Goes back to the chat underneath, at this message. */
-const showInChat = (message: ChatMessage) => {
+const showInChat = (message: { conversationId: number; id: number | null }) => {
   if (message.id == null) return;
   useChatStore.getState().requestJump(message.conversationId, message.id);
   router.back();
 };
+
+const NO_SONGS: Song[] = [];
 
 /**
  * Everything about one chat: who it's with, its settings (mute, saving to the gallery), what's
@@ -90,7 +96,6 @@ export default function ChatInfoScreen() {
   const isOnline = useChatStore((s) =>
     Boolean(conversation && s.presence[conversation.peer.userid])
   );
-  const { playSong } = usePlayerControls();
   const listenTogether = useListenTogether();
 
   const [tab, setTab] = useState<SharedKind>('media');
@@ -128,8 +133,20 @@ export default function ChatInfoScreen() {
     queryFn: ({ pageParam }) => loadShared(conversationId, tab, pageParam),
     initialPageParam: null as number | null,
     getNextPageParam: (last) => (last.hasMore ? (last.messages.at(-1)?.id ?? null) : null),
-    enabled: Number.isFinite(conversationId),
+    enabled: Number.isFinite(conversationId) && tab !== 'songs',
   });
+  // Songs are "Our songs": each one once, playable as a list.
+  const ourSongs = useQuery({
+    queryKey: ['chat', 'our-songs', conversationId],
+    queryFn: () => loadSharedSongs(conversationId),
+    enabled: Number.isFinite(conversationId) && tab === 'songs',
+  });
+  const songList = useMemo(
+    () => ourSongs.data?.map((entry) => entry.song) ?? NO_SONGS,
+    [ourSongs.data]
+  );
+  const collection = useCollection(songList);
+  const listQuery = tab === 'songs' ? ourSongs : shared;
   const messages = useMemo(
     () => shared.data?.pages.flatMap((page) => page.messages) ?? [],
     [shared.data]
@@ -137,6 +154,13 @@ export default function ChatInfoScreen() {
 
   // Media lays out as a grid: rows of three.
   const rows = useMemo<Row[]>(() => {
+    if (tab === 'songs') {
+      return (ourSongs.data ?? []).map((entry, index) => ({
+        key: `song-${entry.song.id}`,
+        items: [],
+        songIndex: index,
+      }));
+    }
     if (tab !== 'media') return messages.map((m) => ({ key: m.clientId, items: [m] }));
     const grid: Row[] = [];
     for (let i = 0; i < messages.length; i += GRID_COLUMNS) {
@@ -144,7 +168,7 @@ export default function ChatInfoScreen() {
       grid.push({ key: items[0].clientId, items });
     }
     return grid;
-  }, [messages, tab]);
+  }, [messages, tab, ourSongs.data]);
 
   const photos = useMemo(
     () => messages.filter((m) => m.attachment?.url && (m.attachment.kind ?? 'image') === 'image'),
@@ -227,34 +251,41 @@ export default function ChatInfoScreen() {
         );
       }
 
-      const m = item.items[0];
-      const fromWho = m.senderId === meId ? 'You' : firstName;
-      if (tab === 'songs' && m.song) {
-        const artists = songArtists(m.song);
+      if (tab === 'songs' && item.songIndex != null) {
+        const entry = ourSongs.data?.[item.songIndex];
+        if (!entry) return null;
+        const artists = songArtists(entry.song);
+        const sharer = entry.sharedBy === meId ? 'You' : firstName;
         return (
           <PressableScale
-            onPress={() => playSong(m.song!)}
-            onLongPress={() => showInChat(m)}
+            onPress={() => void collection.playAt(item.songIndex!)}
+            onLongPress={() => showInChat({ conversationId, id: entry.messageId })}
             scaleTo={ROW_PRESS_SCALE}
             unstable_pressDelay={LIST_PRESS_DELAY}
             accessibilityRole='button'
-            accessibilityLabel={`${m.song.name}${artists ? ` by ${artists}` : ''}. Tap to play, hold to show it in the chat`}
+            accessibilityLabel={`${entry.song.name}${artists ? ` by ${artists}` : ''}. Tap to play from here, hold to show it in the chat`}
             style={styles.row}
           >
             <View style={[styles.cover, { backgroundColor: colors.raised }]}>
-              <CachedImage source={{ uri: songCoverOf(m.song) }} style={StyleSheet.absoluteFill} />
+              <CachedImage
+                source={{ uri: songCoverOf(entry.song) }}
+                style={StyleSheet.absoluteFill}
+              />
             </View>
             <View style={styles.rowText}>
               <Text style={[styles.rowTitle, { color: colors.foreground }]} numberOfLines={1}>
-                {m.song.name}
+                {entry.song.name}
               </Text>
               <Text style={[styles.rowDetail, { color: colors.mutedForeground }]} numberOfLines={1}>
-                {[artists, `${fromWho} · ${formatDay(m.createdAt)}`].filter(Boolean).join(' · ')}
+                {[artists, `${sharer} · ${formatDay(entry.sharedAt)}`].filter(Boolean).join(' · ')}
               </Text>
             </View>
           </PressableScale>
         );
       }
+
+      const m = item.items[0];
+      const fromWho = m.senderId === meId ? 'You' : firstName;
       if (tab === 'links') {
         const url = firstLink(m);
         let host = '';
@@ -319,7 +350,7 @@ export default function ChatInfoScreen() {
         </PressableScale>
       );
     },
-    [tab, meId, firstName, colors, tile, openMedia, playSong]
+    [tab, meId, firstName, colors, tile, openMedia, ourSongs.data, collection, conversationId]
   );
 
   if (!conversation) {
@@ -413,6 +444,27 @@ export default function ChatInfoScreen() {
           accessibilityLabel='What has been shared'
         />
       </View>
+      {tab === 'songs' && songList.length > 0 ? (
+        <View style={styles.ourSongs}>
+          <View style={styles.rowText}>
+            <Text style={[styles.ourTitle, { color: colors.foreground }]}>Our songs</Text>
+            <Text style={[styles.rowDetail, { color: colors.mutedForeground }]}>
+              {songList.length === 1 ? '1 song' : `${songList.length} songs`} you've shared
+            </Text>
+          </View>
+          <Button
+            size='sm'
+            variant='secondary'
+            onPress={collection.shuffle}
+            accessibilityLabel='Shuffle our songs'
+          >
+            Shuffle
+          </Button>
+          <Button size='sm' onPress={collection.toggle}>
+            {collection.playing ? 'Pause' : 'Play'}
+          </Button>
+        </View>
+      ) : null}
     </View>
   );
 
@@ -463,20 +515,22 @@ export default function ChatInfoScreen() {
         ListHeaderComponent={header}
         ListFooterComponent={footer}
         ListEmptyComponent={
-          shared.isPending ? (
+          listQuery.isPending ? (
             <ActivityIndicator style={styles.more} color={colors.mutedForeground} />
           ) : (
             <Text style={[styles.empty, { color: colors.mutedForeground }]}>
-              {shared.isError ? "Couldn't load this. Pull down to try again." : EMPTY[tab]}
+              {listQuery.isError ? "Couldn't load this. Pull down to try again." : EMPTY[tab]}
             </Text>
           )
         }
         onEndReached={() => {
-          if (shared.hasNextPage && !shared.isFetchingNextPage) void shared.fetchNextPage();
+          if (tab !== 'songs' && shared.hasNextPage && !shared.isFetchingNextPage) {
+            void shared.fetchNextPage();
+          }
         }}
         onEndReachedThreshold={0.5}
-        refreshing={shared.isRefetching && !shared.isFetchingNextPage}
-        onRefresh={() => void shared.refetch()}
+        refreshing={listQuery.isRefetching && !shared.isFetchingNextPage}
+        onRefresh={() => void listQuery.refetch()}
         contentContainerStyle={{ paddingBottom: DECK_CLEARANCE }}
         showsVerticalScrollIndicator={false}
       />
@@ -565,4 +619,12 @@ const styles = StyleSheet.create({
   empty: { fontSize: 14, textAlign: 'center', paddingHorizontal: 32, paddingVertical: 28 },
   more: { paddingVertical: 20 },
   footer: { paddingTop: 16 },
+  ourSongs: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: SIDE,
+    paddingBottom: 8,
+  },
+  ourTitle: { fontSize: 16, fontWeight: '600' },
 });

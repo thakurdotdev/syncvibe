@@ -644,6 +644,22 @@ export const loadShared = async (
   return data;
 };
 
+/** A song shared in a conversation: the latest time it was, and by whom. */
+export interface SharedSong {
+  song: Song;
+  messageId: number;
+  sharedBy: number;
+  sharedAt: string;
+}
+
+/** "Our songs": every song shared in the conversation, each once, the latest first. */
+export const loadSharedSongs = async (conversationId: number): Promise<SharedSong[]> => {
+  const { data } = await api.get<{ songs: SharedSong[] }>(
+    `/api/chat/conversations/${conversationId}/songs`
+  );
+  return data.songs;
+};
+
 // ── Forwarding and stars ────────────────────────────────────────────────────
 
 /**
