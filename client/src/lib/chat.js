@@ -657,6 +657,19 @@ export const setMessageStarred = async (message, starred) => {
   }
 };
 
+// ── What's been shared ──────────────────────────────────────────────────────
+
+/**
+ * A page of what's been shared in a conversation, newest first: `kind` is 'media', 'songs',
+ * 'links' or 'files' (voice messages among them).
+ */
+export const loadShared = async (conversationId, kind, before) => {
+  const { data } = await http.get(`/conversations/${conversationId}/shared`, {
+    params: { kind, before: before ?? undefined },
+  });
+  return data;
+};
+
 // ── Pinned messages ─────────────────────────────────────────────────────────
 
 /** Most a conversation pins; pinning another lets go of the one pinned longest ago. */

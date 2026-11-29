@@ -45,6 +45,7 @@ import { paths } from '@/lib/paths';
 import { Button } from '../ui/button';
 import { Card } from '../ui/card';
 import ChatHeader from './ChatHeader';
+import ChatInfoSheet from './ChatInfoSheet';
 import FilePreview from './FilePreview';
 import MediaViewer from './MediaViewer';
 import MessageInfoModal from './MessageInfoModal';
@@ -111,6 +112,7 @@ const OpenThread = ({ conversation }) => {
   const [previewing, setPreviewing] = useState(null);
   const [forwarding, setForwarding] = useState(null);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [infoOpen, setInfoOpen] = useState(false);
   const [staged, setStaged] = useState([]);
   const [dragging, setDragging] = useState(false);
   const dragDepth = useRef(0);
@@ -377,7 +379,7 @@ const OpenThread = ({ conversation }) => {
           online={online}
           typing={typing}
           onBack={isMobile ? () => setActive(null) : null}
-          onOpenProfile={() => navigate(`/u/${peer.username}`, { state: { user: peer } })}
+          onOpenProfile={() => setInfoOpen(true)}
           onCall={inCall || conversation.blocked ? null : () => startCall(conversation.peer)}
           onBlend={() => navigate(paths.blend(peer.userid))}
           onSearch={() => setSearchOpen(true)}
@@ -475,6 +477,14 @@ const OpenThread = ({ conversation }) => {
         message={infoFor}
         conversation={conversation}
         onClose={() => setInfoFor(null)}
+      />
+
+      <ChatInfoSheet
+        open={infoOpen}
+        onOpenChange={setInfoOpen}
+        conversation={conversation}
+        meId={meId}
+        onViewProfile={() => navigate(`/u/${peer.username}`, { state: { user: peer } })}
       />
 
       <ChatSearchDialog
