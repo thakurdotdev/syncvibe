@@ -5,14 +5,19 @@ import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
 import { StyleSheet, Text } from 'react-native';
 
+/** A lucide icon from components/ui/icons, for actions Ionicons has no good glyph for (pins). */
+type Glyph = React.ComponentType<{ size?: number; color?: string; strokeWidth?: number }>;
+
 /** One action in a chat sheet: an icon and what it does. */
 const SheetOption = React.memo(function SheetOption({
   icon,
+  glyph: Glyph,
   text,
   onPress,
   color,
 }: {
-  icon: React.ComponentProps<typeof Ionicons>['name'];
+  icon?: React.ComponentProps<typeof Ionicons>['name'];
+  glyph?: Glyph;
   text: string;
   onPress: () => void;
   color?: string;
@@ -27,7 +32,11 @@ const SheetOption = React.memo(function SheetOption({
       accessibilityRole='button'
       style={styles.optionItem}
     >
-      <Ionicons name={icon} size={22} color={itemColor} />
+      {Glyph ? (
+        <Glyph size={21} color={itemColor} strokeWidth={1.9} />
+      ) : (
+        <Ionicons name={icon} size={22} color={itemColor} />
+      )}
       <Text style={[styles.optionText, { color: itemColor }]}>{text}</Text>
     </PressableScale>
   );

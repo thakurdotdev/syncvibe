@@ -4,10 +4,12 @@ import { useTheme } from '@/context/ThemeContext';
 import { LIST_PRESS_DELAY, ROW_PRESS_SCALE } from '@/lib/motion';
 import { replyLabel } from '@/lib/attachments';
 import type { ChatMessage, MessageStatus } from '@/stores/chatStore';
+import { Pin } from '@/components/ui/icons';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import React, { useRef } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import AttachmentView from './AttachmentView';
+import RoomInviteCard from './RoomInviteCard';
 import SongCard from './SongCard';
 import { splitLinks } from '@/lib/links';
 import * as WebBrowser from 'expo-web-browser';
@@ -33,6 +35,8 @@ interface MessageBubbleProps {
   highlighted?: boolean;
   /** You starred it: a small star beside the time. */
   starred?: boolean;
+  /** Pinned in the chat: a small pin beside the time. */
+  pinned?: boolean;
   /** Stops a file that is still uploading. */
   onCancel: (message: ChatMessage) => void;
   onReact: (message: ChatMessage, emoji: string) => void;
@@ -93,6 +97,7 @@ const MessageBubble: React.FC<MessageBubbleProps> = ({
   onJump,
   highlighted = false,
   starred = false,
+  pinned = false,
   onCancel,
   onReact,
   onRetry,
@@ -106,7 +111,8 @@ const MessageBubble: React.FC<MessageBubbleProps> = ({
   const reply = message.replyTo;
   // A shared song's text is only for app versions without the card.
   const card = message.type === 'song' && message.song ? message.song : null;
-  const body = card ? null : message.body;
+  const roomCard = message.type === 'room' && message.room ? message.room : null;
+  const body = card || roomCard ? null : message.body;
 
   if (message.type === 'call') {
     const missed = message.call?.outcome !== 'completed';
@@ -152,7 +158,8 @@ const MessageBubble: React.FC<MessageBubbleProps> = ({
     if (mine !== HEART) onReact(message, HEART);
   };
   const textColor = isOwn ? colors.primaryForeground : colors.foreground;
-  const showMeta = (endsGroup || Boolean(message.editedAt) || sending || starred) && !failed;
+  const showMeta =
+    (endsGroup || Boolean(message.editedAt) || sending || starred || pinned) && !failed;
 
   return (
     // Only a message the server has can be quoted.
@@ -178,6 +185,14 @@ const MessageBubble: React.FC<MessageBubbleProps> = ({
           {card ? (
             <SongCard message={message} isOwn={isOwn} corners={corners} onLongPress={openActions} />
           ) : null}
+          {roomCard ? (
+            <RoomInviteCard
+              message={message}
+              isOwn={isOwn}
+              corners={corners}
+              onLongPress={openActions}
+            />
+          ) : null}
           {attachment ? (
             <AttachmentView
               message={message}
@@ -202,7 +217,7 @@ const MessageBubble: React.FC<MessageBubbleProps> = ({
                 styles.bubble,
                 corners,
                 { backgroundColor: isOwn ? colors.primary : colors.raised },
-                attachment || card ? styles.afterImage : null,
+                attachment || card || roomCard ? styles.afterImage : null,
               ]}
             >
               {reply ? (
@@ -315,6 +330,11 @@ const MessageBubble: React.FC<MessageBubbleProps> = ({
 
           {showMeta ? (
             <View style={styles.meta}>
+              {pinned ? (
+                <View accessibilityLabel='Pinned' style={styles.metaPin}>
+                  <Pin size={11} color={colors.mutedForeground} strokeWidth={2.2} />
+                </View>
+              ) : null}
               {starred ? (
                 <Ionicons
                   name='star'
@@ -363,6 +383,7 @@ const RADIUS = 18;
 const TUCKED = 6;
 
 const styles = StyleSheet.create({
+  metaPin: { transform: [{ rotate: '45deg' }] },
   container: { maxWidth: '80%' },
   highlight: { borderRadius: 12 },
   forwarded: {

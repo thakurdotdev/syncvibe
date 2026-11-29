@@ -156,10 +156,11 @@ const ChatListScreen: React.FC = () => {
         isOnline={Boolean(presence[item.peer.userid])}
         isTyping={Boolean(typing[item.id])}
         draft={drafts[item.id]}
+        highlighted={sheetOpen && held?.id === item.id}
         onLongPress={holdConversation}
       />
     ),
-    [meId, presence, typing, drafts, holdConversation]
+    [meId, presence, typing, drafts, holdConversation, sheetOpen, held]
   );
 
   const archivedRow = useMemo(

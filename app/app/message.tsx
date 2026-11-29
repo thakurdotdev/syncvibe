@@ -10,6 +10,7 @@ import SendToChatSheet from '@/components/chat/SendToChatSheet';
 import SongPickerSheet from '@/components/chat/SongPickerSheet';
 import OptionItem from '@/components/chat/SheetOption';
 import PinnedBar from '@/components/chat/PinnedBar';
+import { Pin, PinOff } from '@/components/ui/icons';
 import VideoViewer from '@/components/chat/VideoViewer';
 import PressableScale from '@/components/ui/PressableScale';
 import { useTheme } from '@/context/ThemeContext';
@@ -162,6 +163,7 @@ const ChatWithUser = () => {
   const isTyping = useChatStore((s) => Boolean(activeId && s.typing[activeId]));
   const starredIds = useChatStore((s) => s.starred);
   const pins = useChatStore(selectPins(activeId));
+  const pinnedIds = useMemo(() => new Set(pins.map((m) => m.id)), [pins]);
   const jump = useChatStore((s) => s.jump);
 
   const [files, setFiles] = useState<PickedFile[]>([]);
@@ -826,6 +828,7 @@ const ChatWithUser = () => {
           onJump={jumpTo}
           highlighted={highlightId != null && item.message.id === highlightId}
           starred={item.message.id != null && Boolean(starredIds[item.message.id])}
+          pinned={item.message.id != null && pinnedIds.has(item.message.id)}
           onCancel={discardMessage}
           onReact={handleReact}
           onRetry={retryMessage}
@@ -842,6 +845,7 @@ const ChatWithUser = () => {
       jumpTo,
       highlightId,
       starredIds,
+      pinnedIds,
       handleReact,
       colors,
     ]
@@ -1188,7 +1192,7 @@ const ChatWithUser = () => {
                 {selectedOnServer ? (
                   <OptionItem icon='arrow-undo-outline' text='Reply' onPress={handleReply} />
                 ) : null}
-                {selectedOnServer && selected?.type !== 'call' ? (
+                {selectedOnServer && selected?.type !== 'call' && selected?.type !== 'room' ? (
                   <OptionItem icon='arrow-redo-outline' text='Forward' onPress={handleForward} />
                 ) : null}
                 {selectedOnServer && selected?.type !== 'call' ? (
@@ -1200,12 +1204,12 @@ const ChatWithUser = () => {
                 ) : null}
                 {selectedOnServer && selected?.type !== 'call' && !blocked ? (
                   <OptionItem
-                    icon={selectedPinned ? 'pin' : 'pin-outline'}
+                    glyph={selectedPinned ? PinOff : Pin}
                     text={selectedPinned ? 'Unpin' : 'Pin'}
                     onPress={handleTogglePin}
                   />
                 ) : null}
-                {selected?.body && selected.type !== 'song' ? (
+                {selected?.body && selected.type !== 'song' && selected.type !== 'room' ? (
                   <OptionItem icon='copy-outline' text='Copy text' onPress={handleCopyText} />
                 ) : null}
                 {selected?.attachment && selectedOnServer && selected.attachment.kind === 'file' ? (

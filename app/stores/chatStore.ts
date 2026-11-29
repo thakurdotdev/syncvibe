@@ -16,7 +16,7 @@ import type { Song } from '@/types/song';
  * A 'gif' carries its picture as an image attachment on Klipy's file host. A 'song' carries the
  * catalog's copy of the song, and its name and artists as text for older app versions.
  */
-export type MessageType = 'text' | 'image' | 'file' | 'call' | 'gif' | 'song';
+export type MessageType = 'text' | 'image' | 'file' | 'call' | 'gif' | 'song' | 'room';
 
 /**
  * A file in a message. Files sent since they moved to private storage have an `id`, a name and
@@ -65,6 +65,8 @@ export interface ChatMessage {
   call: { outcome: 'missed' | 'completed' | 'rejected'; durationSec?: number } | null;
   /** Missing on messages from servers before shared songs. */
   song?: Song | null;
+  /** An invite to listen together: the room as the server last saw it. */
+  room?: { id: string; name: string; live: boolean; members: number } | null;
   /** Forwarded from another conversation. */
   forwarded?: boolean;
   /** The first link in a text message, as the server read the page. No image, on purpose. */
@@ -727,8 +729,9 @@ export const isListed = (conversation: Conversation) =>
 export const unreadOf = (conversation: Conversation) =>
   conversation.unreadCount || (conversation.markedUnread ? 1 : 0);
 
+/** For the Messages badge. Archived chats wait in Archived, so they don't add to it. */
 export const selectUnreadTotal = (state: ChatState) =>
-  state.conversations.reduce((sum, c) => sum + unreadOf(c), 0);
+  state.conversations.reduce((sum, c) => sum + (c.archived ? 0 : unreadOf(c)), 0);
 
 /** The state of a message the user wrote, for its tick. */
 export const messageStatus = (
@@ -752,6 +755,8 @@ export const previewOf = (message: ChatMessage | null, meId: number | null): str
     return 'Video call';
   }
   const text =
-    message.body || (message.type === 'gif' ? 'GIF' : attachmentLabel(message.attachment));
+    message.type === 'room' && message.room
+      ? `🎧 Listen together: ${message.room.name}`
+      : message.body || (message.type === 'gif' ? 'GIF' : attachmentLabel(message.attachment));
   return message.senderId === meId ? `You: ${text}` : text;
 };

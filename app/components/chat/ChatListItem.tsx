@@ -1,5 +1,6 @@
 import PressableScale from '@/components/ui/PressableScale';
 import { LIST_PRESS_DELAY, ROW_PRESS_SCALE } from '@/lib/motion';
+import { Pin } from '@/components/ui/icons';
 import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
@@ -32,6 +33,8 @@ interface ChatListItemProps {
   onPressIn?: () => void;
   /** Holding the row: what you can do with the conversation. */
   onLongPress?: () => void;
+  /** Its options are open: the row stays lit, so it's clear which chat they're for. */
+  highlighted?: boolean;
 }
 
 const LONG_PRESS_MS = 350;
@@ -51,6 +54,7 @@ const ChatListItem: React.FC<ChatListItemProps> = ({
   onPress,
   onPressIn,
   onLongPress,
+  highlighted = false,
 }) => {
   const { colors } = useTheme();
 
@@ -63,7 +67,7 @@ const ChatListItem: React.FC<ChatListItemProps> = ({
       accessibilityHint={onLongPress ? 'Hold for options' : undefined}
       scaleTo={ROW_PRESS_SCALE}
       unstable_pressDelay={LIST_PRESS_DELAY}
-      style={styles.container}
+      style={[styles.container, highlighted ? { backgroundColor: colors.raised } : null]}
     >
       <Avatar
         name={user.name}
@@ -88,21 +92,16 @@ const ChatListItem: React.FC<ChatListItemProps> = ({
             ) : null}
           </View>
 
-          <View style={styles.trailingTop}>
-            {pinned ? (
-              <Ionicons
-                name='pin'
-                size={13}
-                color={colors.mutedForeground}
-                accessibilityLabel='Pinned'
-              />
-            ) : null}
-            {!isSearchResult && updatedAt ? (
-              <Text style={[styles.time, { color: colors.mutedForeground }]}>
-                {TimeAgo(updatedAt)}
-              </Text>
-            ) : null}
-          </View>
+          {!isSearchResult && updatedAt ? (
+            <Text
+              style={[
+                styles.time,
+                { color: unreadCount > 0 && !muted ? colors.primary : colors.mutedForeground },
+              ]}
+            >
+              {TimeAgo(updatedAt)}
+            </Text>
+          ) : null}
         </View>
 
         <View style={styles.bottomRow}>
@@ -130,6 +129,11 @@ const ChatListItem: React.FC<ChatListItemProps> = ({
               {lastMessage || (isSearchResult ? 'Tap to start conversation' : 'No messages yet')}
             </Text>
           )}
+          {pinned ? (
+            <View style={styles.pin} accessibilityLabel='Pinned'>
+              <Pin size={15} color={colors.mutedForeground} strokeWidth={2} />
+            </View>
+          ) : null}
           {unreadCount > 0 ? (
             <View
               style={[
@@ -193,7 +197,8 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     flexShrink: 1,
   },
-  trailingTop: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  // Leaned like a pushpin stuck in the corner, as chat apps show it.
+  pin: { marginLeft: 8, transform: [{ rotate: '45deg' }] },
   time: {
     fontSize: 12,
     fontWeight: '400',

@@ -7,6 +7,7 @@ import React, { useCallback, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Avatar from './Avatar';
+import { Pin, PinOff } from '@/components/ui/icons';
 import SheetOption from './SheetOption';
 
 const failed = (error: Error) =>
@@ -89,7 +90,7 @@ const ConversationActionsSheet = ({
               </Text>
             </View>
             <SheetOption
-              icon={pinned ? 'pin' : 'pin-outline'}
+              glyph={pinned ? PinOff : Pin}
               text={pinned ? 'Unpin' : 'Pin to top'}
               onPress={() => run((c) => setPinned(c, !pinned))}
             />

@@ -39,10 +39,11 @@ export default function ArchivedScreen() {
         isOnline={Boolean(presence[item.peer.userid])}
         isTyping={Boolean(typing[item.id])}
         draft={drafts[item.id]}
+        highlighted={sheetOpen && held?.id === item.id}
         onLongPress={hold}
       />
     ),
-    [meId, presence, typing, drafts, hold]
+    [meId, presence, typing, drafts, hold, sheetOpen, held]
   );
 
   return (

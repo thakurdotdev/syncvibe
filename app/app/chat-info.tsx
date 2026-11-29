@@ -24,6 +24,9 @@ import {
 } from '@/lib/chat';
 import { allowGallery } from '@/lib/chatFiles';
 import { useListenTogether } from '@/hooks/useListenTogether';
+import { useChat } from '@/context/SocketContext';
+import { useUser } from '@/context/UserContext';
+import { useGroupSessionStore } from '@/stores/groupMusic/groupSessionStore';
 import { listeningLine, useListeningNow } from '@/hooks/useListeningNow';
 import { songArtists, songCoverOf } from '@/lib/chatSongs';
 import { LIST_PRESS_DELAY, ROW_PRESS_SCALE } from '@/lib/motion';
@@ -98,9 +101,22 @@ export default function ChatInfoScreen() {
     Boolean(conversation && s.presence[conversation.peer.userid])
   );
   const listenTogether = useListenTogether();
-  const listening = listeningLine(
-    useListeningNow(conversation?.peer.userid, isOnline && !conversation?.blocked)
-  );
+  const activity = useListeningNow(conversation?.peer.userid, isOnline && !conversation?.blocked);
+  const listening = listeningLine(activity);
+  const { socket } = useChat();
+  const { user } = useUser();
+  const currentRoomId = useGroupSessionStore((s) => s.currentGroup?.id);
+  // They're in a room you aren't: friends can join it from here.
+  const joinable = activity?.room && activity.room.id !== currentRoomId ? activity.room : null;
+  const joinTheirRoom = useCallback(() => {
+    if (!joinable || !user) return;
+    if (!socket?.connected) {
+      toast("You're offline. Try again in a moment.", { type: 'error' });
+      return;
+    }
+    useGroupSessionStore.getState().joinGroup(socket, user, joinable.id);
+    router.navigate('/(tabs)/group-music');
+  }, [joinable, socket, user]);
 
   const [tab, setTab] = useState<SharedKind>('media');
   const [confirm, setConfirm] = useState<'block' | 'delete' | null>(null);
@@ -397,6 +413,11 @@ export default function ChatInfoScreen() {
             </Text>
           </View>
         ) : null}
+        {joinable ? (
+          <Button size='sm' variant='secondary' onPress={joinTheirRoom} style={styles.joinButton}>
+            {`Join ${joinable.name}`}
+          </Button>
+        ) : null}
       </View>
 
       <SettingsGroup>
@@ -609,6 +630,7 @@ const styles = StyleSheet.create({
   handle: { fontSize: 14 },
   listening: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 4, maxWidth: '80%' },
   listeningText: { flexShrink: 1 },
+  joinButton: { marginTop: 10 },
   tabs: { paddingHorizontal: SIDE, paddingTop: 20, paddingBottom: 12 },
   gridRow: { flexDirection: 'row', paddingHorizontal: SIDE, marginBottom: GRID_GAP },
   tile: { borderRadius: 6, overflow: 'hidden' },
