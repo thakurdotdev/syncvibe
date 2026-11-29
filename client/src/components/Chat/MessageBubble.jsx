@@ -1,11 +1,13 @@
-import { AlertCircle, Check, CheckCheck, Clock, Forward, Star } from 'lucide-react';
+import { AlertCircle, Check, CheckCheck, Clock, Forward, Pin, Star } from 'lucide-react';
 import { memo, useRef } from 'react';
 import { replyLabel } from '@/lib/attachments';
 import { splitLinks } from '@/lib/links';
+import { useChatStore } from '@/stores/chatStore';
 import { cn } from '@/lib/utils';
 import AttachmentView from './AttachmentView';
 import { formatTime } from './ChatDateUtils';
 import MessageActions from './MessageActions';
+import RoomInviteMessage from './RoomInviteMessage';
 import SongMessage from './SongMessage';
 
 /** Two taps this close together on a touch screen are a double tap: the message gets a ❤️. */
@@ -88,6 +90,9 @@ const MessageBubble = ({
   onJump,
   starred,
 }) => {
+  const pinned = useChatStore((s) =>
+    Boolean(s.pins[message.conversationId]?.some((m) => m.id === message.id))
+  );
   const pending = message.id == null;
   const failed = status === 'failed';
   const lastTap = useRef(0);
@@ -109,9 +114,11 @@ const MessageBubble = ({
   const attachment = message.attachment;
   // A shared song's text is only for app versions without the card.
   const song = message.type === 'song' && message.song ? message.song : null;
-  const body = song ? null : message.body;
+  // So is a room invite's: the card says it.
+  const room = message.type === 'room' && message.room ? message.room : null;
+  const body = song || room ? null : message.body;
   const visual = attachment && ['image', 'video'].includes(attachment.kind ?? 'image');
-  const mediaOnly = (visual || song) && !body && !message.replyTo;
+  const mediaOnly = (visual || song || room) && !body && !message.replyTo;
 
   return (
     <div
@@ -165,6 +172,13 @@ const MessageBubble = ({
 
             {song && (
               <SongMessage song={song} isOwn={isOwn} rounded={mediaOnly ? '' : 'rounded-xl'} />
+            )}
+            {room && (
+              <RoomInviteMessage
+                room={room}
+                isOwn={isOwn}
+                rounded={mediaOnly ? '' : 'rounded-xl'}
+              />
             )}
             {attachment && (
               <div className={cn(!mediaOnly && body && 'mb-2')}>
@@ -267,8 +281,14 @@ const MessageBubble = ({
             </button>
           </div>
         ) : (
-          (endsRun || message.editedAt || pending || starred) && (
+          (endsRun || message.editedAt || pending || starred || pinned) && (
             <div className='mt-1 flex items-center gap-1 px-1 text-[11px] text-muted-foreground'>
+              {pinned && (
+                <>
+                  <Pin className='h-3 w-3 rotate-45' aria-hidden='true' />
+                  <span className='sr-only'>Pinned</span>
+                </>
+              )}
               {starred && (
                 <>
                   <Star className='h-3 w-3 fill-current' aria-hidden='true' />

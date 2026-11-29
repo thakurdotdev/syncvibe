@@ -154,10 +154,12 @@ const MessageActions = ({ message, isOwn, meId, open, shown, onOpenChange, actio
             </>
           )}
 
-          <DropdownMenuItem className='cursor-pointer' onSelect={() => actions.forward(message)}>
-            <Forward className='mr-2 h-4 w-4' />
-            Forward
-          </DropdownMenuItem>
+          {message.type !== 'room' && (
+            <DropdownMenuItem className='cursor-pointer' onSelect={() => actions.forward(message)}>
+              <Forward className='mr-2 h-4 w-4' />
+              Forward
+            </DropdownMenuItem>
+          )}
           <DropdownMenuItem
             className='cursor-pointer'
             onSelect={() => actions.star(message, !starred)}
@@ -180,7 +182,7 @@ const MessageActions = ({ message, isOwn, meId, open, shown, onOpenChange, actio
               Download
             </DropdownMenuItem>
           )}
-          {message.body && message.type !== 'song' && (
+          {message.body && message.type !== 'song' && message.type !== 'room' && (
             <DropdownMenuItem className='cursor-pointer' onSelect={() => actions.copy(message)}>
               <Copy className='mr-2 h-4 w-4' />
               Copy text
