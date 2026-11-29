@@ -7,6 +7,7 @@ import {
   getMessages,
   openConversation,
   postAttachment,
+  postClear,
   postMessage,
   postDelivered,
   postRead,
@@ -40,6 +41,7 @@ chatRouter.put('/chat/conversations/:conversationId/block', authMiddleware, putB
 chatRouter.put('/chat/conversations/:conversationId/pin', authMiddleware, putPinned);
 chatRouter.put('/chat/conversations/:conversationId/archive', authMiddleware, putArchived);
 chatRouter.put('/chat/conversations/:conversationId/unread', authMiddleware, putMarkedUnread);
+chatRouter.post('/chat/conversations/:conversationId/clear', authMiddleware, postClear);
 chatRouter.get('/chat/starred', authMiddleware, getStarred);
 chatRouter.put('/chat/messages/:messageId/star', authMiddleware, putStarred);
 chatRouter.post('/chat/conversations/:conversationId/attachments', authMiddleware, postAttachment);

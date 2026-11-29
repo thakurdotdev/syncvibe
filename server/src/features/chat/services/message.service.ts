@@ -44,7 +44,7 @@ import {
 import { blockBetween, isMuted, requireNotBlocked } from './block.service';
 import { clearMarkedUnread, unarchiveFor } from './chat-list.service';
 import { queueLinkPreview } from './link-preview.service';
-import { findDirectConversationId, requireMembers } from './conversation.service';
+import { clearedUpTo, findDirectConversationId, requireMembers } from './conversation.service';
 import { attachmentLabel, presentMessages } from './message.presenter';
 import { songCover, songText } from '../chat.songs';
 
@@ -382,12 +382,13 @@ export const listMessages = async (
   const before = parseOptionalId(query.before, 'before');
   const pageSize = parsePageSize(query.limit);
   await requireMembers(conversationId, userId);
+  const cleared = await clearedUpTo(conversationId, userId);
 
   const found = await Message.findAll({
     where: {
       conversationId,
       deletedAt: null,
-      ...(before ? { id: { [Op.lt]: before } } : {}),
+      id: { [Op.gt]: cleared, ...(before ? { [Op.lt]: before } : {}) },
     },
     order: [['id', 'DESC']],
     // One extra tells whether there is anything older.
@@ -414,11 +415,13 @@ export const searchMessages = async (
   const query = parseSearch(queryInput);
   await requireMembers(conversationId, userId);
   const pattern = likeContains(query);
+  const cleared = await clearedUpTo(conversationId, userId);
 
   const found = await Message.findAll({
     where: {
       conversationId,
       deletedAt: null,
+      id: { [Op.gt]: cleared },
       type: ['text', 'image', 'file', 'song'],
       [Op.or]: [
         { body: { [Op.iLike]: pattern } },

@@ -113,6 +113,8 @@ export interface ConversationDto {
   archived: boolean;
   /** You marked it unread to come back to; reading it clears this. */
   markedUnread: boolean;
+  /** You deleted the chat up to this message: nothing up to it is shown to you. 0 if never. */
+  clearedMessageId: number;
 }
 
 export interface ReceiptDto {

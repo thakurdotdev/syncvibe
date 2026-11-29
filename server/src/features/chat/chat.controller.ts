@@ -4,7 +4,12 @@ import { asObject, parseId } from './chat.validation';
 import { cancelUpload, createUpload, getAttachment } from './services/attachment.service';
 import { listConversations, openDirectConversation } from './services/conversation.service';
 import { setBlocked, setMuted } from './services/block.service';
-import { setArchived, setMarkedUnread, setPinned } from './services/chat-list.service';
+import {
+  clearConversation,
+  setArchived,
+  setMarkedUnread,
+  setPinned,
+} from './services/chat-list.service';
 import { listStarred, setStarred } from './services/star.service';
 import {
   confirmDelivered,
@@ -115,6 +120,11 @@ export const putArchived = respond((req) =>
 /** Marks the conversation unread to come back to, or clears that: `{ unread }`. */
 export const putMarkedUnread = respond((req) =>
   setMarkedUnread(req.user!.userid, req.params.conversationId, asObject(req.body).unread)
+);
+
+/** Deletes the chat for you only: the other person keeps their copy. */
+export const postClear = respond((req) =>
+  clearConversation(req.user!.userid, req.params.conversationId)
 );
 
 /** Your starred messages, the latest starred first. */

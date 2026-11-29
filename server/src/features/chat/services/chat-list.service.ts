@@ -1,5 +1,6 @@
 import { Op, type Transaction } from 'sequelize';
-import { ConversationMember } from '@/models/index';
+import { ChatStar, ConversationMember, Message } from '@/models/index';
+import { clearMessageNotification } from '@/socket/notification';
 import { ChatError, invalid } from '../chat.errors';
 import { emitToUsers } from '../chat.realtime';
 import { parseId } from '../chat.validation';
@@ -114,6 +115,48 @@ export const unarchiveFor = async (
       transaction,
     }
   );
+};
+
+/**
+ * Deletes the chat for you alone: everything in it so far leaves your devices and your list, and
+ * your stars on it go. The other person keeps their copy and isn't told; your read position
+ * doesn't move, so they don't see their messages as read. The next message brings it back.
+ */
+export const clearConversation = async (
+  userId: number,
+  conversationIdInput: unknown
+): Promise<ListSettings & { clearedMessageId: number }> => {
+  const conversationId = parseId(conversationIdInput, 'conversationId');
+  await requireMembers(conversationId, userId);
+  const lastId = Number(await Message.max('id', { where: { conversationId } })) || 0;
+
+  const [, rows] = await ConversationMember.update(
+    { clearedMessageId: lastId, pinnedAt: null, archived: false, markedUnread: false },
+    {
+      where: { conversationId, userId, clearedMessageId: { [Op.lt]: lastId } },
+      returning: true,
+    }
+  );
+  const member =
+    rows[0] ?? (await ConversationMember.findOne({ where: { conversationId, userId } }));
+  const stars = await ChatStar.findAll({ where: { userId }, attributes: ['messageId'] });
+  if (stars.length) {
+    const gone = await Message.findAll({
+      where: {
+        conversationId,
+        id: { [Op.in]: stars.map((star) => star.messageId), [Op.lte]: lastId },
+      },
+      attributes: ['id'],
+    });
+    if (gone.length) {
+      await ChatStar.destroy({ where: { userId, messageId: gone.map((m) => m.id) } });
+    }
+  }
+  clearMessageNotification(userId, conversationId).catch(() => {});
+
+  const settings = { ...settingsOf(member!), clearedMessageId: member!.clearedMessageId };
+  emitToUsers([userId], 'chat:settings', settings);
+  return settings;
 };
 
 /** Reading a conversation clears "marked unread" on it, on all your devices. */

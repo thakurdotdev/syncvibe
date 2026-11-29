@@ -28,6 +28,8 @@ class ConversationMember extends Model<
   declare archived: CreationOptional<boolean>;
   /** Marked unread to come back to; reading the conversation clears it. */
   declare markedUnread: CreationOptional<boolean>;
+  /** Deleted for this member up to and including this message; the other member keeps theirs. */
+  declare clearedMessageId: CreationOptional<number>;
   declare joinedAt: CreationOptional<Date>;
 }
 
@@ -55,6 +57,11 @@ ConversationMember.init(
       field: 'marked_unread',
       allowNull: false,
       defaultValue: false,
+    },
+    clearedMessageId: {
+      ...bigint('clearedMessageId', 'cleared_message_id'),
+      allowNull: false,
+      defaultValue: 0,
     },
     joinedAt: {
       type: DataTypes.DATE,

@@ -51,6 +51,7 @@ interface ConversationRow {
   pinned_at: Date | null;
   archived: boolean;
   marked_unread: boolean;
+  cleared_message_id: string;
   blocked: boolean;
   peer_id: number;
   peer_last_read: string;
@@ -78,6 +79,7 @@ const conversationQuery = (filter: string) => `
          me.pinned_at,
          me.archived,
          me.marked_unread,
+         me.cleared_message_id,
          EXISTS (SELECT 1 FROM chat_blocks b
                  WHERE b.blocker_id = me.user_id AND b.blocked_id = peer.user_id) AS blocked,
          peer.user_id AS peer_id,
@@ -89,11 +91,12 @@ const conversationQuery = (filter: string) => `
          u.profilepic AS peer_profilepic,
          (SELECT COUNT(*) FROM chat_messages unread
           WHERE unread.conversation_id = c.id
-            AND unread.id > me.last_read_message_id
+            AND unread.id > GREATEST(me.last_read_message_id, me.cleared_message_id)
             AND unread.sender_id <> me.user_id
             AND unread.deleted_at IS NULL) AS unread_count,
          (SELECT MAX(latest.id) FROM chat_messages latest
-          WHERE latest.conversation_id = c.id AND latest.deleted_at IS NULL) AS latest_id
+          WHERE latest.conversation_id = c.id AND latest.deleted_at IS NULL
+            AND latest.id > me.cleared_message_id) AS latest_id
   FROM chat_members me
   JOIN chat_conversations c ON c.id = me.conversation_id
   JOIN chat_members peer ON peer.conversation_id = c.id AND peer.user_id <> me.user_id
@@ -131,17 +134,20 @@ const toConversations = async (rows: ConversationRow[]): Promise<ConversationDto
     pinnedAt: row.pinned_at?.toISOString() ?? null,
     archived: Boolean(row.archived),
     markedUnread: Boolean(row.marked_unread),
+    clearedMessageId: Number(row.cleared_message_id),
   }));
 };
 
 /**
  * Conversations with something in them, most recent first. One you have only opened stays out of
- * the other person's list until a message is sent.
+ * the other person's list until a message is sent, and one you deleted stays out of yours until
+ * the next message.
  */
 export const listConversations = async (userId: number): Promise<ConversationDto[]> => {
   const rows = await sequelize.query<ConversationRow>(
     conversationQuery(
-      'EXISTS (SELECT 1 FROM chat_messages m WHERE m.conversation_id = c.id AND m.deleted_at IS NULL)'
+      `EXISTS (SELECT 1 FROM chat_messages m WHERE m.conversation_id = c.id
+                 AND m.deleted_at IS NULL AND m.id > me.cleared_message_id)`
     ),
     { replacements: { userId }, type: QueryTypes.SELECT }
   );
@@ -159,6 +165,15 @@ export const getConversation = async (
   const [conversation] = await toConversations(rows);
   if (!conversation) throw notFound();
   return conversation;
+};
+
+/** Messages up to this id were deleted by `userId` for themselves: 0 if none. */
+export const clearedUpTo = async (conversationId: number, userId: number): Promise<number> => {
+  const member = await ConversationMember.findOne({
+    where: { conversationId, userId },
+    attributes: ['clearedMessageId'],
+  });
+  return member?.clearedMessageId ?? 0;
 };
 
 /** The conversation two people already have, if any. */
