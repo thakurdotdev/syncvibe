@@ -5,6 +5,7 @@ import {
   getAttachmentLinks,
   getConversations,
   getMessages,
+  getPins,
   openConversation,
   postAttachment,
   postClear,
@@ -33,6 +34,7 @@ chatRouter.get('/chat/conversations', authMiddleware, getConversations);
 chatRouter.post('/chat/conversations', authMiddleware, openConversation);
 chatRouter.get('/chat/conversations/:conversationId/messages', authMiddleware, getMessages);
 chatRouter.get('/chat/conversations/:conversationId/search', authMiddleware, getSearch);
+chatRouter.get('/chat/conversations/:conversationId/pins', authMiddleware, getPins);
 chatRouter.post('/chat/conversations/:conversationId/messages', authMiddleware, postMessage);
 chatRouter.post('/chat/conversations/:conversationId/read', authMiddleware, postRead);
 chatRouter.post('/chat/conversations/:conversationId/delivered', authMiddleware, postDelivered);

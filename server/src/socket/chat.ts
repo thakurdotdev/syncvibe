@@ -11,6 +11,7 @@ import {
   sendMessage,
   setReaction,
 } from '@/features/chat/services/message.service';
+import { setMessagePinned } from '@/features/chat/services/pin.service';
 
 /**
  * What devices ask for. Every command is answered through its acknowledgement with
@@ -24,6 +25,8 @@ import {
  *   chat:edit    { messageId, body }                                         → { message }
  *   chat:delete  { messageId }                                               → { conversationId, messageId }
  *   chat:react   { messageId, emoji | null }                                 → { message }
+ *   chat:pin     { messageId, pinned }                                       → { pins }
+ *                (pins: { conversationId, messages }, the latest pinned first)
  *   chat:read    { conversationId, messageId }                               → { receipt }
  *   chat:typing  { conversationId, typing }                                  (no answer)
  *
@@ -40,6 +43,7 @@ const COMMANDS: Record<string, Command> = {
   }),
   'chat:delete': (userId, payload) => deleteMessage(userId, payload),
   'chat:react': async (userId, payload) => ({ message: await setReaction(userId, payload) }),
+  'chat:pin': async (userId, payload) => ({ pins: await setMessagePinned(userId, payload) }),
   'chat:read': async (userId, payload) => ({ receipt: await markRead(userId, payload) }),
 };
 

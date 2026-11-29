@@ -75,6 +75,9 @@ class Message extends Model<InferAttributes<Message>, InferCreationAttributes<Me
   declare editedAt: CreationOptional<Date | null>;
   /** A deleted message keeps its row (replies still point at it) but loses its content. */
   declare deletedAt: CreationOptional<Date | null>;
+  /** Pinned to the top of the conversation for both people, at this time and by this person. */
+  declare pinnedAt: CreationOptional<Date | null>;
+  declare pinnedBy: CreationOptional<number | null>;
   declare createdAt: CreationOptional<Date>;
 }
 
@@ -91,6 +94,8 @@ Message.init(
     replyToId: bigint('replyToId', 'reply_to_id'),
     editedAt: { type: DataTypes.DATE, field: 'edited_at' },
     deletedAt: { type: DataTypes.DATE, field: 'deleted_at' },
+    pinnedAt: { type: DataTypes.DATE, field: 'pinned_at' },
+    pinnedBy: { type: DataTypes.INTEGER, field: 'pinned_by' },
     createdAt: {
       type: DataTypes.DATE,
       field: 'created_at',

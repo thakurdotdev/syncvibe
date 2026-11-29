@@ -11,6 +11,7 @@ import {
   setPinned,
 } from './services/chat-list.service';
 import { listStarred, setStarred } from './services/star.service';
+import { listPins } from './services/pin.service';
 import {
   confirmDelivered,
   listMessages,
@@ -134,6 +135,9 @@ export const getStarred = respond((req) => listStarred(req.user!.userid));
 export const putStarred = respond((req) =>
   setStarred(req.user!.userid, req.params.messageId, asObject(req.body).starred)
 );
+
+/** The conversation's pinned messages, the latest pinned first. */
+export const getPins = respond((req) => listPins(req.user!.userid, req.params.conversationId));
 
 /** Messages in the conversation with the words in `q`, newest first. */
 export const getSearch = respond((req) =>

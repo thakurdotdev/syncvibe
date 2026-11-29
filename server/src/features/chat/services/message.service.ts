@@ -44,6 +44,7 @@ import {
 import { blockBetween, isMuted, requireNotBlocked } from './block.service';
 import { clearMarkedUnread, unarchiveFor } from './chat-list.service';
 import { queueLinkPreview } from './link-preview.service';
+import { announcePins } from './pin.service';
 import { clearedUpTo, findDirectConversationId, requireMembers } from './conversation.service';
 import { attachmentLabel, presentMessages } from './message.presenter';
 import { songCover, songText } from '../chat.songs';
@@ -500,10 +501,11 @@ export const deleteMessage = async (
     throw new ChatError('FORBIDDEN', "You can't delete this message");
   }
   const { conversationId, attachment } = message;
+  const wasPinned = Boolean(message.pinnedAt);
 
   const lastMessage = await sequelize.transaction(async (transaction) => {
     await message.update(
-      { deletedAt: new Date(), body: null, attachment: null, meta: null },
+      { deletedAt: new Date(), body: null, attachment: null, meta: null, pinnedAt: null },
       { transaction }
     );
     await MessageReaction.destroy({ where: { messageId }, transaction });
@@ -542,6 +544,11 @@ export const deleteMessage = async (
 
   // The new last message lets conversation lists fix their preview without asking again.
   emitToUsers(members, 'chat:message:deleted', { conversationId, messageId, lastMessage });
+  if (wasPinned) {
+    announcePins(conversationId, members).catch((error: unknown) =>
+      console.error('Announcing pins after a delete failed:', error)
+    );
+  }
   return { conversationId, messageId };
 };
 

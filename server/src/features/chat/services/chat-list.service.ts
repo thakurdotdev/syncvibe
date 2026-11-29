@@ -5,6 +5,7 @@ import { ChatError, invalid } from '../chat.errors';
 import { emitToUsers } from '../chat.realtime';
 import { parseId } from '../chat.validation';
 import { requireMembers } from './conversation.service';
+import { pinsFor } from './pin.service';
 
 /**
  * How each person keeps their own list: pinned chats on top, archived ones out of the way, and
@@ -156,6 +157,8 @@ export const clearConversation = async (
 
   const settings = { ...settingsOf(member!), clearedMessageId: member!.clearedMessageId };
   emitToUsers([userId], 'chat:settings', settings);
+  // What was pinned in what you deleted is no longer yours to see.
+  emitToUsers([userId], 'chat:pins', await pinsFor(conversationId, userId));
   return settings;
 };
 
