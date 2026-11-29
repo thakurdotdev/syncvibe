@@ -3,7 +3,8 @@ import { showMoment } from '@/stores/islandStore';
 
 /**
  * A message that arrives while the app is open, for a conversation that isn't on screen, shows
- * as a moment in the header's pill (components/shell/TopIsland) instead of a phone notification.
+ * as a moment at the top of the screen (components/shell/TopIsland) instead of a phone
+ * notification.
  * More from the same person while it shows add up ("3 new"). Tap to open the conversation.
  */
 export const showMessageBanner = (banner: {
