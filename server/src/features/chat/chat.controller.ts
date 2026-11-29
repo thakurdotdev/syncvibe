@@ -16,6 +16,7 @@ import {
   confirmDelivered,
   listMessages,
   listShared,
+  listSharedSongs,
   markRead,
   searchMessages,
   sendMessage,
@@ -140,6 +141,11 @@ export const putStarred = respond((req) =>
 /** Photos and videos, songs, links or files shared in the conversation: `?kind=&before=`. */
 export const getShared = respond((req) =>
   listShared(req.user!.userid, req.params.conversationId, req.query)
+);
+
+/** Every song the two people shared, each once, the latest first: "Our songs". */
+export const getSharedSongs = respond((req) =>
+  listSharedSongs(req.user!.userid, req.params.conversationId)
 );
 
 /** The conversation's pinned messages, the latest pinned first. */

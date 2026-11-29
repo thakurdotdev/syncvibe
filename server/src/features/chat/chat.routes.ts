@@ -7,6 +7,7 @@ import {
   getMessages,
   getPins,
   getShared,
+  getSharedSongs,
   openConversation,
   postAttachment,
   postClear,
@@ -37,6 +38,7 @@ chatRouter.get('/chat/conversations/:conversationId/messages', authMiddleware, g
 chatRouter.get('/chat/conversations/:conversationId/search', authMiddleware, getSearch);
 chatRouter.get('/chat/conversations/:conversationId/pins', authMiddleware, getPins);
 chatRouter.get('/chat/conversations/:conversationId/shared', authMiddleware, getShared);
+chatRouter.get('/chat/conversations/:conversationId/songs', authMiddleware, getSharedSongs);
 chatRouter.post('/chat/conversations/:conversationId/messages', authMiddleware, postMessage);
 chatRouter.post('/chat/conversations/:conversationId/read', authMiddleware, postRead);
 chatRouter.post('/chat/conversations/:conversationId/delivered', authMiddleware, postDelivered);

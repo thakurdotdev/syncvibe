@@ -36,7 +36,7 @@ import {
   type MessageMeta,
 } from '@/models/chat/message.model';
 import { catalogSong, UnknownSongError } from '@/features/music/services/catalog.service';
-import type { Song } from '@/models/index';
+import { Song } from '@/models/index';
 import {
   claimAttachment,
   copyAttachment,
@@ -496,6 +496,59 @@ export const listShared = async (
   return {
     messages: await presentMessages(found.slice(0, SHARED_PAGE_SIZE)),
     hasMore: found.length > SHARED_PAGE_SIZE,
+  };
+};
+
+const MAX_SHARED_SONGS = 200;
+
+/**
+ * "Our songs": every song the two of you shared in the conversation, each once, the latest shared
+ * first, as the catalog has them, ready to play as a queue. Who shared it comes with each.
+ */
+export const listSharedSongs = async (
+  userId: number,
+  conversationIdInput: unknown
+): Promise<{
+  songs: { song: Record<string, unknown>; messageId: number; sharedBy: number; sharedAt: string }[];
+}> => {
+  const conversationId = parseId(conversationIdInput, 'conversationId');
+  await requireMembers(conversationId, userId);
+  const cleared = await clearedUpTo(conversationId, userId);
+
+  const rows = await Message.findAll({
+    where: { conversationId, deletedAt: null, type: 'song', id: { [Op.gt]: cleared } },
+    attributes: ['id', 'senderId', 'meta', 'createdAt'],
+    order: [['id', 'DESC']],
+    limit: MAX_SHARED_SONGS * 2,
+  });
+  const latest = new Map<string, Message>();
+  for (const row of rows) {
+    const songId = (row.meta as ContentMeta | null)?.songId;
+    if (songId && !latest.has(songId)) latest.set(songId, row);
+  }
+  const ids = [...latest.keys()].slice(0, MAX_SHARED_SONGS);
+  if (ids.length === 0) return { songs: [] };
+
+  const catalog = await Song.findAll({
+    where: { songId: ids },
+    attributes: ['songId', 'songData'],
+  });
+  const byId = new Map(catalog.map((row) => [row.songId, row.songData]));
+  return {
+    songs: ids.flatMap((songId) => {
+      const song = byId.get(songId);
+      const shared = latest.get(songId)!;
+      return song
+        ? [
+            {
+              song,
+              messageId: shared.id,
+              sharedBy: shared.senderId,
+              sharedAt: shared.createdAt.toISOString(),
+            },
+          ]
+        : [];
+    }),
   };
 };
 
