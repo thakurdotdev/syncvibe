@@ -42,6 +42,7 @@ import {
   removeAttachmentOf,
 } from './attachment.service';
 import { blockBetween, isMuted, requireNotBlocked } from './block.service';
+import { clearMarkedUnread, unarchiveFor } from './chat-list.service';
 import { queueLinkPreview } from './link-preview.service';
 import { findDirectConversationId, requireMembers } from './conversation.service';
 import { attachmentLabel, presentMessages } from './message.presenter';
@@ -138,6 +139,7 @@ const storeMessage = async (
   if (isStoredFile(input.attachment)) {
     await claimAttachment(input.attachment.id, message.id, transaction);
   }
+  await unarchiveFor(input.conversationId, input.senderId, transaction);
 
   await Conversation.update(
     { lastMessageAt: message.createdAt },
@@ -598,6 +600,7 @@ export const markRead = async (
   const messageId = parseId(input.messageId, 'messageId');
   await requireMembers(conversationId, userId);
   limit(allowChange(userId));
+  await clearMarkedUnread(conversationId, userId);
 
   const lastId = Number(await Message.max('id', { where: { conversationId } })) || 0;
   const target = Math.min(messageId, lastId);

@@ -10,8 +10,10 @@ import { getIO } from '@/utils/socket-emitter';
  *   chat:receipt          ReceiptDto                   someone's read / delivered position moved
  *   chat:typing           { conversationId, userId, typing }
  *   presence:update       { userId, online }
- *   chat:settings         { conversationId, muted?, blocked? }   to your own devices: you muted
- *                                                                or blocked from another one
+ *   chat:settings         { conversationId, muted?, blocked?,    to your own devices: you
+ *                           pinnedAt?, archived?,               changed the chat's settings or
+ *                           markedUnread? }                     its place in your list
+ *                                                               from another one
  *   chat:starred          { conversationId, messageId, starred } to your own devices
  */
 

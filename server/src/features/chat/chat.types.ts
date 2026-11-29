@@ -107,6 +107,12 @@ export interface ConversationDto {
   muted: boolean;
   /** You blocked the other person. Whether they blocked you isn't said. */
   blocked: boolean;
+  /** Pinned to the top of your list (the latest pinned first), or null. */
+  pinnedAt: string | null;
+  /** In your Archived chats. A message from the other person brings it back, unless muted. */
+  archived: boolean;
+  /** You marked it unread to come back to; reading it clears this. */
+  markedUnread: boolean;
 }
 
 export interface ReceiptDto {

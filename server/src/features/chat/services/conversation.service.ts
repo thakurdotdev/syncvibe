@@ -48,6 +48,9 @@ interface ConversationRow {
   last_message_at: Date | null;
   my_last_read: string;
   muted: boolean;
+  pinned_at: Date | null;
+  archived: boolean;
+  marked_unread: boolean;
   blocked: boolean;
   peer_id: number;
   peer_last_read: string;
@@ -72,6 +75,9 @@ const conversationQuery = (filter: string) => `
          c.last_message_at,
          me.last_read_message_id AS my_last_read,
          me.muted,
+         me.pinned_at,
+         me.archived,
+         me.marked_unread,
          EXISTS (SELECT 1 FROM chat_blocks b
                  WHERE b.blocker_id = me.user_id AND b.blocked_id = peer.user_id) AS blocked,
          peer.user_id AS peer_id,
@@ -93,7 +99,7 @@ const conversationQuery = (filter: string) => `
   JOIN chat_members peer ON peer.conversation_id = c.id AND peer.user_id <> me.user_id
   JOIN users u ON u.userid = peer.user_id
   WHERE me.user_id = :userId AND ${filter}
-  ORDER BY COALESCE(c.last_message_at, c.created_at) DESC
+  ORDER BY me.pinned_at DESC NULLS LAST, COALESCE(c.last_message_at, c.created_at) DESC
   LIMIT ${MAX_CONVERSATIONS}`;
 
 const toConversations = async (rows: ConversationRow[]): Promise<ConversationDto[]> => {
@@ -122,6 +128,9 @@ const toConversations = async (rows: ConversationRow[]): Promise<ConversationDto
     peerLastDeliveredMessageId: Number(row.peer_last_delivered),
     muted: Boolean(row.muted),
     blocked: Boolean(row.blocked),
+    pinnedAt: row.pinned_at?.toISOString() ?? null,
+    archived: Boolean(row.archived),
+    markedUnread: Boolean(row.marked_unread),
   }));
 };
 
