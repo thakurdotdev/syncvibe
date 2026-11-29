@@ -41,11 +41,19 @@ type PlaylistData = {
   songs: PlaylistSong[];
 };
 
-const keyOf = (item: PlaylistSong) => String(item.id);
+/** A playlist row: its own id (not the song's), so the server knows which row moved. */
+type Row = { id: string; song: Song };
+
+const keyOf = (row: Row) => row.id;
+/** TrackRow's height plus its margins: the sortable list places rows this far apart. */
+const ROW_HEIGHT = 62;
 const BAR_IN = FadeInUp.duration(ENTER.duration).reduceMotion(ReduceMotion.System);
 const BAR_OUT = FadeOutUp.duration(140).reduceMotion(ReduceMotion.System);
 
-/** One of your own playlists: play it, or pick songs off it (swipe one, or select several). */
+/**
+ * One of your own playlists: play it, move its songs around, or pick songs off it (swipe one,
+ * or select several).
+ */
 export default function UserPlaylistDetails() {
   const api = useApi();
   const { colors } = useTheme();
@@ -62,6 +70,9 @@ export default function UserPlaylistDetails() {
   const [pendingRemoval, setPendingRemoval] = useState<Song[] | null>(null);
   const [removing, setRemoving] = useState(false);
   const cancelSwipe = useRef<(() => void) | undefined>(undefined);
+  // Orders are saved one at a time, and only the newest of those waiting is sent.
+  const saving = useRef<Promise<void>>(Promise.resolve());
+  const latestOrder = useRef(0);
 
   const fetchPlaylistData = useCallback(async () => {
     try {
@@ -86,6 +97,10 @@ export default function UserPlaylistDetails() {
     [playlistData?.songs]
   );
   const songs = useMemo(() => items.map((s) => s.songData), [items]);
+  const rows = useMemo<Row[]>(
+    () => items.map((s) => ({ id: String(s.id), song: s.songData })),
+    [items]
+  );
   const collection = useCollection(songs);
   const room = useRoomAction(songs, playlistData?.name, collection);
   const { playAt } = collection;
@@ -141,19 +156,59 @@ export default function UserPlaylistDetails() {
     }
   }, [api, id, pendingRemoval, stopSelecting]);
 
-  const renderSong = useCallback(
-    ({ item, index }: { item: PlaylistSong; index: number }) => (
+  /** Shows the new order at once, then saves it; if saving fails, the saved order comes back. */
+  const saveOrder = useCallback(
+    (next: Row[]) => {
+      setPlaylistData((current) => {
+        if (!current) return current;
+        const byId = new Map(current.songs.map((s) => [String(s.id), s]));
+        const placed = new Set(next.map((item) => item.id));
+        const ordered = next.flatMap((item) => byId.get(item.id) ?? []);
+        return {
+          ...current,
+          songs: [...ordered, ...current.songs.filter((s) => !placed.has(String(s.id)))],
+        };
+      });
+      const itemIds = next.map((item) => Number(item.id));
+      const version = ++latestOrder.current;
+      saving.current = saving.current.then(async () => {
+        if (version !== latestOrder.current) return;
+        try {
+          await api.post('/api/playlist/reorder', { playlistId: Number(id), itemIds });
+        } catch {
+          toast("Couldn't save the new order", { type: 'error' });
+          void fetchPlaylistData();
+        }
+      });
+    },
+    [api, id, fetchPlaylistData]
+  );
+
+  const renderRow = useCallback(
+    (row: Row, lifted: boolean, index: number) => (
       <PlaylistSongRow
-        song={item.songData}
+        song={row.song}
         index={index}
         onPlay={playAt}
         selecting={selecting}
-        selected={selected.has(item.songData?.id)}
+        selected={selected.has(row.song?.id)}
         onToggle={toggleSelected}
         onRemove={askToRemove}
+        lifted={lifted}
       />
     ),
     [playAt, selecting, selected, toggleSelected, askToRemove]
+  );
+  // Only drawn while the playlist is empty; the songs themselves are the sortable list's.
+  const renderItem = useCallback(
+    ({ item, index }: { item: Row; index: number }) => renderRow(item, false, index),
+    [renderRow]
+  );
+  // Picking songs to remove holds the order still.
+  const canDrag = useCallback(() => !selecting, [selecting]);
+  const sortable = useMemo(
+    () => ({ rowHeight: ROW_HEIGHT, canDrag, renderRow, onReorder: saveOrder }),
+    [canDrag, renderRow, saveOrder]
   );
 
   if (isLoading && !playlistData) return <DetailSkeleton variant='sleeve' />;
@@ -184,10 +239,11 @@ export default function UserPlaylistDetails() {
           />
         ) : undefined
       }
-      data={items}
-      renderItem={renderSong}
+      data={rows}
+      renderItem={renderItem}
       keyExtractor={keyOf}
       extraData={selected}
+      sortable={sortable}
       header={
         <View>
           <SleeveHero
@@ -210,7 +266,19 @@ export default function UserPlaylistDetails() {
           <Rise order={3}>
             <ActionBar collection={collection} count={count} room={room} />
           </Rise>
-          {count ? <ListHeading>Songs</ListHeading> : null}
+          {count ? (
+            <ListHeading
+              trailing={
+                count > 1 && !selecting ? (
+                  <Text style={[styles.hint, { color: colors.mutedForeground }]}>
+                    Hold a song to move it
+                  </Text>
+                ) : null
+              }
+            >
+              Songs
+            </ListHeading>
+          ) : null}
         </View>
       }
       ListEmptyComponent={
@@ -280,6 +348,7 @@ export default function UserPlaylistDetails() {
 
 const styles = StyleSheet.create({
   words: { paddingHorizontal: 20 },
+  hint: { ...typography.bodySm },
   selectionBar: {
     position: 'absolute',
     zIndex: 11,

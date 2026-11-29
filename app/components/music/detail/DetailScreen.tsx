@@ -1,4 +1,5 @@
 import { DECK_CLEARANCE } from '@/components/music/UnifiedBottomDeck';
+import { SortableQueue } from '@/components/music/player/SortableQueue';
 import { HEADER_HEIGHT, HeaderOrb, StackHeader } from '@/components/ui/AppHeader';
 import Button from '@/components/ui/button';
 import { CachedImage } from '@/components/ui/CachedImage';
@@ -98,6 +99,15 @@ export function ListHeading({ children, trailing }: { children: string; trailing
   );
 }
 
+/** Rows you hold and drag into a new order, as in the player's queue (your own playlist). */
+export interface SortableRows<T> {
+  /** Every row is this tall: the list places rows itself rather than laying them out. */
+  rowHeight: number;
+  canDrag: (item: T) => boolean;
+  renderRow: (item: T, lifted: boolean, index: number) => ReactNode;
+  onReorder: (items: T[]) => void;
+}
+
 interface DetailScreenProps<T> {
   /** `sleeve`: the header sits over a backdrop. `portrait`: a photo runs under the header. */
   variant: 'sleeve' | 'portrait';
@@ -118,6 +128,11 @@ interface DetailScreenProps<T> {
   ListFooterComponent?: ReactElement | null;
   ListEmptyComponent?: ReactElement | null;
   refreshControl?: ReactElement<RefreshControlProps>;
+  /**
+   * Makes the songs draggable, drawn by `sortable.renderRow`. An empty list, a footer and pull to
+   * refresh still need the plain list, which is used while there are no songs.
+   */
+  sortable?: T extends { id: string } ? SortableRows<T> : never;
   /** Over the page: selection bars, sheets. */
   children?: ReactNode;
 }
@@ -142,6 +157,7 @@ export function DetailScreen<T>({
   ListFooterComponent,
   ListEmptyComponent,
   refreshControl,
+  sortable,
   children,
 }: DetailScreenProps<T>) {
   const { colors } = useTheme();
@@ -227,34 +243,50 @@ export function DetailScreen<T>({
       </View>
     ) : undefined;
 
+  const pageTop = (
+    <View
+      ref={contentRef}
+      collapsable={false}
+      style={{ paddingTop: variant === 'sleeve' ? headerHeight + 4 : 0 }}
+    >
+      {header}
+    </View>
+  );
+
   return (
     <DetailContext.Provider value={context}>
       <View style={[styles.root, { backgroundColor: colors.background }]}>
         {variant === 'sleeve' && <Backdrop uri={backdrop} scrollY={scrollY} />}
 
-        <Animated.FlatList
-          data={data}
-          renderItem={renderItem}
-          keyExtractor={keyExtractor}
-          extraData={extraData}
-          {...SONG_LIST_WINDOW}
-          onScroll={onScroll}
-          scrollEventThrottle={16}
-          showsVerticalScrollIndicator={false}
-          contentContainerStyle={{ paddingBottom: DECK_CLEARANCE }}
-          refreshControl={refreshControl}
-          ListHeaderComponent={
-            <View
-              ref={contentRef}
-              collapsable={false}
-              style={{ paddingTop: variant === 'sleeve' ? headerHeight + 4 : 0 }}
-            >
-              {header}
-            </View>
-          }
-          ListFooterComponent={ListFooterComponent}
-          ListEmptyComponent={ListEmptyComponent}
-        />
+        {sortable && data.length ? (
+          // The player queue's list, with the page's top scrolling above the songs.
+          <SortableQueue
+            data={data as unknown as { id: string }[]}
+            rowHeight={sortable.rowHeight}
+            bottomPadding={DECK_CLEARANCE}
+            canDrag={sortable.canDrag as (item: { id: string }) => boolean}
+            renderRow={sortable.renderRow as SortableRows<{ id: string }>['renderRow']}
+            onReorder={sortable.onReorder as (items: { id: string }[]) => void}
+            scrollOffset={scrollY}
+            header={pageTop}
+          />
+        ) : (
+          <Animated.FlatList
+            data={data}
+            renderItem={renderItem}
+            keyExtractor={keyExtractor}
+            extraData={extraData}
+            {...SONG_LIST_WINDOW}
+            onScroll={onScroll}
+            scrollEventThrottle={16}
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={{ paddingBottom: DECK_CLEARANCE }}
+            refreshControl={refreshControl}
+            ListHeaderComponent={pageTop}
+            ListFooterComponent={ListFooterComponent}
+            ListEmptyComponent={ListEmptyComponent}
+          />
+        )}
 
         <View style={styles.header} pointerEvents='box-none'>
           {/* Once the art has gone, the page washes out under the orbs instead of showing through. */}

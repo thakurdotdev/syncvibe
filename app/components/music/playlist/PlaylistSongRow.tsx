@@ -36,11 +36,13 @@ interface PlaylistSongRowProps {
   onToggle: (songId: string) => void;
   /** Asks before removing; `cancel` closes the row again if the answer is no. */
   onRemove: (song: Song, cancel?: () => void) => void;
+  /** Held up to be moved to another place on the playlist. */
+  lifted?: boolean;
 }
 
 /**
- * A song on your own playlist. Swipe left to remove it (the page asks first), long-press for
- * its options, or, while selecting, tap to pick it.
+ * A song on your own playlist. Swipe left to remove it (the page asks first), hold it to move it
+ * (⋯ has its options), or, while selecting, tap to pick it.
  */
 export const PlaylistSongRow = memo(function PlaylistSongRow({
   song,
@@ -50,6 +52,7 @@ export const PlaylistSongRow = memo(function PlaylistSongRow({
   selected,
   onToggle,
   onRemove,
+  lifted = false,
 }: PlaylistSongRowProps) {
   const { colors } = useTheme();
   const { width } = useWindowDimensions();
@@ -141,12 +144,16 @@ export const PlaylistSongRow = memo(function PlaylistSongRow({
         </PressableScale>
       </Animated.View>
       <GestureDetector gesture={swipe}>
-        <Animated.View style={[{ backgroundColor: colors.background }, rowStyle]}>
+        {/* Clear while held, so only the floating row shows, not a strip of page behind it. */}
+        <Animated.View
+          style={[{ backgroundColor: lifted ? 'transparent' : colors.background }, rowStyle]}
+        >
           <TrackRow
             song={song}
             index={index}
             onPlay={onPlay}
             onRemoveFromPlaylist={() => onRemove(song)}
+            lifted={lifted}
           />
         </Animated.View>
       </GestureDetector>

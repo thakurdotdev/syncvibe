@@ -7,6 +7,7 @@ import {
   deletePlaylist,
   addSongToPlaylist,
   removeSongFromPlaylist,
+  reorderPlaylist,
   getPlaylists,
   getPlaylistSongs,
 } from './music.controller';
@@ -80,6 +81,7 @@ musicRouter.delete('/playlist', authMiddleware, deletePlaylist);
 
 musicRouter.post('/playlist/add-song', authMiddleware, addSongToPlaylist);
 musicRouter.post('/playlist/remove-song', authMiddleware, removeSongFromPlaylist);
+musicRouter.post('/playlist/reorder', authMiddleware, reorderPlaylist);
 
 musicRouter.get('/playlist/get', authMiddleware, getPlaylists);
 musicRouter.get('/playlists', authMiddleware, getPlaylists);

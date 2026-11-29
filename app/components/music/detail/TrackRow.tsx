@@ -28,6 +28,8 @@ export interface TrackRowProps {
   dropAlbum?: boolean;
   /** Your own playlist's rows offer removing the song in their options. */
   onRemoveFromPlaylist?: () => void;
+  /** Held up to be moved: floats over the list and can't be pressed. */
+  lifted?: boolean;
 }
 
 /**
@@ -41,6 +43,7 @@ export const TrackRow = memo(function TrackRow({
   showCover = true,
   dropAlbum = false,
   onRemoveFromPlaylist,
+  lifted = false,
 }: TrackRowProps) {
   const { colors } = useTheme();
   const { isCurrentSong, isPlaying } = useSongPlaybackState(song?.id);
@@ -66,12 +69,17 @@ export const TrackRow = memo(function TrackRow({
         onPress={() => onPlay(index)}
         onLongPress={openOptions}
         delayLongPress={350}
+        disabled={lifted}
         unstable_pressDelay={LIST_PRESS_DELAY}
         scaleTo={ROW_PRESS_SCALE}
         accessibilityRole='button'
         accessibilityLabel={`${song.name}, ${artistsLine(song, dropAlbum)}`}
         accessibilityHint={isCurrentSong ? 'Plays or pauses' : 'Plays the list from this song'}
-        style={[styles.row, isCurrentSong && { backgroundColor: `${colors.primary}14` }]}
+        style={[
+          styles.row,
+          isCurrentSong && { backgroundColor: `${colors.primary}14` },
+          lifted && [styles.lifted, { backgroundColor: colors.card, borderColor: colors.border }],
+        ]}
       >
         <View style={styles.lead}>
           {isCurrentSong ? (
@@ -138,6 +146,15 @@ const styles = StyleSheet.create({
     marginHorizontal: 12,
     marginVertical: 1,
     borderRadius: 14,
+  },
+  // The row held for moving floats above the others, as in the queue.
+  lifted: {
+    borderWidth: StyleSheet.hairlineWidth,
+    elevation: 6,
+    shadowColor: '#000',
+    shadowOpacity: 0.15,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
   },
   lead: { width: 36, alignItems: 'center', justifyContent: 'center' },
   number: {
