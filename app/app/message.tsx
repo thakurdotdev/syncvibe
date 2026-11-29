@@ -9,6 +9,7 @@ import MessageHeader from '@/components/chat/MessageHeader';
 import ChatSearchSheet from '@/components/chat/ChatSearchSheet';
 import SendToChatSheet from '@/components/chat/SendToChatSheet';
 import SongPickerSheet from '@/components/chat/SongPickerSheet';
+import OptionItem from '@/components/chat/SheetOption';
 import { SettingsRow } from '@/components/profile/SettingsGroup';
 import Toggle from '@/components/ui/Toggle';
 import VideoViewer from '@/components/chat/VideoViewer';
@@ -51,7 +52,6 @@ import { traceMark, traceStart } from '@/lib/perfTrace';
 import {
   BUTTON_PRESS_SCALE,
   EASE_OUT,
-  ROW_PRESS_SCALE,
   SHEET_CLOSE_WAIT_MS as SHEET_CLOSE_MS,
 } from '@/lib/motion';
 import {
@@ -1368,35 +1368,6 @@ const InfoRow = ({ icon, label, value }: { icon: any; label: string; value: stri
   );
 };
 
-const OptionItem = React.memo(
-  ({
-    icon,
-    text,
-    onPress,
-    color,
-  }: {
-    icon: any;
-    text: string;
-    onPress: () => void;
-    color?: string;
-  }) => {
-    const { colors } = useTheme();
-    const itemColor = color || colors.foreground;
-
-    return (
-      <PressableScale
-        onPress={onPress}
-        scaleTo={ROW_PRESS_SCALE}
-        accessibilityRole='button'
-        style={styles.optionItem}
-      >
-        <Ionicons name={icon} size={22} color={itemColor} />
-        <Text style={[styles.optionText, { color: itemColor }]}>{text}</Text>
-      </PressableScale>
-    );
-  }
-);
-
 const styles = StyleSheet.create({
   container: { flex: 1 },
   keyboardClip: { flex: 1, overflow: 'hidden' },
@@ -1464,14 +1435,6 @@ const styles = StyleSheet.create({
   reactionEmoji: { fontSize: 26 },
   confirmTitle: { fontSize: 17, fontWeight: '600', paddingHorizontal: 12, paddingTop: 4 },
   confirmText: { fontSize: 14, paddingHorizontal: 12, paddingTop: 4, paddingBottom: 8 },
-  optionItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 14,
-    height: 52,
-    paddingHorizontal: 12,
-  },
-  optionText: { fontSize: 16, fontWeight: '500' },
   infoRow: {
     flexDirection: 'row',
     alignItems: 'center',

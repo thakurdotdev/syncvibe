@@ -103,6 +103,21 @@ export interface Conversation {
   muted?: boolean;
   /** You blocked the other person. */
   blocked?: boolean;
+  /** Pinned to the top of your list, the latest pinned first. Missing from older servers. */
+  pinnedAt?: string | null;
+  /** In Archived. A message from the other person brings it back, unless it's muted. */
+  archived?: boolean;
+  /** Marked unread to come back to: a dot until it's opened. */
+  markedUnread?: boolean;
+}
+
+/** What can change about a conversation from your other devices (chat:settings). */
+export interface ConversationSettings {
+  muted?: boolean;
+  blocked?: boolean;
+  pinnedAt?: string | null;
+  archived?: boolean;
+  markedUnread?: boolean;
 }
 
 export interface Receipt {
@@ -193,11 +208,8 @@ interface ChatActions {
   setStarred: (messageId: number, starred: boolean) => void;
   requestJump: (conversationId: number, messageId: number) => void;
   clearJump: () => void;
-  /** Muted or blocked, here or on another of your devices. */
-  setConversationSettings: (
-    conversationId: number,
-    settings: { muted?: boolean; blocked?: boolean }
-  ) => void;
+  /** Muted, blocked, pinned, archived or marked unread, here or on another of your devices. */
+  setConversationSettings: (conversationId: number, settings: ConversationSettings) => void;
   setTyping: (conversationId: number, typing: boolean) => void;
   setPresence: (userId: number, online: boolean) => void;
 }
@@ -209,8 +221,12 @@ const EMPTY_THREAD: Thread = { messages: [], hasMore: false, status: 'idle', loa
 const activityTime = (conversation: Conversation) =>
   Date.parse(conversation.lastMessageAt || conversation.createdAt) || 0;
 
+const pinTime = (conversation: Conversation) =>
+  conversation.pinnedAt ? Date.parse(conversation.pinnedAt) || 1 : 0;
+
+/** Pinned first, the latest pinned on top; then the most recent. The server sorts the same. */
 const sortConversations = (list: Conversation[]) =>
-  [...list].sort((a, b) => activityTime(b) - activityTime(a));
+  [...list].sort((a, b) => pinTime(b) - pinTime(a) || activityTime(b) - activityTime(a));
 
 /**
  * A message from a fresh page, keeping the one already held when nothing about it changed: the
@@ -493,6 +509,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
           // Read and delivered positions come only from receipts: a reply sent from a
           // notification doesn't mean the messages before it were read.
           unreadCount: !mine && isNew ? c.unreadCount + 1 : c.unreadCount,
+          // The server brings it out of Archived for the same message (chat-list.service).
+          archived: !mine && isNew && !c.muted ? false : c.archived,
         })) ?? current.conversations
       ),
     }));
@@ -585,13 +603,16 @@ export const useChatStore = create<ChatState>((set, get) => ({
   clearJump: () => set({ jump: null }),
 
   setConversationSettings: (conversationId, settings) =>
-    set((state) => ({
-      conversations:
-        patchConversation(state, conversationId, {
-          ...(typeof settings.muted === 'boolean' ? { muted: settings.muted } : {}),
-          ...(typeof settings.blocked === 'boolean' ? { blocked: settings.blocked } : {}),
-        }) ?? state.conversations,
-    })),
+    set((state) => {
+      const patch: Partial<Conversation> = {};
+      for (const key of ['muted', 'blocked', 'archived', 'markedUnread'] as const) {
+        if (typeof settings[key] === 'boolean') patch[key] = settings[key];
+      }
+      if (settings.pinnedAt !== undefined) patch.pinnedAt = settings.pinnedAt;
+      const next = patchConversation(state, conversationId, patch);
+      if (!next) return {};
+      return { conversations: 'pinnedAt' in patch ? sortConversations(next) : next };
+    }),
 
   setTyping: (conversationId, typing) =>
     set((state) => ({ typing: { ...state.typing, [conversationId]: typing } })),
@@ -612,8 +633,12 @@ export const selectConversation =
   (state: ChatState): Conversation | null =>
     state.conversations.find((c) => c.id === conversationId) ?? null;
 
+/** A chat marked unread counts as one, like a message waiting. */
+export const unreadOf = (conversation: Conversation) =>
+  conversation.unreadCount || (conversation.markedUnread ? 1 : 0);
+
 export const selectUnreadTotal = (state: ChatState) =>
-  state.conversations.reduce((sum, c) => sum + (c.unreadCount || 0), 0);
+  state.conversations.reduce((sum, c) => sum + unreadOf(c), 0);
 
 /** The state of a message the user wrote, for its tick. */
 export const messageStatus = (

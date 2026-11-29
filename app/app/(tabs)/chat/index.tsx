@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect } from 'expo-router';
 import { DECK_CLEARANCE } from '@/components/music/UnifiedBottomDeck';
-import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -18,13 +18,17 @@ import { useUser } from '@/context/UserContext';
 import { useTheme } from '@/context/ThemeContext';
 import { toast } from '@/context/ToastContext';
 import ChatListItem from '@/components/chat/ChatListItem';
+import ConversationActionsSheet from '@/components/chat/ConversationActionsSheet';
+import ConversationRow from '@/components/chat/ConversationRow';
+import PressableScale from '@/components/ui/PressableScale';
 import { TabHeader, useTopBarScroll } from '@/components/ui/AppHeader';
 import Animated from 'react-native-reanimated';
-import { loadThread, openConversationWith, refreshConversations } from '@/lib/chat';
+import { openConversationWith, refreshConversations } from '@/lib/chat';
 import { traceMark } from '@/lib/perfTrace';
 import { openConversation } from '@/lib/chatScreen';
+import { LIST_PRESS_DELAY, ROW_PRESS_SCALE } from '@/lib/motion';
 import { useChatDraftStore } from '@/stores/chatDraftStore';
-import { previewOf, useChatStore, type Conversation } from '@/stores/chatStore';
+import { unreadOf, useChatStore, type Conversation } from '@/stores/chatStore';
 
 interface SearchUser {
   userid: number;
@@ -52,43 +56,6 @@ const ConversationSkeleton = ({ color }: { color: string }) => (
   </View>
 );
 
-/**
- * One conversation in the list. Memoised with its own tap handlers, so a draft, a typing dot or a
- * new message elsewhere redraws only the rows it changes, not the whole list on coming back.
- */
-const ConversationRow = memo(function ConversationRow({
-  conversation,
-  meId,
-  isOnline,
-  isTyping,
-  draft,
-}: {
-  conversation: Conversation;
-  meId: number | null;
-  isOnline: boolean;
-  isTyping: boolean;
-  draft?: string;
-}) {
-  const { id } = conversation;
-  const open = useCallback(() => openConversation(id), [id]);
-  // Starts loading the messages while the finger is still down.
-  const preload = useCallback(() => void loadThread(id), [id]);
-  return (
-    <ChatListItem
-      user={conversation.peer}
-      lastMessage={previewOf(conversation.lastMessage, meId)}
-      updatedAt={conversation.lastMessageAt ?? undefined}
-      isOnline={isOnline}
-      isTyping={isTyping}
-      unreadCount={conversation.unreadCount}
-      muted={conversation.muted}
-      draft={draft}
-      onPress={open}
-      onPressIn={preload}
-    />
-  );
-});
-
 const ChatListScreen: React.FC = () => {
   const { user } = useUser();
   const api = useApi();
@@ -102,7 +69,24 @@ const ChatListScreen: React.FC = () => {
     }, [])
   );
   const meId = useChatStore((s) => s.meId);
-  const conversations = useChatStore((s) => s.conversations);
+  const allConversations = useChatStore((s) => s.conversations);
+  // Archived chats wait behind their own row at the top.
+  const conversations = useMemo(
+    () => allConversations.filter((c) => !c.archived),
+    [allConversations]
+  );
+  const archived = useMemo(() => allConversations.filter((c) => c.archived), [allConversations]);
+  const archivedUnread = archived.filter((c) => unreadOf(c) > 0).length;
+  const [held, setHeld] = useState<Conversation | null>(null);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const holdConversation = useCallback((conversation: Conversation) => {
+    Keyboard.dismiss();
+    setHeld(conversation);
+    setSheetOpen(true);
+  }, []);
+  const closeSheet = useCallback(() => setSheetOpen(false), []);
+  // The sheet follows the conversation as it changes (pinned from another device, say).
+  const heldNow = held ? (allConversations.find((c) => c.id === held.id) ?? held) : null;
   const loaded = useChatStore((s) => s.conversationsLoaded);
   const presence = useChatStore((s) => s.presence);
   const typing = useChatStore((s) => s.typing);
@@ -169,9 +153,45 @@ const ChatListScreen: React.FC = () => {
         isOnline={Boolean(presence[item.peer.userid])}
         isTyping={Boolean(typing[item.id])}
         draft={drafts[item.id]}
+        onLongPress={holdConversation}
       />
     ),
-    [meId, presence, typing, drafts]
+    [meId, presence, typing, drafts, holdConversation]
+  );
+
+  const archivedRow = useMemo(
+    () =>
+      archived.length > 0 ? (
+        <PressableScale
+          onPress={() => router.push('/archived')}
+          scaleTo={ROW_PRESS_SCALE}
+          unstable_pressDelay={LIST_PRESS_DELAY}
+          accessibilityRole='button'
+          accessibilityLabel={`Archived, ${archived.length} ${archived.length === 1 ? 'chat' : 'chats'}`}
+          style={styles.archivedRow}
+        >
+          <View style={[styles.archivedIcon, { backgroundColor: colors.muted }]}>
+            <Ionicons name='archive-outline' size={22} color={colors.foreground} />
+          </View>
+          <Text style={[styles.archivedLabel, { color: colors.foreground }]}>Archived</Text>
+          <Text
+            style={[
+              styles.archivedCount,
+              { color: archivedUnread ? colors.primary : colors.mutedForeground },
+            ]}
+          >
+            {archivedUnread || archived.length}
+          </Text>
+        </PressableScale>
+      ) : null,
+    [
+      archived.length,
+      archivedUnread,
+      colors.muted,
+      colors.foreground,
+      colors.primary,
+      colors.mutedForeground,
+    ]
   );
 
   const renderPerson = useCallback(
@@ -267,9 +287,15 @@ const ChatListScreen: React.FC = () => {
           showsVerticalScrollIndicator={false}
           refreshing={refreshing}
           onRefresh={handleRefresh}
-          ListEmptyComponent={conversationsEmpty}
+          ListHeaderComponent={archivedRow}
+          ListEmptyComponent={archived.length ? null : conversationsEmpty}
           initialNumToRender={12}
           windowSize={10}
+        />
+        <ConversationActionsSheet
+          isVisible={sheetOpen}
+          conversation={heldNow}
+          onClose={closeSheet}
         />
       </TabSafeAreaView>
     </View>
@@ -280,6 +306,22 @@ const styles = StyleSheet.create({
   container: { flex: 1 },
   hidden: { display: 'none' },
   listContent: { paddingBottom: DECK_CLEARANCE, paddingTop: 4 },
+  archivedRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+  },
+  // The same width as a row's avatar, so the label lines up with the names below.
+  archivedIcon: {
+    width: ROW_AVATAR,
+    height: ROW_AVATAR,
+    borderRadius: ROW_AVATAR / 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  archivedLabel: { flex: 1, marginLeft: 14, fontSize: 16, fontWeight: '600' },
+  archivedCount: { fontSize: 13, fontWeight: '600', fontVariant: ['tabular-nums'] },
   emptyContainer: { alignItems: 'center', justifyContent: 'center', paddingVertical: 60 },
   emptyTitle: { fontSize: 16, fontWeight: '600', marginTop: 16 },
   emptySubtitle: { fontSize: 13, marginTop: 8, textAlign: 'center', maxWidth: '80%' },
