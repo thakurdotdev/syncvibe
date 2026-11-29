@@ -276,6 +276,7 @@ const ClipControls = ({
   autoPlay,
   label,
   size,
+  onLongPress,
 }: {
   uri: string;
   isOwn: boolean;
@@ -283,6 +284,7 @@ const ClipControls = ({
   autoPlay: boolean;
   label: string;
   size?: number;
+  onLongPress: () => void;
 }) => {
   const { colors } = useTheme();
   const player = useAudioPlayer({ uri });
@@ -317,8 +319,12 @@ const ClipControls = ({
     [player]
   );
 
+  // Back to the start, stopped. On Android the player is still set to play after a clip ends,
+  // so seeking alone started it again, and it played on a loop.
   useEffect(() => {
-    if (status.didJustFinish) void player.seekTo(0);
+    if (!status.didJustFinish) return;
+    player.pause();
+    void player.seekTo(0);
   }, [status.didJustFinish, player]);
 
   const toggle = () => {
@@ -339,7 +345,15 @@ const ClipControls = ({
   return (
     <ClipLayout
       tint={tint}
-      button={<PlayButton isOwn={isOwn} playing={status.playing} onPress={toggle} label={label} />}
+      button={
+        <PlayButton
+          isOwn={isOwn}
+          playing={status.playing}
+          onPress={toggle}
+          onLongPress={onLongPress}
+          label={label}
+        />
+      }
       label={label}
       position={position}
       onSeek={(x) => {
@@ -350,6 +364,8 @@ const ClipControls = ({
       speed={
         <PressableScale
           onPress={nextRate}
+          onLongPress={onLongPress}
+          delayLongPress={LONG_PRESS_MS}
           scaleTo={BUTTON_PRESS_SCALE}
           hitSlop={8}
           accessibilityRole='button'
@@ -367,17 +383,21 @@ const PlayButton = ({
   isOwn,
   playing,
   onPress,
+  onLongPress,
   label,
 }: {
   isOwn: boolean;
   playing: boolean;
   onPress: () => void;
+  onLongPress: () => void;
   label: string;
 }) => {
   const { colors } = useTheme();
   return (
     <PressableScale
       onPress={onPress}
+      onLongPress={onLongPress}
+      delayLongPress={LONG_PRESS_MS}
       scaleTo={BUTTON_PRESS_SCALE}
       accessibilityRole='button'
       accessibilityLabel={`${playing ? 'Pause' : 'Play'} ${label}`}
@@ -446,7 +466,7 @@ const ClipLayout = ({
 );
 
 /** A song or a recording: plays in the bubble. The player is made only once it's first played. */
-const AudioClip = ({ message, isOwn, sending, onCancel }: AttachmentViewProps) => {
+const AudioClip = ({ message, isOwn, sending, onCancel, onLongPress }: AttachmentViewProps) => {
   const { colors } = useTheme();
   const progress = useUpload(message);
   const attachment = message.attachment!;
@@ -454,6 +474,7 @@ const AudioClip = ({ message, isOwn, sending, onCancel }: AttachmentViewProps) =
   const uri = message.localUrl || attachment.url;
   const label = isVoiceMessage(attachment) ? 'Voice message' : attachment.name || 'Audio';
   const tint = isOwn ? colors.primaryForeground : colors.foreground;
+  const openActions = () => onLongPress(message);
 
   if (active && uri) {
     return (
@@ -464,6 +485,7 @@ const AudioClip = ({ message, isOwn, sending, onCancel }: AttachmentViewProps) =
         autoPlay
         label={label}
         size={attachment.size}
+        onLongPress={openActions}
       />
     );
   }
@@ -495,6 +517,7 @@ const AudioClip = ({ message, isOwn, sending, onCancel }: AttachmentViewProps) =
                   .catch(() => null)
                   .finally(() => setActive(true));
             }}
+            onLongPress={openActions}
             label={label}
           />
         )
@@ -597,16 +620,30 @@ const AttachmentView = (props: AttachmentViewProps) => {
   if (props.message.type === 'gif') return <GifTile {...props} />;
   if (kind === 'image' || kind === 'video') return <MediaTile {...props} />;
 
+  const card = [
+    styles.card,
+    props.corners,
+    { backgroundColor: props.isOwn ? colors.primary : colors.raised },
+  ];
+  if (kind !== 'audio') {
+    return (
+      <View style={card}>
+        <FileCard {...props} />
+      </View>
+    );
+  }
+  // Holding a voice message opens its actions, as with every other message. Its buttons pass the
+  // hold on too, since a touch on them never reaches the card.
   return (
-    <View
-      style={[
-        styles.card,
-        props.corners,
-        { backgroundColor: props.isOwn ? colors.primary : colors.raised },
-      ]}
+    <PressableScale
+      onLongPress={() => props.onLongPress(props.message)}
+      delayLongPress={LONG_PRESS_MS}
+      scaleTo={ROW_PRESS_SCALE}
+      accessibilityHint='Hold for options'
+      style={card}
     >
-      {kind === 'audio' ? <AudioClip {...props} /> : <FileCard {...props} />}
-    </View>
+      <AudioClip {...props} />
+    </PressableScale>
   );
 };
 
