@@ -627,6 +627,23 @@ export const searchConversation = async (
   return data.messages;
 };
 
+// ── What's been shared ──────────────────────────────────────────────────────
+
+/** A chat info tab: photos and videos, songs, links, or files and voice messages. */
+export type SharedKind = 'media' | 'songs' | 'links' | 'files';
+
+/** A page of what's been shared in a conversation, newest first. */
+export const loadShared = async (
+  conversationId: number,
+  kind: SharedKind,
+  before?: number | null
+): Promise<MessagePage> => {
+  const { data } = await api.get<MessagePage>(`/api/chat/conversations/${conversationId}/shared`, {
+    params: { kind, before: before ?? undefined },
+  });
+  return data;
+};
+
 // ── Forwarding and stars ────────────────────────────────────────────────────
 
 /**

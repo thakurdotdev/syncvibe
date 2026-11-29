@@ -1,0 +1,558 @@
+import Avatar from '@/components/chat/Avatar';
+import VideoViewer from '@/components/chat/VideoViewer';
+import ImageGallery, { type GalleryPhoto } from '@/components/ImageGallery';
+import { DECK_CLEARANCE } from '@/components/music/UnifiedBottomDeck';
+import { SettingsGroup, SettingsRow } from '@/components/profile/SettingsGroup';
+import { StackHeader } from '@/components/ui/AppHeader';
+import { CachedImage } from '@/components/ui/CachedImage';
+import { ConfirmSheet } from '@/components/ui/ConfirmSheet';
+import PressableScale from '@/components/ui/PressableScale';
+import { Segmented, type SegmentOption } from '@/components/ui/Segmented';
+import Toggle from '@/components/ui/Toggle';
+import { useTheme } from '@/context/ThemeContext';
+import { toast } from '@/context/ToastContext';
+import { formatBytes, formatDuration, isVoiceMessage } from '@/lib/attachments';
+import {
+  clearConversation,
+  freshAttachment,
+  loadShared,
+  setBlocked,
+  setMuted,
+  type SharedKind,
+} from '@/lib/chat';
+import { allowGallery } from '@/lib/chatFiles';
+import { songArtists, songCoverOf } from '@/lib/chatSongs';
+import { LIST_PRESS_DELAY, ROW_PRESS_SCALE } from '@/lib/motion';
+import { selectConversation, useChatStore, type ChatMessage } from '@/stores/chatStore';
+import { useMediaStore } from '@/stores/mediaStore';
+import { usePlayerControls } from '@/stores/playerStore';
+import { getOptimizedImageUrl } from '@/utils/Cloudinary';
+import { Ionicons } from '@expo/vector-icons';
+import { useInfiniteQuery } from '@tanstack/react-query';
+import * as WebBrowser from 'expo-web-browser';
+import { router, useLocalSearchParams } from 'expo-router';
+import React, { useCallback, useMemo, useState } from 'react';
+import {
+  ActivityIndicator,
+  FlatList,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+
+const TABS: SegmentOption<SharedKind>[] = [
+  { value: 'media', label: 'Media' },
+  { value: 'songs', label: 'Songs' },
+  { value: 'links', label: 'Links' },
+  { value: 'files', label: 'Files' },
+];
+
+const EMPTY: Record<SharedKind, string> = {
+  media: 'Photos and videos you send each other show here.',
+  songs: 'Songs you share with each other show here.',
+  links: 'Links you send each other show here.',
+  files: 'Files and voice messages show here.',
+};
+
+const GRID_COLUMNS = 3;
+const GRID_GAP = 3;
+const SIDE = 16;
+
+const formatDay = (iso: string) =>
+  new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+
+const firstLink = (message: ChatMessage) =>
+  message.link?.url ?? /https?:\/\/\S+/i.exec(message.body ?? '')?.[0] ?? null;
+
+type Row = { key: string; items: ChatMessage[] };
+
+/** Goes back to the chat underneath, at this message. */
+const showInChat = (message: ChatMessage) => {
+  if (message.id == null) return;
+  useChatStore.getState().requestJump(message.conversationId, message.id);
+  router.back();
+};
+
+/**
+ * Everything about one chat: who it's with, its settings (mute, saving to the gallery), what's
+ * been shared in it, and blocking or deleting it. Opened from the chat's header.
+ */
+export default function ChatInfoScreen() {
+  const { colors } = useTheme();
+  const { width } = useWindowDimensions();
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const conversationId = Number(id);
+  const conversation = useChatStore(selectConversation(conversationId));
+  const meId = useChatStore((s) => s.meId);
+  const isOnline = useChatStore((s) =>
+    Boolean(conversation && s.presence[conversation.peer.userid])
+  );
+  const { playSong } = usePlayerControls();
+
+  const [tab, setTab] = useState<SharedKind>('media');
+  const [confirm, setConfirm] = useState<'block' | 'delete' | null>(null);
+  const [galleryIndex, setGalleryIndex] = useState<number | null>(null);
+  const [playing, setPlaying] = useState<ChatMessage | null>(null);
+
+  const peerName = conversation?.peer.name ?? '';
+  const firstName = peerName.split(' ')[0] || 'them';
+  const muted = Boolean(conversation?.muted);
+  const blocked = Boolean(conversation?.blocked);
+
+  const savesToGallery = useMediaStore((s) => s.galleryChats[conversationId] != null);
+  const setChatGallery = useMediaStore((s) => s.setChatGallery);
+  const toggleGallery = useCallback(
+    async (on: boolean) => {
+      if (on && !(await allowGallery())) {
+        toast('Allow SyncVibe to add photos and videos in your phone settings', { type: 'error' });
+        return;
+      }
+      setChatGallery(conversationId, on);
+    },
+    [conversationId, setChatGallery]
+  );
+  const toggleMuted = useCallback(
+    (on: boolean) =>
+      setMuted(conversationId, on).catch((error: Error) =>
+        toast(error.message || "Couldn't change that. Try again.", { type: 'error' })
+      ),
+    [conversationId]
+  );
+
+  const shared = useInfiniteQuery({
+    queryKey: ['chat', 'shared', conversationId, tab],
+    queryFn: ({ pageParam }) => loadShared(conversationId, tab, pageParam),
+    initialPageParam: null as number | null,
+    getNextPageParam: (last) => (last.hasMore ? (last.messages.at(-1)?.id ?? null) : null),
+    enabled: Number.isFinite(conversationId),
+  });
+  const messages = useMemo(
+    () => shared.data?.pages.flatMap((page) => page.messages) ?? [],
+    [shared.data]
+  );
+
+  // Media lays out as a grid: rows of three.
+  const rows = useMemo<Row[]>(() => {
+    if (tab !== 'media') return messages.map((m) => ({ key: m.clientId, items: [m] }));
+    const grid: Row[] = [];
+    for (let i = 0; i < messages.length; i += GRID_COLUMNS) {
+      const items = messages.slice(i, i + GRID_COLUMNS);
+      grid.push({ key: items[0].clientId, items });
+    }
+    return grid;
+  }, [messages, tab]);
+
+  const photos = useMemo(
+    () => messages.filter((m) => m.attachment?.url && (m.attachment.kind ?? 'image') === 'image'),
+    [messages]
+  );
+  const galleryPhotos = useMemo<GalleryPhoto[]>(
+    () =>
+      galleryIndex == null
+        ? []
+        : photos.map((m) => ({
+            url: m.attachment!.url!,
+            name: m.attachment!.name,
+            title: m.senderId === meId ? 'You' : peerName,
+            subtitle: formatDay(m.createdAt),
+            caption: m.body,
+          })),
+    [galleryIndex, photos, meId, peerName]
+  );
+
+  const openMedia = useCallback(
+    (message: ChatMessage) => {
+      if (message.attachment?.kind === 'video') {
+        freshAttachment(message)
+          .then((attachment) => attachment?.url && setPlaying({ ...message, attachment }))
+          .catch(() => toast("Couldn't open the video. Try again.", { type: 'error' }));
+        return;
+      }
+      const index = photos.findIndex((m) => m.id === message.id);
+      if (index !== -1) setGalleryIndex(index);
+    },
+    [photos]
+  );
+
+  const tile = (width - SIDE * 2 - GRID_GAP * (GRID_COLUMNS - 1)) / GRID_COLUMNS;
+
+  const renderRow = useCallback(
+    ({ item }: { item: Row }) => {
+      if (tab === 'media') {
+        return (
+          <View style={[styles.gridRow, { gap: GRID_GAP }]}>
+            {item.items.map((m) => {
+              const video = m.attachment?.kind === 'video';
+              const uri = m.attachment?.id
+                ? m.attachment.url
+                : getOptimizedImageUrl(m.attachment?.url ?? '', { thumbnail: true });
+              return (
+                <PressableScale
+                  key={m.clientId}
+                  onPress={() => openMedia(m)}
+                  onLongPress={() => showInChat(m)}
+                  scaleTo={ROW_PRESS_SCALE}
+                  accessibilityRole='imagebutton'
+                  accessibilityLabel={`${video ? 'Video' : 'Photo'} from ${formatDay(m.createdAt)}. Hold to show it in the chat`}
+                  style={[
+                    styles.tile,
+                    {
+                      width: tile,
+                      height: tile,
+                      backgroundColor: video ? '#0c0c0d' : colors.raised,
+                    },
+                  ]}
+                >
+                  {!video && uri ? (
+                    <CachedImage source={{ uri }} style={StyleSheet.absoluteFill} />
+                  ) : null}
+                  {video ? (
+                    <View style={styles.videoBadge}>
+                      <Ionicons name='play' size={14} color='#fff' />
+                      {m.attachment?.durationSec ? (
+                        <Text style={styles.videoTime}>
+                          {formatDuration(m.attachment.durationSec)}
+                        </Text>
+                      ) : null}
+                    </View>
+                  ) : null}
+                </PressableScale>
+              );
+            })}
+          </View>
+        );
+      }
+
+      const m = item.items[0];
+      const fromWho = m.senderId === meId ? 'You' : firstName;
+      if (tab === 'songs' && m.song) {
+        const artists = songArtists(m.song);
+        return (
+          <PressableScale
+            onPress={() => playSong(m.song!)}
+            onLongPress={() => showInChat(m)}
+            scaleTo={ROW_PRESS_SCALE}
+            unstable_pressDelay={LIST_PRESS_DELAY}
+            accessibilityRole='button'
+            accessibilityLabel={`${m.song.name}${artists ? ` by ${artists}` : ''}. Tap to play, hold to show it in the chat`}
+            style={styles.row}
+          >
+            <View style={[styles.cover, { backgroundColor: colors.raised }]}>
+              <CachedImage source={{ uri: songCoverOf(m.song) }} style={StyleSheet.absoluteFill} />
+            </View>
+            <View style={styles.rowText}>
+              <Text style={[styles.rowTitle, { color: colors.foreground }]} numberOfLines={1}>
+                {m.song.name}
+              </Text>
+              <Text style={[styles.rowDetail, { color: colors.mutedForeground }]} numberOfLines={1}>
+                {[artists, `${fromWho} · ${formatDay(m.createdAt)}`].filter(Boolean).join(' · ')}
+              </Text>
+            </View>
+          </PressableScale>
+        );
+      }
+      if (tab === 'links') {
+        const url = firstLink(m);
+        let host = '';
+        try {
+          host = url ? new URL(url).host : '';
+        } catch {
+          // Not a link a URL can be made from: its text stands in.
+        }
+        return (
+          <PressableScale
+            onPress={() => url && WebBrowser.openBrowserAsync(url).catch(() => {})}
+            onLongPress={() => showInChat(m)}
+            scaleTo={ROW_PRESS_SCALE}
+            unstable_pressDelay={LIST_PRESS_DELAY}
+            accessibilityRole='link'
+            accessibilityHint='Opens the link. Hold to show it in the chat'
+            style={styles.row}
+          >
+            <View style={[styles.cover, styles.iconBox, { backgroundColor: colors.raised }]}>
+              <Ionicons name='link' size={20} color={colors.foreground} />
+            </View>
+            <View style={styles.rowText}>
+              <Text style={[styles.rowTitle, { color: colors.foreground }]} numberOfLines={1}>
+                {m.link?.title || host || url}
+              </Text>
+              <Text style={[styles.rowDetail, { color: colors.mutedForeground }]} numberOfLines={1}>
+                {`${m.link?.siteName || host} · ${fromWho} · ${formatDay(m.createdAt)}`}
+              </Text>
+            </View>
+          </PressableScale>
+        );
+      }
+      const voice = isVoiceMessage(m.attachment);
+      return (
+        <PressableScale
+          onPress={() => showInChat(m)}
+          scaleTo={ROW_PRESS_SCALE}
+          unstable_pressDelay={LIST_PRESS_DELAY}
+          accessibilityRole='button'
+          accessibilityHint='Shows it in the chat'
+          style={styles.row}
+        >
+          <View style={[styles.cover, styles.iconBox, { backgroundColor: colors.raised }]}>
+            <Ionicons
+              name={voice ? 'mic' : m.attachment?.kind === 'audio' ? 'musical-note' : 'document'}
+              size={20}
+              color={colors.foreground}
+            />
+          </View>
+          <View style={styles.rowText}>
+            <Text style={[styles.rowTitle, { color: colors.foreground }]} numberOfLines={1}>
+              {voice ? 'Voice message' : m.attachment?.name || 'File'}
+            </Text>
+            <Text style={[styles.rowDetail, { color: colors.mutedForeground }]} numberOfLines={1}>
+              {[
+                voice ? formatDuration(m.attachment?.durationSec) : formatBytes(m.attachment?.size),
+                fromWho,
+                formatDay(m.createdAt),
+              ].join(' · ')}
+            </Text>
+          </View>
+        </PressableScale>
+      );
+    },
+    [tab, meId, firstName, colors, tile, openMedia, playSong]
+  );
+
+  if (!conversation) {
+    return (
+      <SafeAreaView
+        edges={['left', 'right']}
+        style={[styles.root, { backgroundColor: colors.background }]}
+      >
+        <StackHeader title='Chat info' />
+        <ActivityIndicator style={styles.loading} color={colors.mutedForeground} />
+      </SafeAreaView>
+    );
+  }
+
+  const header = (
+    <View>
+      <View style={styles.profile}>
+        <Avatar
+          name={peerName}
+          profilepic={conversation.peer.profilepic ?? undefined}
+          size='lg'
+          isOnline={isOnline}
+        />
+        <Text style={[styles.name, { color: colors.foreground }]} numberOfLines={1}>
+          {peerName}
+        </Text>
+        {conversation.peer.username ? (
+          <Text style={[styles.handle, { color: colors.mutedForeground }]}>
+            @{conversation.peer.username}
+          </Text>
+        ) : null}
+      </View>
+
+      <SettingsGroup>
+        <SettingsRow
+          icon='shuffle'
+          label='Make a Blend'
+          detail='A mix of both your tastes'
+          onPress={() =>
+            router.push({
+              pathname: '/blend',
+              params: { userId: String(conversation.peer.userid) },
+            })
+          }
+        />
+        <SettingsRow
+          icon='bell-off'
+          label='Mute notifications'
+          detail='Messages still arrive, quietly'
+          onPress={() => toggleMuted(!muted)}
+          trailing={
+            <Toggle
+              value={muted}
+              onValueChange={toggleMuted}
+              accessibilityLabel='Mute notifications'
+            />
+          }
+        />
+        <SettingsRow
+          icon='image'
+          label='Save to gallery'
+          detail={
+            savesToGallery
+              ? `${firstName}'s photos go to the SyncVibe album; videos wait for Wi-Fi`
+              : 'New photos and videos from this chat'
+          }
+          onPress={() => void toggleGallery(!savesToGallery)}
+          trailing={
+            <Toggle
+              value={savesToGallery}
+              onValueChange={(on) => void toggleGallery(on)}
+              accessibilityLabel='Save to gallery'
+            />
+          }
+        />
+      </SettingsGroup>
+
+      <View style={styles.tabs}>
+        <Segmented
+          options={TABS}
+          value={tab}
+          onChange={setTab}
+          accessibilityLabel='What has been shared'
+        />
+      </View>
+    </View>
+  );
+
+  const footer = (
+    <View style={styles.footer}>
+      {shared.isFetchingNextPage ? (
+        <ActivityIndicator style={styles.more} color={colors.mutedForeground} />
+      ) : null}
+      <SettingsGroup>
+        {blocked ? (
+          <SettingsRow
+            icon='user-check'
+            label={`Unblock ${firstName}`}
+            onPress={() =>
+              setBlocked(conversationId, false)
+                .then(() => toast(`You unblocked ${firstName}`))
+                .catch((error: Error) => toast(error.message, { type: 'error' }))
+            }
+          />
+        ) : (
+          <SettingsRow
+            icon='slash'
+            label={`Block ${firstName}`}
+            destructive
+            onPress={() => setConfirm('block')}
+          />
+        )}
+        <SettingsRow
+          icon='trash-2'
+          label='Delete chat'
+          destructive
+          onPress={() => setConfirm('delete')}
+        />
+      </SettingsGroup>
+    </View>
+  );
+
+  return (
+    <SafeAreaView
+      edges={['left', 'right']}
+      style={[styles.root, { backgroundColor: colors.background }]}
+    >
+      <StackHeader title='Chat info' />
+      <FlatList
+        data={rows}
+        keyExtractor={(row) => row.key}
+        renderItem={renderRow}
+        ListHeaderComponent={header}
+        ListFooterComponent={footer}
+        ListEmptyComponent={
+          shared.isPending ? (
+            <ActivityIndicator style={styles.more} color={colors.mutedForeground} />
+          ) : (
+            <Text style={[styles.empty, { color: colors.mutedForeground }]}>
+              {shared.isError ? "Couldn't load this. Pull down to try again." : EMPTY[tab]}
+            </Text>
+          )
+        }
+        onEndReached={() => {
+          if (shared.hasNextPage && !shared.isFetchingNextPage) void shared.fetchNextPage();
+        }}
+        onEndReachedThreshold={0.5}
+        refreshing={shared.isRefetching && !shared.isFetchingNextPage}
+        onRefresh={() => void shared.refetch()}
+        contentContainerStyle={{ paddingBottom: DECK_CLEARANCE }}
+        showsVerticalScrollIndicator={false}
+      />
+
+      <ConfirmSheet
+        isVisible={confirm === 'block'}
+        onClose={() => setConfirm(null)}
+        onConfirm={() =>
+          setBlocked(conversationId, true)
+            .then(() => toast(`You blocked ${firstName}`))
+            .catch((error: Error) => toast(error.message, { type: 'error' }))
+        }
+        icon='slash'
+        title={`Block ${peerName}?`}
+        description="They won't be able to message or call you, and they won't be told. You can't message them either until you unblock them."
+        confirmLabel={`Block ${firstName}`}
+        destructive
+      />
+      <ConfirmSheet
+        isVisible={confirm === 'delete'}
+        onClose={() => setConfirm(null)}
+        onConfirm={() =>
+          clearConversation(conversationId)
+            .then(() => {
+              toast('Chat deleted');
+              router.dismissTo('/chat');
+            })
+            .catch((error: Error) => toast(error.message, { type: 'error' }))
+        }
+        icon='trash-2'
+        title='Delete this chat?'
+        description={`Its messages leave all your devices. ${firstName} keeps their copy and won't be told. A new message brings the chat back.`}
+        confirmLabel='Delete for me'
+        destructive
+      />
+
+      {galleryIndex != null && galleryPhotos.length > 0 ? (
+        <ImageGallery
+          photos={galleryPhotos}
+          initialIndex={Math.min(galleryIndex, galleryPhotos.length - 1)}
+          onClose={() => setGalleryIndex(null)}
+        />
+      ) : null}
+      {playing?.attachment?.url ? (
+        <VideoViewer
+          uri={playing.attachment.url}
+          title={playing.senderId === meId ? 'You' : peerName}
+          subtitle={formatDay(playing.createdAt)}
+          onClose={() => setPlaying(null)}
+        />
+      ) : null}
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1 },
+  loading: { marginTop: 80 },
+  profile: { alignItems: 'center', gap: 4, paddingTop: 8, paddingBottom: 20 },
+  name: { fontSize: 22, fontWeight: '700', letterSpacing: -0.3, marginTop: 10 },
+  handle: { fontSize: 14 },
+  tabs: { paddingHorizontal: SIDE, paddingTop: 20, paddingBottom: 12 },
+  gridRow: { flexDirection: 'row', paddingHorizontal: SIDE, marginBottom: GRID_GAP },
+  tile: { borderRadius: 6, overflow: 'hidden' },
+  videoBadge: {
+    position: 'absolute',
+    left: 6,
+    bottom: 6,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+  },
+  videoTime: { color: '#fff', fontSize: 11, fontWeight: '600' },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: SIDE,
+    paddingVertical: 8,
+  },
+  cover: { width: 44, height: 44, borderRadius: 8, overflow: 'hidden' },
+  iconBox: { alignItems: 'center', justifyContent: 'center' },
+  rowText: { flex: 1, minWidth: 0 },
+  rowTitle: { fontSize: 15, fontWeight: '500' },
+  rowDetail: { fontSize: 12.5, marginTop: 2 },
+  empty: { fontSize: 14, textAlign: 'center', paddingHorizontal: 32, paddingVertical: 28 },
+  more: { paddingVertical: 20 },
+  footer: { paddingTop: 16 },
+});

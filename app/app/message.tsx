@@ -4,15 +4,12 @@ import SwipeableModal from '@/components/SwipeableModal';
 import ChatInput, { inputBottomPadding } from '@/components/chat/ChatInput';
 import DateBubble from '@/components/chat/DateBubble';
 import MessageBubble from '@/components/chat/MessageBubble';
-import Avatar from '@/components/chat/Avatar';
 import MessageHeader from '@/components/chat/MessageHeader';
 import ChatSearchSheet from '@/components/chat/ChatSearchSheet';
 import SendToChatSheet from '@/components/chat/SendToChatSheet';
 import SongPickerSheet from '@/components/chat/SongPickerSheet';
 import OptionItem from '@/components/chat/SheetOption';
 import PinnedBar from '@/components/chat/PinnedBar';
-import { SettingsRow } from '@/components/profile/SettingsGroup';
-import Toggle from '@/components/ui/Toggle';
 import VideoViewer from '@/components/chat/VideoViewer';
 import PressableScale from '@/components/ui/PressableScale';
 import { useTheme } from '@/context/ThemeContext';
@@ -33,7 +30,6 @@ import {
   setBlocked,
   setMessagePinned,
   setMessageStarred,
-  setMuted,
   sendMessage,
   sendSong,
   setTyping,
@@ -42,7 +38,6 @@ import {
 } from '@/lib/chat';
 import { attachmentLabel, MAX_FILES_AT_ONCE } from '@/lib/attachments';
 import {
-  allowGallery,
   downloadToCache,
   openFile,
   pickDocuments,
@@ -62,7 +57,6 @@ import {
   useChatStore,
   type ChatMessage,
 } from '@/stores/chatStore';
-import { useMediaStore } from '@/stores/mediaStore';
 import type { Song } from '@/types/song';
 import { getOptimizedImageUrl } from '@/utils/Cloudinary';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
@@ -177,9 +171,9 @@ const ChatWithUser = () => {
   const [forwarding, setForwarding] = useState<ChatMessage | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [songsOpen, setSongsOpen] = useState(false);
-  const [sheetView, setSheetView] = useState<
-    'options' | 'confirm-delete' | 'info' | 'attach' | 'profile' | 'confirm-block'
-  >('options');
+  const [sheetView, setSheetView] = useState<'options' | 'confirm-delete' | 'info' | 'attach'>(
+    'options'
+  );
   const [galleryIndex, setGalleryIndex] = useState<number | null>(null);
   const [playing, setPlaying] = useState<ChatMessage | null>(null);
   const [showJumpToLatest, setShowJumpToLatest] = useState(false);
@@ -723,43 +717,15 @@ const ChatWithUser = () => {
 
   const handleShowInfo = useCallback(() => setSheetView('info'), []);
 
-  // The chat's profile, with what's set for this chat alone.
   const conversationId = conversation?.id;
-  const savesToGallery = useMediaStore((s) =>
-    conversationId == null ? false : s.galleryChats[conversationId] != null
-  );
-  const setChatGallery = useMediaStore((s) => s.setChatGallery);
   const handleOpenProfile = useCallback(() => {
+    if (conversationId == null) return;
     Keyboard.dismiss();
-    setSheetView('profile');
-    setSheetOpen(true);
-  }, []);
-  const toggleGallery = useCallback(
-    async (on: boolean) => {
-      if (conversationId == null) return;
-      if (on && !(await allowGallery())) {
-        toast('Allow SyncVibe to add photos and videos in your phone settings', {
-          type: 'error',
-        });
-        return;
-      }
-      setChatGallery(conversationId, on);
-    },
-    [conversationId, setChatGallery]
-  );
+    router.push({ pathname: '/chat-info', params: { id: String(conversationId) } });
+  }, [conversationId]);
 
-  const muted = Boolean(conversation?.muted);
   const blocked = Boolean(conversation?.blocked);
   const firstName = peerName.split(' ')[0] || 'them';
-  const toggleMuted = useCallback(
-    (on: boolean) => {
-      if (conversationId == null) return;
-      setMuted(conversationId, on).catch((error: Error) =>
-        toast(error.message || "Couldn't change that. Try again.", { type: 'error' })
-      );
-    },
-    [conversationId]
-  );
   const changeBlocked = useCallback(
     (on: boolean) => {
       if (conversationId == null) return;
@@ -1122,108 +1088,7 @@ const ChatWithUser = () => {
           ) : null}
 
           <SwipeableModal isVisible={sheetOpen} onClose={closeSheet} dragAnywhere>
-            {sheetView === 'profile' ? (
-              <View style={styles.sheet}>
-                <View style={styles.profile}>
-                  <Avatar
-                    name={conversation?.peer.name}
-                    profilepic={conversation?.peer.profilepic ?? undefined}
-                    size='lg'
-                  />
-                  <Text
-                    style={[styles.profileName, { color: colors.foreground }]}
-                    numberOfLines={1}
-                  >
-                    {peerName}
-                  </Text>
-                  {conversation?.peer.username ? (
-                    <Text style={[styles.profileHandle, { color: colors.mutedForeground }]}>
-                      @{conversation.peer.username}
-                    </Text>
-                  ) : null}
-                </View>
-                <View style={styles.bleed}>
-                  {conversation?.peer.userid ? (
-                    <SettingsRow
-                      icon='shuffle'
-                      label='Make a Blend'
-                      detail='A mix of both your tastes'
-                      onPress={() => {
-                        closeSheet();
-                        router.push({
-                          pathname: '/blend',
-                          params: { userId: String(conversation.peer.userid) },
-                        });
-                      }}
-                    />
-                  ) : null}
-                  <SettingsRow
-                    icon='bell-off'
-                    label='Mute notifications'
-                    detail='Messages still arrive, quietly'
-                    onPress={() => toggleMuted(!muted)}
-                    trailing={
-                      <Toggle
-                        value={muted}
-                        onValueChange={toggleMuted}
-                        accessibilityLabel='Mute notifications'
-                      />
-                    }
-                  />
-                  <SettingsRow
-                    icon='image'
-                    label='Save to gallery'
-                    detail='New photos and videos from this chat'
-                    onPress={() => void toggleGallery(!savesToGallery)}
-                    trailing={
-                      <Toggle
-                        value={savesToGallery}
-                        onValueChange={(on) => void toggleGallery(on)}
-                        accessibilityLabel='Save to gallery'
-                      />
-                    }
-                  />
-                </View>
-                <Text style={[styles.sheetNote, { color: colors.mutedForeground }]}>
-                  {savesToGallery
-                    ? `Photos and videos ${peerName.split(' ')[0] || 'this person'} sends go to the SyncVibe album in your gallery. Videos wait for Wi-Fi.`
-                    : 'Photos and videos from this chat stay in SyncVibe. Hold one to save it.'}
-                </Text>
-                <View style={styles.bleed}>
-                  {blocked ? (
-                    <SettingsRow
-                      icon='user-check'
-                      label={`Unblock ${firstName}`}
-                      onPress={() => changeBlocked(false)}
-                    />
-                  ) : (
-                    <SettingsRow
-                      icon='slash'
-                      label={`Block ${firstName}`}
-                      destructive
-                      onPress={() => setSheetView('confirm-block')}
-                    />
-                  )}
-                </View>
-              </View>
-            ) : sheetView === 'confirm-block' ? (
-              <View style={styles.sheet}>
-                <Text style={[styles.confirmTitle, { color: colors.foreground }]}>
-                  Block {peerName}?
-                </Text>
-                <Text style={[styles.confirmText, { color: colors.mutedForeground }]}>
-                  They won't be able to message or call you, and they won't be told. You can't
-                  message them either until you unblock them.
-                </Text>
-                <OptionItem
-                  icon='ban-outline'
-                  text={`Block ${firstName}`}
-                  onPress={() => changeBlocked(true)}
-                  color={colors.destructive}
-                />
-                <OptionItem icon='close-outline' text='Cancel' onPress={closeSheet} />
-              </View>
-            ) : sheetView === 'attach' ? (
+            {sheetView === 'attach' ? (
               <View style={styles.sheet}>
                 <OptionItem
                   icon='images-outline'
@@ -1442,11 +1307,6 @@ const styles = StyleSheet.create({
   },
   sheet: { paddingHorizontal: 12, paddingTop: 4, paddingBottom: 8 },
   sheetNote: { fontSize: 12.5, lineHeight: 17, paddingHorizontal: 12, paddingTop: 6 },
-  // Lines the row's icon up with the note under it.
-  bleed: { marginHorizontal: -8 },
-  profile: { alignItems: 'center', gap: 4, paddingTop: 4, paddingBottom: 16 },
-  profileName: { fontSize: 20, fontWeight: '700', letterSpacing: -0.3, marginTop: 8 },
-  profileHandle: { fontSize: 14 },
   reactionRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',

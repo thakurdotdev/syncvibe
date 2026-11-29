@@ -8,7 +8,7 @@ import Avatar from './Avatar';
 
 interface MessageHeaderProps {
   onBack: () => void;
-  /** Opens the chat's profile: who it is, and settings for this chat. */
+  /** Opens the chat's info: who it is, its settings and what's been shared in it. */
   onOpenProfile?: () => void;
   /** Searches this chat's messages. */
   onSearch?: () => void;
@@ -50,7 +50,7 @@ const MessageHeader: React.FC<MessageHeaderProps> = ({
         disabled={!onOpenProfile}
         scaleTo={ROW_PRESS_SCALE}
         accessibilityRole='button'
-        accessibilityLabel={`${user?.name ?? 'Chat'}, open profile`}
+        accessibilityLabel={`${user?.name ?? 'Chat'}, open chat info`}
         style={styles.who}
       >
         <Avatar
