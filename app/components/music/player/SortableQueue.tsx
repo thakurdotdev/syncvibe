@@ -113,7 +113,7 @@ function SortableRowInner<T extends Sortable>({
   rowHeight: number;
   rowWidth: number;
   isDragging: boolean;
-  renderRow: (item: T, isActive: boolean) => ReactNode;
+  renderRow: (item: T, isActive: boolean, index: number) => ReactNode;
   drag: DragState;
 }) {
   const id = item.id;
@@ -161,7 +161,7 @@ function SortableRowInner<T extends Sortable>({
 
   return (
     <Animated.View style={[styles.row, { height: rowHeight }, rowStyle]}>
-      {renderRow(item, isDragging)}
+      {renderRow(item, isDragging, index)}
     </Animated.View>
   );
 }
@@ -188,18 +188,22 @@ function SortableQueueInner<T extends Sortable>({
   onRemove,
   pullGesture,
   scrollOffset,
+  header,
 }: {
   data: T[];
   rowHeight: number;
   bottomPadding: number;
   canDrag: (item: T) => boolean;
-  renderRow: (item: T, isActive: boolean) => ReactNode;
+  renderRow: (item: T, isActive: boolean, index: number) => ReactNode;
   onReorder: (items: T[]) => void;
-  onRemove: (id: string) => void;
+  /** Swiping a row left removes it. Without this, rows can only be moved. */
+  onRemove?: (id: string) => void;
   /** A vertical pull over the whole list. The list waits for it to fail before it scrolls. */
   pullGesture?: GestureType;
   /** Receives the scroll offset on the UI thread. */
   scrollOffset?: SharedValue<number>;
+  /** Scrolls above the rows, as a page's top does above its songs. */
+  header?: ReactNode;
 }) {
   const { colors } = useTheme();
   const { width: rowWidth } = useWindowDimensions();
@@ -222,6 +226,8 @@ function SortableQueueInner<T extends Sortable>({
   const locked = useSharedValue<Record<string, true>>({});
   /** The row under the finger when the touch began. */
   const touchId = useSharedValue<string | null>(null);
+  /** How tall the header is: rows start below it. */
+  const headerHeight = useSharedValue(0);
 
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [firstBlock, setFirstBlock] = useState(0);
@@ -288,13 +294,13 @@ function SortableQueueInner<T extends Sortable>({
   // during a drag: left on, it would ask for a frame for as long as the queue is mounted.
   const autoScroll = useFrameCallback(() => {
     if (activeId.get() === null) return;
-    const top = dragY.get() - scrollY.get();
+    const top = headerHeight.get() + dragY.get() - scrollY.get();
     const bottom = viewport.get() - (top + rowHeight);
     const pull =
       top < AUTOSCROLL_EDGE ? top - AUTOSCROLL_EDGE : Math.max(0, AUTOSCROLL_EDGE - bottom);
     if (pull === 0) return;
     const speed = clamp(pull / AUTOSCROLL_EDGE, -1, 1) * AUTOSCROLL_MAX_SPEED;
-    const contentHeight = count.get() * rowHeight + bottomPadding;
+    const contentHeight = headerHeight.get() + count.get() * rowHeight + bottomPadding;
     const maxScroll = Math.max(0, contentHeight - viewport.get());
     const next = clamp(scrollY.get() + speed, 0, maxScroll);
     if (next === scrollY.get()) return;
@@ -308,7 +314,8 @@ function SortableQueueInner<T extends Sortable>({
   const onScroll = useAnimatedScrollHandler((e) => {
     scrollY.set(e.contentOffset.y);
     scrollOffset?.set(e.contentOffset.y);
-    const next = Math.floor(e.contentOffset.y / (rowHeight * WINDOW_BLOCK));
+    const rowsScrolled = e.contentOffset.y - headerHeight.get();
+    const next = Math.max(0, Math.floor(rowsScrolled / (rowHeight * WINDOW_BLOCK)));
     if (next !== block.get()) {
       block.set(next);
       scheduleOnRN(setFirstBlock, next);
@@ -346,7 +353,7 @@ function SortableQueueInner<T extends Sortable>({
   const rowAt = useCallback(
     (y: number) => {
       'worklet';
-      const index = Math.floor((y + scrollY.get()) / rowHeight);
+      const index = Math.floor((y + scrollY.get() - headerHeight.get()) / rowHeight);
       if (index < 0 || index >= count.get()) return null;
       const map = positions.get();
       for (const id of Object.keys(map)) {
@@ -354,7 +361,7 @@ function SortableQueueInner<T extends Sortable>({
       }
       return null;
     },
-    [count, locked, positions, removing, rowHeight, scrollY]
+    [count, headerHeight, locked, positions, removing, rowHeight, scrollY]
   );
 
   // Holding still lifts the row; moving left before that swipes it away.
@@ -432,7 +439,7 @@ function SortableQueueInner<T extends Sortable>({
             withTiming(-rowWidth, STATE, (finished) => {
               if (!finished) return;
               removing.set({ ...removing.get(), [id]: true });
-              scheduleOnRN(onRemove, id);
+              if (onRemove) scheduleOnRN(onRemove, id);
             })
           );
         } else {
@@ -440,7 +447,7 @@ function SortableQueueInner<T extends Sortable>({
         }
       });
 
-    return Gesture.Race(lift, swipe);
+    return onRemove ? Gesture.Race(lift, swipe) : lift;
   }, [
     activeId,
     dragY,
@@ -479,6 +486,10 @@ function SortableQueueInner<T extends Sortable>({
     (e: LayoutChangeEvent) => viewport.set(e.nativeEvent.layout.height),
     [viewport]
   );
+  const onHeaderLayout = useCallback(
+    (e: LayoutChangeEvent) => headerHeight.set(e.nativeEvent.layout.height),
+    [headerHeight]
+  );
 
   const start = Math.max(0, (firstBlock - BLOCKS_BEFORE) * WINDOW_BLOCK);
   const end = Math.min((firstBlock + BLOCKS_AFTER + 1) * WINDOW_BLOCK, mountLimit);
@@ -507,30 +518,37 @@ function SortableQueueInner<T extends Sortable>({
             scrollEventThrottle={16}
             onLayout={onLayout}
             showsVerticalScrollIndicator={false}
-            contentContainerStyle={{ height: data.length * rowHeight + bottomPadding }}
+            contentContainerStyle={{ paddingBottom: bottomPadding }}
           >
-            <Animated.View
-              pointerEvents='none'
-              style={[
-                styles.remove,
-                { width: rowWidth, height: rowHeight - 4, backgroundColor: colors.destructive },
-                removeStyle,
-              ]}
-            >
-              <Trash2 size={20} color={colors.destructiveForeground} />
-            </Animated.View>
-            {rows.map(({ item, index }) => (
-              <SortableRow
-                key={item.id}
-                item={item}
-                index={index}
-                rowHeight={rowHeight}
-                rowWidth={rowWidth}
-                isDragging={item.id === draggingId}
-                renderRow={renderRow}
-                drag={drag}
-              />
-            ))}
+            {header ? (
+              <View onLayout={onHeaderLayout} collapsable={false}>
+                {header}
+              </View>
+            ) : null}
+            <View style={{ height: data.length * rowHeight }}>
+              <Animated.View
+                pointerEvents='none'
+                style={[
+                  styles.remove,
+                  { width: rowWidth, height: rowHeight - 4, backgroundColor: colors.destructive },
+                  removeStyle,
+                ]}
+              >
+                <Trash2 size={20} color={colors.destructiveForeground} />
+              </Animated.View>
+              {rows.map(({ item, index }) => (
+                <SortableRow
+                  key={item.id}
+                  item={item}
+                  index={index}
+                  rowHeight={rowHeight}
+                  rowWidth={rowWidth}
+                  isDragging={item.id === draggingId}
+                  renderRow={renderRow}
+                  drag={drag}
+                />
+              ))}
+            </View>
           </Animated.ScrollView>
         </GestureDetector>
       </View>
