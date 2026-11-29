@@ -10,6 +10,7 @@ import ChatSearchSheet from '@/components/chat/ChatSearchSheet';
 import SendToChatSheet from '@/components/chat/SendToChatSheet';
 import SongPickerSheet from '@/components/chat/SongPickerSheet';
 import OptionItem from '@/components/chat/SheetOption';
+import PinnedBar from '@/components/chat/PinnedBar';
 import { SettingsRow } from '@/components/profile/SettingsGroup';
 import Toggle from '@/components/ui/Toggle';
 import VideoViewer from '@/components/chat/VideoViewer';
@@ -23,12 +24,14 @@ import {
   forwardMessage,
   freshAttachment,
   loadOlder,
+  loadPins,
   loadThread,
   loadUntil,
   markRead,
   retryMessage,
   sendGif,
   setBlocked,
+  setMessagePinned,
   setMessageStarred,
   setMuted,
   sendMessage,
@@ -54,6 +57,7 @@ import {
   messageStatus,
   previewOf,
   selectConversation,
+  selectPins,
   selectThread,
   useChatStore,
   type ChatMessage,
@@ -159,6 +163,7 @@ const ChatWithUser = () => {
   );
   const isTyping = useChatStore((s) => Boolean(activeId && s.typing[activeId]));
   const starredIds = useChatStore((s) => s.starred);
+  const pins = useChatStore(selectPins(activeId));
   const jump = useChatStore((s) => s.jump);
 
   const [files, setFiles] = useState<PickedFile[]>([]);
@@ -208,7 +213,9 @@ const ChatWithUser = () => {
   const peerName = conversation?.peer.name ?? '';
 
   useEffect(() => {
-    if (activeId) void loadThread(activeId);
+    if (!activeId) return;
+    void loadThread(activeId);
+    void loadPins(activeId);
   }, [activeId]);
 
   // Switching to another conversation, or leaving: the other person stops seeing "typing…".
@@ -591,6 +598,22 @@ const ChatWithUser = () => {
     );
   }, [selected]);
 
+  const handleTogglePin = useCallback(() => {
+    const target = selected;
+    setSheetOpen(false);
+    if (!target || target.id == null) return;
+    const pinned = !useChatStore
+      .getState()
+      .pins[target.conversationId]?.some((m) => m.id === target.id);
+    setMessagePinned(target, pinned)
+      .then(() => {
+        if (pinned) toast('Pinned for both of you');
+      })
+      .catch((error: Error) =>
+        toast(error.message || "Couldn't change that. Try again.", { type: 'error' })
+      );
+  }, [selected]);
+
   const handleStartEdit = useCallback(() => {
     if (!selected) return;
     setSheetOpen(false);
@@ -848,6 +871,7 @@ const ChatWithUser = () => {
   const selectedEditable =
     !selected?.forwarded && ['text', 'image', 'file'].includes(selected?.type ?? '');
   const selectedStarred = selected?.id != null && Boolean(starredIds[selected.id]);
+  const selectedPinned = selected?.id != null && pins.some((m) => m.id === selected.id);
   const selectedOnServer = selected?.id != null;
   const selectedStatus = selected ? messageStatus(selected, conversation) : null;
   const myReaction = selected?.reactions.find(
@@ -903,6 +927,7 @@ const ChatWithUser = () => {
         isOnline={isOnline}
         isTyping={isTyping}
       />
+      <PinnedBar pins={pins} meId={meId} onJump={jumpTo} />
 
       {/*
        * The conversation slides up with the keyboard as one piece (a transform, laid out once
@@ -1248,6 +1273,13 @@ const ChatWithUser = () => {
                     icon={selectedStarred ? 'star' : 'star-outline'}
                     text={selectedStarred ? 'Unstar' : 'Star'}
                     onPress={handleToggleStar}
+                  />
+                ) : null}
+                {selectedOnServer && selected?.type !== 'call' && !blocked ? (
+                  <OptionItem
+                    icon={selectedPinned ? 'pin' : 'pin-outline'}
+                    text={selectedPinned ? 'Unpin' : 'Pin'}
+                    onPress={handleTogglePin}
                   />
                 ) : null}
                 {selected?.body && selected.type !== 'song' ? (

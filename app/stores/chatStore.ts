@@ -78,6 +78,9 @@ export interface ChatMessage {
   error?: string | null;
   /** The photo as picked on this device, shown instead of downloading it again. */
   localUrl?: string;
+  /** Only on a message in a conversation's pins: when it was pinned, and by whom. */
+  pinnedAt?: string;
+  pinnedBy?: number | null;
 }
 
 export interface Peer {
@@ -160,6 +163,8 @@ interface ChatData {
   uploads: Record<string, number>;
   /** Messages you starred, by id. Only yours, on all your devices. */
   starred: Record<number, true>;
+  /** conversationId → its pinned messages, the latest pinned first. Shared by both people. */
+  pins: Record<number, ChatMessage[]>;
   /**
    * A message to go to once its conversation is on screen: from Starred or a search. The screen
    * takes it when the conversation has loaded.
@@ -207,6 +212,7 @@ interface ChatActions {
     lastMessage?: ChatMessage | null;
   }) => void;
   applyReceipt: (receipt: Receipt) => void;
+  setPins: (conversationId: number, messages: ChatMessage[]) => void;
   setStarredIds: (messageIds: number[]) => void;
   setStarred: (messageId: number, starred: boolean) => void;
   requestJump: (conversationId: number, messageId: number) => void;
@@ -300,6 +306,19 @@ const patchConversation = (
   return next;
 };
 
+/** Changes a conversation's pins, if they're loaded; the same object when nothing changed. */
+const patchPins = (
+  pins: Record<number, ChatMessage[]>,
+  conversationId: number,
+  change: (list: ChatMessage[]) => ChatMessage[]
+): Record<number, ChatMessage[]> => {
+  const list = pins[conversationId];
+  if (!list?.length) return pins;
+  const next = change(list);
+  const same = next.length === list.length && next.every((m, i) => m === list[i]);
+  return same ? pins : { ...pins, [conversationId]: next };
+};
+
 const patchThread = (state: ChatData, conversationId: number, patch: Patch<Thread>) => {
   const current = state.threads[conversationId];
   if (!current) return state.threads;
@@ -319,6 +338,7 @@ const initialState: ChatData = {
   typing: {},
   uploads: {},
   starred: {},
+  pins: {},
   jump: null,
 };
 
@@ -551,6 +571,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
           m.id === message.id ? { ...message, localUrl: m.localUrl } : m
         ),
       })),
+      pins: patchPins(state.pins, message.conversationId, (list) =>
+        list.map((m) =>
+          m.id === message.id ? { ...message, pinnedAt: m.pinnedAt, pinnedBy: m.pinnedBy } : m
+        )
+      ),
       conversations:
         patchConversation(state, message.conversationId, (c) =>
           c.lastMessage?.id === message.id ? { lastMessage: message } : {}
@@ -562,6 +587,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
       const thread = state.threads[conversationId];
       const removed = thread?.messages.find((m) => m.id === messageId);
       return {
+        pins: patchPins(state.pins, conversationId, (list) =>
+          list.filter((m) => m.id !== messageId)
+        ),
         threads: patchThread(state, conversationId, (t) => ({
           messages: t.messages
             .filter((m) => m.id !== messageId)
@@ -616,6 +644,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
         }) ?? state.conversations,
     })),
 
+  setPins: (conversationId, messages) =>
+    set((state) => ({ pins: { ...state.pins, [conversationId]: messages } })),
   setStarredIds: (messageIds) =>
     set({ starred: Object.fromEntries(messageIds.map((id) => [id, true as const])) }),
   setStarred: (messageId, starred) =>
@@ -654,6 +684,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
       return {
         conversations: 'pinnedAt' in patch ? sortConversations(next) : next,
         threads: withoutCleared(state.threads, conversationId, cleared),
+        pins: cleared
+          ? patchPins(state.pins, conversationId, (list) => list.filter((m) => m.id! > cleared))
+          : state.pins,
       };
     }),
 
@@ -670,6 +703,13 @@ export const selectThread =
   (conversationId: number | null) =>
   (state: ChatState): Thread =>
     (conversationId != null && state.threads[conversationId]) || EMPTY_THREAD;
+
+const NO_PINS: ChatMessage[] = [];
+
+export const selectPins =
+  (conversationId: number | null) =>
+  (state: ChatState): ChatMessage[] =>
+    (conversationId != null && state.pins[conversationId]) || NO_PINS;
 
 export const selectConversation =
   (conversationId: number | null) =>
