@@ -73,7 +73,7 @@ Type-check what you change:
 
 ```bash
 cd server && npx tsc --noEmit -p .
-cd app && npx tsc --noEmit -p .   # the global.css and a few pre-existing errors are known; add none
+cd app && npx tsc --noEmit -p .   # clean: add no errors
 cd client && npx vite build       # the client has no type-check; a build catches broken imports
 ```
 

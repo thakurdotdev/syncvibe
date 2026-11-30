@@ -25,7 +25,6 @@ export interface ButtonProps extends Omit<PressableProps, 'style'> {
   iconPosition?: 'left' | 'right';
   title?: string;
   children?: React.ReactNode;
-  className?: string;
   style?: StyleProp<ViewStyle>;
   textStyle?: StyleProp<TextStyle>;
 }
