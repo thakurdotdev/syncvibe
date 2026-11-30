@@ -10,7 +10,6 @@ import {
   StyleSheet,
 } from 'react-native';
 import { useTheme } from '@/context/ThemeContext';
-import { cn } from '@/lib/utils';
 
 export type InputVariant = 'default' | 'outline' | 'filled' | 'ghost';
 export type InputSize = 'sm' | 'md' | 'lg';
@@ -24,8 +23,6 @@ export interface InputProps extends Omit<TextInputProps, 'style'> {
   errorText?: string;
   containerStyle?: StyleProp<ViewStyle>;
   inputStyle?: StyleProp<TextStyle>;
-  className?: string;
-  iconClassName?: string;
   labelText?: string;
 }
 
@@ -40,8 +37,6 @@ const Input = forwardRef<TextInput, InputProps>(
       errorText,
       containerStyle,
       inputStyle,
-      className,
-      iconClassName,
       labelText,
       placeholderTextColor,
       onFocus,
@@ -131,15 +126,9 @@ const Input = forwardRef<TextInput, InputProps>(
     const defaultPlaceholderColor = colors.mutedForeground;
 
     return (
-      <View style={[styles.container, containerStyle]} className={cn(className)}>
+      <View style={[styles.container, containerStyle]}>
         {labelText && (
-          <Text
-            style={{
-              color: isFocused ? colors.primary : colors.foreground,
-              fontWeight: '600',
-            }}
-            className='mb-2 text-sm'
-          >
+          <Text style={[styles.label, { color: isFocused ? colors.primary : colors.foreground }]}>
             {labelText}
           </Text>
         )}
@@ -155,7 +144,6 @@ const Input = forwardRef<TextInput, InputProps>(
                 justifyContent: 'center',
                 zIndex: 10,
               }}
-              className={iconClassName}
             >
               {leftIcon}
             </View>
@@ -178,10 +166,10 @@ const Input = forwardRef<TextInput, InputProps>(
                 borderRadius: size === 'sm' ? 8 : size === 'lg' ? 16 : 12,
                 ...variantStyles,
               },
+              props.editable === false && styles.readOnly,
               inputStyle,
             ]}
             placeholderTextColor={placeholderTextColor || defaultPlaceholderColor}
-            className={cn('flex-1 outline-none', props.editable === false && 'opacity-70')}
             {...props}
             // After the spread: a caller's own handlers used to replace these, and the field
             // never showed that it had focus.
@@ -206,7 +194,6 @@ const Input = forwardRef<TextInput, InputProps>(
                 justifyContent: 'center',
                 zIndex: 10,
               }}
-              className={iconClassName}
             >
               {rightIcon}
             </View>
@@ -214,9 +201,7 @@ const Input = forwardRef<TextInput, InputProps>(
         </View>
 
         {error && errorText && (
-          <Text style={{ color: colors.destructive, fontWeight: '500' }} className='mt-1.5 text-xs'>
-            {errorText}
-          </Text>
+          <Text style={[styles.errorText, { color: colors.destructive }]}>{errorText}</Text>
         )}
       </View>
     );
@@ -236,6 +221,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     minWidth: 0,
   },
+  label: { marginBottom: 8, fontSize: 14, lineHeight: 20, fontWeight: '600' },
+  readOnly: { opacity: 0.7 },
+  errorText: { marginTop: 6, fontSize: 12, lineHeight: 16, fontWeight: '500' },
 });
 
 export { Input };

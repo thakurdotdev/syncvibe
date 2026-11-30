@@ -34,7 +34,6 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { configureReanimatedLogger, ReanimatedLogLevel } from 'react-native-reanimated';
 import { initialWindowMetrics, SafeAreaProvider } from 'react-native-safe-area-context';
-import '../global.css';
 
 // First, so a crash anywhere after this leaves its reason for the next launch.
 captureFatalJsErrors();

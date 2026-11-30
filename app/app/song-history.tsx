@@ -429,7 +429,7 @@ const SongHistory = () => {
             variant='secondary'
             title='Close'
             onPress={() => setShowSortModal(false)}
-            className='mt-6'
+            style={styles.closeButton}
           />
         </View>
       </SwipeableModal>
@@ -438,6 +438,7 @@ const SongHistory = () => {
 };
 
 const styles = StyleSheet.create({
+  closeButton: { marginTop: 24 },
   container: {
     flex: 1,
   },
