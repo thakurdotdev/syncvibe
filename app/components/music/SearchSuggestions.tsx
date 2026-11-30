@@ -1,7 +1,7 @@
 import PressableScale from '@/components/ui/PressableScale';
 import { styles } from '@/assets/styles/search.style';
 import { useTheme } from '@/context/ThemeContext';
-import { Feather } from '@expo/vector-icons';
+import Feather from '@expo/vector-icons/Feather';
 import React from 'react';
 import { Text, View } from 'react-native';
 

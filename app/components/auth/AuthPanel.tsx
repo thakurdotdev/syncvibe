@@ -5,7 +5,7 @@ import { googleLoginErrorMessage, useGoogleLogin } from '@/hooks/useGoogleLogin'
 import { LANGUAGES } from '@/lib/languages';
 import { isPasskeySupported, PasskeyCancelledError, signInWithPasskey } from '@/lib/passkey';
 import { typography } from '@/theme/typography';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { memo, useCallback, useEffect, useState } from 'react';
 import { BackHandler, StyleSheet, Text, View } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';

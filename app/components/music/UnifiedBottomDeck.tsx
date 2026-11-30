@@ -44,7 +44,7 @@ import { usePlayerProgress } from '@/hooks/usePlayerProgress';
 import { useAnnounceSync, useSyncStatus } from '@/hooks/useSyncStatus';
 import { transferTo } from '@/lib/player';
 import { type PlayerDevice, usePlayingOn } from '@/stores/playerSessionStore';
-import { Feather } from '@expo/vector-icons';
+import Feather from '@expo/vector-icons/Feather';
 import { router } from 'expo-router';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, Text, useWindowDimensions, View, type LayoutChangeEvent } from 'react-native';

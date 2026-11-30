@@ -6,7 +6,7 @@ import { alpha } from '@/lib/color';
 import { EASE_OUT, LIST_PRESS_DELAY } from '@/lib/motion';
 import { usePrefetchDetails } from '@/queries/useMusic';
 import { fonts, typography } from '@/theme/typography';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, useIsFocused } from 'expo-router';
 import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';

@@ -8,7 +8,7 @@ import { useGroupInviteStore } from '@/stores/groupMusic/groupInviteStore';
 import { dropMoment, showMoment, useIslandStore, type MomentLeading } from '@/stores/islandStore';
 import { paletteFor } from '@/theme/color';
 import { typography } from '@/theme/typography';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { router, usePathname } from 'expo-router';
 import { memo, useCallback, useEffect, useMemo, useRef } from 'react';
 import { AccessibilityInfo, StyleSheet, Text, View } from 'react-native';

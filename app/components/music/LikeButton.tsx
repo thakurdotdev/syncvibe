@@ -3,7 +3,7 @@ import { useTheme } from '@/context/ThemeContext';
 import { BUTTON_PRESS_SCALE } from '@/lib/motion';
 import { useIsLiked, useToggleLike } from '@/queries/usePersonal';
 import type { Song } from '@/types/song';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { memo } from 'react';
 import { StyleSheet } from 'react-native';
 

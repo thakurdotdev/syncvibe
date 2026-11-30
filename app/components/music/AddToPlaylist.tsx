@@ -9,7 +9,7 @@ import { ENTER, LIST_PRESS_DELAY, ROW_PRESS_SCALE } from '@/lib/motion';
 import { usePlaylistState } from '@/stores/playerStore';
 import { Song } from '@/types/song';
 import useApi from '@/utils/hooks/useApi';
-import { Feather } from '@expo/vector-icons';
+import Feather from '@expo/vector-icons/Feather';
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Dimensions, StyleSheet, Text, TextInput, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';

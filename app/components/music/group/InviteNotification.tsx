@@ -2,7 +2,7 @@ import PressableScale from '@/components/ui/PressableScale';
 import React, { useEffect, useRef } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { CachedImage } from '@/components/ui/CachedImage';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import SwipeableModal from '@/components/SwipeableModal';
 import { useTheme } from '@/context/ThemeContext';

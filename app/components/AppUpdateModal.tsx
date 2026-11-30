@@ -13,7 +13,7 @@ import {
   useAppUpdateStore,
   type UpdatePhase,
 } from '@/stores/appUpdateStore';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import React, { useEffect } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';

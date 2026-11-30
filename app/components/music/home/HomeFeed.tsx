@@ -12,7 +12,7 @@ import { shortSongName } from '@/lib/stations';
 import { usePlayerStore } from '@/stores/playerStore';
 import { fonts, typography } from '@/theme/typography';
 import type { Song } from '@/types/song';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { memo, useCallback } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeIn, FadeOut, ReduceMotion } from 'react-native-reanimated';

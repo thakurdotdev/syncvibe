@@ -1,7 +1,7 @@
 import PressableScale from '@/components/ui/PressableScale';
 import { useTheme } from '@/context/ThemeContext';
 import { CURRENT_APP_VERSION, showUpdateSheet, useAppUpdateStore } from '@/stores/appUpdateStore';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { memo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 

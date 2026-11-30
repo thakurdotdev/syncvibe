@@ -9,7 +9,7 @@ import { alpha } from '@/lib/color';
 import { SONG_LIST_WINDOW } from '@/lib/lists';
 import { EASE_OUT, STATE } from '@/lib/motion';
 import { fonts } from '@/theme/typography';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
 import {
   useCallback,

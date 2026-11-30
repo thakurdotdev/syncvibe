@@ -10,7 +10,7 @@ import { toast } from '@/context/ToastContext';
 import { LIST_PRESS_DELAY, ROW_PRESS_SCALE } from '@/lib/motion';
 import { useSaveTaste, useTaste } from '@/queries/usePersonal';
 import { convertToHttps } from '@/utils/getHttpsUrls';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';

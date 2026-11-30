@@ -3,7 +3,7 @@ import { Input, type InputProps } from '@/components/ui/input';
 import { useTheme } from '@/context/ThemeContext';
 import { authClient, unwrap } from '@/lib/auth-client';
 import { typography } from '@/theme/typography';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { forwardRef, useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { FormError, FormHeader, openForgotPassword, SwitchLink } from './AuthBits';

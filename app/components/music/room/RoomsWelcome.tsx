@@ -7,7 +7,7 @@ import { BUTTON_PRESS_SCALE, EASE_OUT } from '@/lib/motion';
 import { useRoomSeedPreview } from '@/lib/roomSeed';
 import type { MyRoom } from '@/stores/groupMusic/roomProtocol';
 import { fonts } from '@/theme/typography';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import type { useTopBarScroll } from '@/components/ui/AppHeader';
 import { memo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';

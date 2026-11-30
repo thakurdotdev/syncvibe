@@ -5,7 +5,7 @@ import { alpha } from '@/lib/color';
 import { useGroupInviteStore } from '@/stores/groupMusic/groupInviteStore';
 import { fonts, typography } from '@/theme/typography';
 import { getProfileCloudinaryUrl } from '@/utils/Cloudinary';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
 import {
   memo,

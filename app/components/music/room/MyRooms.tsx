@@ -12,7 +12,7 @@ import type {
 } from '@/stores/groupMusic/roomProtocol';
 import type { Song } from '@/types/song';
 import { TimeAgo } from '@/utils/TimeAgo';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { memo, useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { CachedImage } from '@/components/ui/CachedImage';

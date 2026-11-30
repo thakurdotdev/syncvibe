@@ -6,7 +6,7 @@ import { BUTTON_PRESS_SCALE } from '@/lib/motion';
 import { useFriendsNow } from '@/queries/usePersonal';
 import { fonts } from '@/theme/typography';
 import { convertToHttps } from '@/utils/getHttpsUrls';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
 import { memo } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';

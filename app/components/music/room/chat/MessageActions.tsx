@@ -2,7 +2,7 @@ import PressableScale from '@/components/ui/PressableScale';
 import { useTheme } from '@/context/ThemeContext';
 import { BUTTON_PRESS_SCALE, ENTER, EXIT, POP_FROM_SCALE } from '@/lib/motion';
 import type { Message } from '@/stores/groupMusic/types';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { memo, useCallback, useEffect } from 'react';
 import { Modal, Pressable, StyleSheet, Text, useWindowDimensions } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';

@@ -11,7 +11,7 @@ import { useBlend } from '@/queries/usePersonal';
 import { fonts } from '@/theme/typography';
 import { Song } from '@/types/song';
 import { convertToHttps } from '@/utils/getHttpsUrls';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useLocalSearchParams } from 'expo-router';
 import { ActivityIndicator, FlatList, StyleSheet, Text, View } from 'react-native';
 import { CachedImage } from '@/components/ui/CachedImage';

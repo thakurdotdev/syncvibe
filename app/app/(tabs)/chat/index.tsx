@@ -1,4 +1,4 @@
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { router, useFocusEffect } from 'expo-router';
 import { DECK_CLEARANCE } from '@/components/music/UnifiedBottomDeck';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';

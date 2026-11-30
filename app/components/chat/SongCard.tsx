@@ -5,7 +5,7 @@ import { songArtists, songCoverOf } from '@/lib/chatSongs';
 import { BUTTON_PRESS_SCALE, LIST_PRESS_DELAY, ROW_PRESS_SCALE } from '@/lib/motion';
 import { usePlayerControls, useSongPlaybackState } from '@/stores/playerStore';
 import type { ChatMessage } from '@/stores/chatStore';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import React from 'react';
 import { StyleSheet, Text, View, type ViewStyle } from 'react-native';
 

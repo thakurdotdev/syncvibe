@@ -1,6 +1,6 @@
 import { BUTTON_PRESS_SCALE, ENTER, project, SPRING_SNAP, STATE } from '@/lib/motion';
 import { saveImageToGallery } from '@/utils/saveImage';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import PressableScale from '@/components/ui/PressableScale';
 import { LinearGradient } from 'expo-linear-gradient';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';

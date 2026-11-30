@@ -1,7 +1,8 @@
 import PressableScale from '@/components/ui/PressableScale';
 import React, { memo, useState, useEffect, useCallback, useMemo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { Feather, Ionicons } from '@expo/vector-icons';
+import Feather from '@expo/vector-icons/Feather';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useTheme } from '@/context/ThemeContext';
 import { Message } from '@/stores/groupMusic/types';
 import { soundEffectsManager } from '@/utils/soundEffectsManager';

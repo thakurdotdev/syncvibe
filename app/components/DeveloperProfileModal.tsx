@@ -3,7 +3,7 @@ import { useTheme } from '@/context/ThemeContext';
 import { BUTTON_PRESS_SCALE, ENTER, EXIT, POP_FROM_SCALE, ROW_PRESS_SCALE } from '@/lib/motion';
 import { CURRENT_APP_VERSION } from '@/stores/appUpdateStore';
 import { fonts } from '@/theme/typography';
-import { Feather } from '@expo/vector-icons';
+import Feather from '@expo/vector-icons/Feather';
 import React, { useEffect, useRef, useState } from 'react';
 import { Linking, StyleSheet, Text, View } from 'react-native';
 import { CachedImage } from '@/components/ui/CachedImage';

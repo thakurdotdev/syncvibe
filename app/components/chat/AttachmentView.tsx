@@ -19,7 +19,8 @@ import {
 import { BUTTON_PRESS_SCALE, LIST_PRESS_DELAY, ROW_PRESS_SCALE } from '@/lib/motion';
 import { useChatStore, type ChatMessage } from '@/stores/chatStore';
 import { getOptimizedImageUrl } from '@/utils/Cloudinary';
-import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useAudioPlayer, useAudioPlayerStatus, type AudioPlayer } from 'expo-audio';
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { StyleSheet, Text, View, type ViewStyle } from 'react-native';

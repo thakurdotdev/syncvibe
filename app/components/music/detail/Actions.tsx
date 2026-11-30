@@ -4,7 +4,7 @@ import GlowSweep from '@/components/shell/GlowSweep';
 import { useTheme } from '@/context/ThemeContext';
 import { BUTTON_PRESS_SCALE, EASE_OUT, SPRING_PRESS } from '@/lib/motion';
 import { typography } from '@/theme/typography';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Animated, {

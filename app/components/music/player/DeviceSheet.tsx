@@ -12,7 +12,8 @@ import {
   type PlayerDevice,
 } from '@/stores/playerSessionStore';
 import { usePlayerStore } from '@/stores/playerStore';
-import { Feather, Ionicons } from '@expo/vector-icons';
+import Feather from '@expo/vector-icons/Feather';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { memo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 

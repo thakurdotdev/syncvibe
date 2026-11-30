@@ -1,7 +1,8 @@
 import { LIST_PRESS_DELAY, ROW_PRESS_SCALE } from '@/lib/motion';
 import PressableScale from '@/components/ui/PressableScale';
 import { useTheme } from '@/context/ThemeContext';
-import { Feather, Ionicons } from '@expo/vector-icons';
+import Feather from '@expo/vector-icons/Feather';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { Children, createContext, Fragment, memo, useContext, type ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 

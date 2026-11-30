@@ -8,7 +8,7 @@ import { loadStarred, setMessageStarred } from '@/lib/chat';
 import { openConversation } from '@/lib/chatScreen';
 import { BUTTON_PRESS_SCALE, LIST_PRESS_DELAY, ROW_PRESS_SCALE } from '@/lib/motion';
 import { previewOf, useChatStore, type ChatMessage } from '@/stores/chatStore';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useQuery } from '@tanstack/react-query';
 import React, { useCallback, useMemo } from 'react';
 import { ActivityIndicator, FlatList, RefreshControl, StyleSheet, Text, View } from 'react-native';

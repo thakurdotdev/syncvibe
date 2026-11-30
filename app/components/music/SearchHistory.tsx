@@ -2,7 +2,7 @@ import PressableScale from '@/components/ui/PressableScale';
 import { styles } from '@/assets/styles/search.style';
 import { useTheme } from '@/context/ThemeContext';
 import { SearchHistoryItem, searchHistoryManager } from '@/utils/searchHistory';
-import { Feather } from '@expo/vector-icons';
+import Feather from '@expo/vector-icons/Feather';
 import React, { useCallback, useEffect, useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import { toast } from '@/context/ToastContext';

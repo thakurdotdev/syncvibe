@@ -19,7 +19,7 @@ import { ENTER } from '@/lib/motion';
 import { typography } from '@/theme/typography';
 import type { Song } from '@/types/song';
 import useApi from '@/utils/hooks/useApi';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
