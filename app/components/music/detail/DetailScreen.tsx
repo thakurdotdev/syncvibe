@@ -1,6 +1,6 @@
 import { DECK_CLEARANCE } from '@/components/music/UnifiedBottomDeck';
 import { SortableQueue } from '@/components/music/player/SortableQueue';
-import { HEADER_HEIGHT, HeaderOrb, StackHeader } from '@/components/ui/AppHeader';
+import { HEADER_HEIGHT, HeaderOrb, ORB, StackHeader } from '@/components/ui/AppHeader';
 import Button from '@/components/ui/button';
 import { CachedImage } from '@/components/ui/CachedImage';
 import { useTheme } from '@/context/ThemeContext';
@@ -52,6 +52,10 @@ const ROW_STEP = 35;
 const ENTRANCE_WINDOW = 900;
 const REVEAL_WINDOW = 700;
 const BACKDROP_IN = { duration: 600, easing: EASE_OUT, reduceMotion: ReduceMotion.System } as const;
+/** Between the header's buttons on the right. */
+const ORB_GAP = 8;
+/** The header play button making room for itself: long enough to read as the others moving over. */
+const SLOT = { duration: 260, easing: EASE_OUT, reduceMotion: ReduceMotion.System } as const;
 
 export const useHeaderHeight = () => Math.max(useSafeAreaInsets().top, 10) + BAR_HEIGHT;
 
@@ -209,29 +213,49 @@ export function DetailScreen<T>({
     }
   );
 
+  // The header's play button takes no room until it shows. Then it grows in at the right edge
+  // and the page's own button (save, select) moves left to make room, and back on the way up.
+  // Selecting songs takes it away (no `collection`), the same way.
+  const hasPlay = Boolean(collection);
+  const playShown = isCondensed && hasPlay;
+  const slot = useSharedValue(0);
+  useEffect(() => {
+    slot.set(withTiming(playShown ? 1 : 0, SLOT));
+  }, [slot, playShown]);
+  // Drawn while it animates away too, so it doesn't vanish before its room has closed.
+  const [hadPlay, setHadPlay] = useState(hasPlay);
+  if (hasPlay && !hadPlay) setHadPlay(true);
+  const [wasPlaying, setWasPlaying] = useState(Boolean(collection?.playing));
+  if (collection && collection.playing !== wasPlaying) setWasPlaying(collection.playing);
+
   const surfaceStyle = useAnimatedStyle(() => ({ opacity: condensed.get() }));
   const titleStyle = useAnimatedStyle(() => ({
     opacity: condensed.get(),
     transform: [{ translateY: (1 - condensed.get()) * 8 }],
   }));
+  // A number, worked out here: the worklet below mustn't capture the button itself.
+  const slotWidth = (headerRight ? ORB_GAP : 0) + ORB;
+  const slotStyle = useAnimatedStyle(() => ({ width: slot.get() * slotWidth }));
   const miniPlayStyle = useAnimatedStyle(() => ({
-    opacity: condensed.get(),
-    transform: [{ scale: 0.6 + 0.4 * condensed.get() }],
+    opacity: slot.get(),
+    transform: [{ scale: 0.6 + 0.4 * slot.get() }],
   }));
 
-  const miniPlay = collection ? (
+  const miniPlay = hadPlay ? (
     <Animated.View
-      style={miniPlayStyle}
-      pointerEvents={isCondensed ? 'auto' : 'none'}
-      accessibilityElementsHidden={!isCondensed}
-      importantForAccessibility={isCondensed ? 'auto' : 'no-hide-descendants'}
+      style={[styles.playSlot, slotStyle]}
+      pointerEvents={playShown ? 'box-none' : 'none'}
+      accessibilityElementsHidden={!playShown}
+      importantForAccessibility={playShown ? 'auto' : 'no-hide-descendants'}
     >
-      <HeaderOrb
-        icon={collection.playing ? 'pause' : 'play'}
-        tone='primary'
-        label={collection.playing ? 'Pause' : 'Play'}
-        onPress={collection.toggle}
-      />
+      <Animated.View style={[styles.playOrb, miniPlayStyle]}>
+        <HeaderOrb
+          icon={wasPlaying ? 'pause' : 'play'}
+          tone='primary'
+          label={wasPlaying ? 'Pause' : 'Play'}
+          onPress={() => collection?.toggle()}
+        />
+      </Animated.View>
     </Animated.View>
   ) : null;
 
@@ -397,7 +421,10 @@ const styles = StyleSheet.create({
   art: { opacity: 0.6 },
   header: { position: 'absolute', top: 0, left: 0, right: 0, zIndex: 10 },
   headerWash: { position: 'absolute', top: 0, left: 0, right: 0 },
-  headerRight: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  headerRight: { flexDirection: 'row', alignItems: 'center' },
+  // Grows from nothing to one button and its gap; the button sits at its right edge throughout.
+  playSlot: { height: ORB, overflow: 'visible' },
+  playOrb: { position: 'absolute', right: 0, top: 0 },
 
   heading: {
     flexDirection: 'row',

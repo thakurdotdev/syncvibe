@@ -3,13 +3,13 @@ import { Gloss } from '@/components/ui/Finish';
 import PressableScale from '@/components/ui/PressableScale';
 import { useTheme } from '@/context/ThemeContext';
 import { alpha } from '@/lib/color';
-import { EASE_OUT, IMAGE_FADE_MS, LIST_PRESS_DELAY } from '@/lib/motion';
+import { EASE_OUT, LIST_PRESS_DELAY } from '@/lib/motion';
 import { usePrefetchDetails } from '@/queries/useMusic';
 import { fonts, typography } from '@/theme/typography';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, useIsFocused } from 'expo-router';
-import { memo, useEffect, useRef, useState, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   Pressable,
   ScrollView,
@@ -58,7 +58,32 @@ const COAST = { deg: 75, ms: 900 };
 /** Rolling out of the sleeve turns it about this much. */
 const ROLL_DEG = 50;
 
-const SLEEVE_IN = { duration: 420, easing: EASE_OUT, reduceMotion: system } as const;
+const SLEEVE_IN = { duration: 520, easing: EASE_OUT, reduceMotion: system } as const;
+/**
+ * How long the page waits for the cover before arriving without it. Waiting at all is what
+ * keeps a grey square from arriving and the cover popping in after; most covers are already
+ * in memory from the list they were tapped in, and show in the first frame.
+ */
+const COVER_WAIT_MS = 450;
+/** A cover that only arrives after that fades in over the sleeve, rather than popping in. */
+const LATE_COVER_FADE_MS = 260;
+/** The record follows the sleeve out. */
+const RECORD_AFTER_MS = 160;
+
+/**
+ * True once the picture has shown, or after a short wait for it. Pages arrive on this, so the art
+ * comes in whole. With nothing to wait for, it's true at once.
+ */
+function useCoverReady(uri: string | undefined) {
+  const [ready, setReady] = useState(!uri);
+  useEffect(() => {
+    if (ready) return;
+    const timer = setTimeout(() => setReady(true), COVER_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [ready]);
+  const onShown = useCallback(() => setReady(true), []);
+  return { ready, onShown };
+}
 const RECORD_OUT = { duration: 620, easing: EASE_OUT, reduceMotion: system } as const;
 const RECORD_SHIFT = { duration: 380, easing: EASE_OUT, reduceMotion: system } as const;
 
@@ -117,16 +142,19 @@ export const SleeveHero = memo(function SleeveHero({
   const spin = useSharedValue(0);
   const firstOut = useRef(true);
   const wasSpinning = useRef(false);
+  // A drawn cover or a mosaic of list covers has nothing worth waiting for.
+  const { ready, onShown } = useCoverReady(art ? undefined : cover);
 
   useEffect(() => {
-    arrive.set(withTiming(1, SLEEVE_IN));
-  }, [arrive]);
+    if (ready) arrive.set(withTiming(1, SLEEVE_IN));
+  }, [arrive, ready]);
 
   useEffect(() => {
+    if (!ready) return;
     const to = withTiming(active ? PLAYING_OUT : 1, firstOut.current ? RECORD_OUT : RECORD_SHIFT);
-    out.set(firstOut.current ? withDelay(180, to, system) : to);
+    out.set(firstOut.current ? withDelay(RECORD_AFTER_MS, to, system) : to);
     firstOut.current = false;
-  }, [active, out]);
+  }, [active, out, ready]);
 
   useEffect(() => {
     const spinning = playing && focused && !reduced;
@@ -160,26 +188,36 @@ export const SleeveHero = memo(function SleeveHero({
     wasSpinning.current = spinning;
   }, [playing, focused, reduced, spin]);
 
-  // The whole sleeve drifts up slower than the page and recedes as it goes.
+  // Scrolling away, in two steps: the record tucks back into its sleeve and is gone first, then
+  // the sleeve fades as it drifts up slower than the page and settles back. Faded together, the
+  // record showed through the half-faded cover. Scrolling back plays it in reverse.
   const heroStyle = useAnimatedStyle(() => {
     const y = Math.max(0, scrollY.get());
     return {
-      opacity: interpolate(y, [0, size * 0.75], [1, 0], 'clamp'),
       transform: [
-        { translateY: y * 0.25 },
-        { scale: interpolate(y, [0, size], [1, 0.94], 'clamp') },
+        { translateY: y * 0.3 },
+        { scale: interpolate(y, [0, size], [1, 0.92], 'clamp') },
       ],
     };
   });
 
-  const sleeveStyle = useAnimatedStyle(() => ({
-    opacity: arrive.get(),
-    transform: [{ translateY: (1 - arrive.get()) * 14 }, { scale: 0.94 + 0.06 * arrive.get() }],
-  }));
+  const sleeveStyle = useAnimatedStyle(() => {
+    const a = arrive.get();
+    const y = Math.max(0, scrollY.get());
+    return {
+      opacity: a * interpolate(y, [size * 0.3, size * 0.85], [1, 0], 'clamp'),
+      transform: [{ translateY: (1 - a) * 18 }, { scale: 0.92 + 0.08 * a }],
+    };
+  });
 
-  const slideStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: out.get() * peek }],
-  }));
+  const slideStyle = useAnimatedStyle(() => {
+    const y = Math.max(0, scrollY.get());
+    const tuck = interpolate(y, [0, size * 0.45], [0, 1], 'clamp');
+    return {
+      opacity: interpolate(y, [size * 0.15, size * 0.4], [1, 0], 'clamp'),
+      transform: [{ translateX: out.get() * peek * (1 - tuck) }],
+    };
+  });
 
   const turnStyle = useAnimatedStyle(() => ({
     transform: [
@@ -261,7 +299,9 @@ export const SleeveHero = memo(function SleeveHero({
             (cover ? (
               <CachedImage
                 source={{ uri: cover }}
-                transition={IMAGE_FADE_MS}
+                // In time, it's there as the sleeve arrives; late, it fades in over the sleeve.
+                transition={ready ? LATE_COVER_FADE_MS : 0}
+                onDisplay={onShown}
                 style={StyleSheet.absoluteFill}
               />
             ) : mosaic?.length ? (
@@ -309,14 +349,22 @@ export const PortraitHero = memo(function PortraitHero({
   const { scrollY } = useDetail();
   const height = Math.round(Math.min(width * 1.08, 500));
 
+  // The photo fades in and settles from a little closer, starting when it has loaded (or after
+  // a short wait), so the settling isn't over before the photo is there to see.
+  const { ready, onShown } = useCoverReady(image);
   const settle = useSharedValue(1.08);
+  const shown = useSharedValue(0);
   useEffect(() => {
+    if (!ready) return;
+    shown.set(withTiming(1, { duration: 500, easing: EASE_OUT, reduceMotion: system }));
     settle.set(withTiming(1, { duration: 1400, easing: EASE_OUT, reduceMotion: system }));
-  }, [settle]);
+  }, [ready, settle, shown]);
 
   const photoStyle = useAnimatedStyle(() => {
     const y = scrollY.get();
     return {
+      // Dims as it lags behind the page, so the name and buttons over it stay the focus.
+      opacity: shown.get() * interpolate(y, [height * 0.25, height * 0.9], [1, 0.35], 'clamp'),
       transform: [
         { translateY: Math.max(0, y) * 0.5 },
         // Pulling past the top (where the platform allows it) grows the photo instead.
@@ -339,7 +387,8 @@ export const PortraitHero = memo(function PortraitHero({
       <Animated.View style={[StyleSheet.absoluteFill, photoStyle]}>
         <CachedImage
           source={{ uri: image }}
-          transition={IMAGE_FADE_MS}
+          transition={ready ? LATE_COVER_FADE_MS : 0}
+          onDisplay={onShown}
           style={[StyleSheet.absoluteFill, { backgroundColor: colors.raised }]}
           accessibilityIgnoresInvertColors
         />
