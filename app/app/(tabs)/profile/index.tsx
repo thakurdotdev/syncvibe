@@ -1,18 +1,27 @@
 import DeveloperProfileModal from '@/components/DeveloperProfileModal';
+import { SectionTitle } from '@/components/music/MusicLists';
 import { DECK_CLEARANCE } from '@/components/music/UnifiedBottomDeck';
 import { ProfileIdentity } from '@/components/profile/ProfileIdentity';
 import { SettingsGroup, SettingsRow } from '@/components/profile/SettingsGroup';
 import { UpdateCard } from '@/components/profile/UpdateCard';
-import { StackHeader } from '@/components/ui/AppHeader';
+import { TabHeader, useTopBarScroll } from '@/components/ui/AppHeader';
 import { ConfirmSheet } from '@/components/ui/ConfirmSheet';
-import { CURRENT_APP_VERSION, useAppUpdateStore } from '@/stores/appUpdateStore';
+import PressableScale from '@/components/ui/PressableScale';
+import { TabSafeAreaView } from '@/components/ui/TabSafeAreaView';
 import { useTheme } from '@/context/ThemeContext';
-import type { ThemeChoice } from '@/theme/color';
 import { useUser } from '@/context/UserContext';
 import { hasStoredSession } from '@/lib/auth-client';
-import { router } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { LANGUAGES } from '@/lib/languages';
+import { BUTTON_PRESS_SCALE } from '@/lib/motion';
+import { useTaste } from '@/queries/usePersonal';
+import { CURRENT_APP_VERSION, useAppUpdateStore } from '@/stores/appUpdateStore';
+import type { ThemeChoice } from '@/theme/color';
+import { Feather, Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
+import { router, type Href } from 'expo-router';
+import { memo, useCallback, useEffect, useState } from 'react';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import Animated from 'react-native-reanimated';
 
 const THEME_NAMES: Record<ThemeChoice, string> = {
   mono: 'Mono',
@@ -22,14 +31,80 @@ const THEME_NAMES: Record<ThemeChoice, string> = {
 };
 const SCHEME_NAMES: Record<string, string> = { system: 'System', light: 'Light', dark: 'Dark' };
 
+/** Your chosen languages, short enough for the end of a row: "Hindi, English +2". */
+const languagesValue = (ids: string[] | undefined) => {
+  const names = (ids ?? [])
+    .map((id) => LANGUAGES.find((language) => language.id === id)?.label)
+    .filter((name): name is string => Boolean(name));
+  if (names.length <= 2) return names.join(', ') || undefined;
+  return `${names.slice(0, 2).join(', ')} +${names.length - 2}`;
+};
+
+const openPhoto = () => router.push('/update-profile-picture');
+const openEdit = () => router.push('/edit-profile');
+
+const SHELF: {
+  label: string;
+  icon: keyof typeof Feather.glyphMap;
+  href: Href;
+  filled?: boolean;
+}[] = [
+  { label: 'Liked songs', icon: 'heart', href: '/liked', filled: true },
+  { label: 'Your week', icon: 'bar-chart-2', href: '/recap' },
+  { label: 'History', icon: 'clock', href: '/song-history' },
+];
+
 /**
- * Profile and settings. Reached from the avatar in every tab header (it's no longer a tab),
- * so it uses the pushed-page header with a back button.
+ * Your own music, as covers on a shelf like Home's. Liked songs wears the same drawn cover as
+ * its own page, so the two read as one place.
+ */
+const MusicShelf = memo(function MusicShelf() {
+  const { colors } = useTheme();
+  return (
+    <View style={styles.shelf}>
+      {SHELF.map((item) => (
+        <PressableScale
+          key={item.label}
+          onPress={() => router.push(item.href)}
+          scaleTo={BUTTON_PRESS_SCALE}
+          accessibilityRole='button'
+          accessibilityLabel={item.label}
+          style={styles.shelfItem}
+        >
+          <View style={[styles.cover, { backgroundColor: colors.raised }]}>
+            {item.filled ? (
+              <>
+                <LinearGradient
+                  colors={colors.gradients.primary as [string, string, ...string[]]}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 1 }}
+                  style={StyleSheet.absoluteFill}
+                />
+                <Ionicons name='heart' size={30} color={colors.primaryForeground} />
+              </>
+            ) : (
+              <Feather name={item.icon} size={28} color={colors.foreground} />
+            )}
+          </View>
+          <Text style={[styles.shelfLabel, { color: colors.foreground }]} numberOfLines={1}>
+            {item.label}
+          </Text>
+        </PressableScale>
+      ))}
+    </View>
+  );
+});
+
+/**
+ * You and your settings. Opened from the avatar in every tab's header, it wears the same header,
+ * with a way back where the avatar would be and editing your profile as its one action.
  */
 export default function ProfileScreen() {
   const { user, logout, getProfile, loading } = useUser();
   const { colors, themePreference, palette } = useTheme();
   const isUpdateAvailable = useAppUpdateStore((s) => s.isUpdateAvailable);
+  const { data: taste } = useTaste();
+  const { scrollY, onScroll, listRef, scrollToTop } = useTopBarScroll();
   const [showDeveloper, setShowDeveloper] = useState(false);
   const [confirmingLogout, setConfirmingLogout] = useState(false);
 
@@ -43,90 +118,110 @@ export default function ProfileScreen() {
   // The auth gate takes you to sign-in.
   const doLogout = useCallback(() => void logout(), [logout]);
 
+  const header = (
+    <TabHeader
+      back
+      title='Profile'
+      scrollY={scrollY}
+      onTitlePress={scrollToTop}
+      action={{ icon: 'create-outline', label: 'Edit profile', onPress: openEdit }}
+    />
+  );
+
   // Signed out only for a moment: the auth gate sends you to sign in.
   if (loading || !user) {
     return (
       <View style={[styles.root, { backgroundColor: colors.background }]}>
-        <StackHeader title='Profile' />
-        <View style={styles.center}>
-          <ActivityIndicator color={colors.primary} />
-        </View>
+        <TabSafeAreaView edges={['top']} style={styles.root}>
+          {header}
+          <View style={styles.center}>
+            <ActivityIndicator color={colors.primary} />
+          </View>
+        </TabSafeAreaView>
       </View>
     );
   }
 
   return (
     <View style={[styles.root, { backgroundColor: colors.background }]}>
-      <StackHeader title='Profile' />
+      <TabSafeAreaView edges={['top']} style={styles.root}>
+        {header}
 
-      <ScrollView
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={[styles.content, { paddingBottom: DECK_CLEARANCE }]}
-      >
-        <ProfileIdentity
-          user={user}
-          onChangePhoto={() => router.push('/update-profile-picture')}
-          onEdit={() => router.push('/edit-profile')}
-        />
+        <Animated.ScrollView
+          ref={listRef}
+          onScroll={onScroll}
+          scrollEventThrottle={16}
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={[styles.content, { paddingBottom: DECK_CLEARANCE }]}
+        >
+          <ProfileIdentity user={user} onChangePhoto={openPhoto} />
 
-        {isUpdateAvailable && (
-          <View style={styles.update}>
-            <UpdateCard />
+          {isUpdateAvailable && (
+            <View style={styles.update}>
+              <UpdateCard />
+            </View>
+          )}
+
+          <View>
+            <SectionTitle title='Your music' />
+            <MusicShelf />
           </View>
-        )}
 
-        <SettingsGroup title='Settings'>
-          <SettingsRow
-            icon='sun'
-            label='Appearance'
-            detail={`${THEME_NAMES[palette]} · ${SCHEME_NAMES[themePreference] ?? 'System'}`}
-            onPress={() => router.push('/appearance')}
-          />
-          <SettingsRow
-            icon='shield'
-            label='Security'
-            detail='Passkeys and two-factor'
-            onPress={() => router.push('/security')}
-          />
-          <SettingsRow
-            icon='globe'
-            label='Music languages'
-            onPress={() => router.push('/music-language')}
-          />
-          <SettingsRow
-            icon='mic'
-            label='Music taste'
-            detail='Favourite artists and sharing'
-            onPress={() => router.push('/music-taste')}
-          />
-          <SettingsRow icon='heart' label='Liked songs' onPress={() => router.push('/liked')} />
-          <SettingsRow
-            icon='bar-chart-2'
-            label='Your week in music'
-            onPress={() => router.push('/recap')}
-          />
-          <SettingsRow
-            icon='clock'
-            label='Listening history'
-            onPress={() => router.push('/song-history')}
-          />
-        </SettingsGroup>
+          <View>
+            <SectionTitle title='Settings' />
+            <View style={styles.settings}>
+              <SettingsGroup card>
+                <SettingsRow
+                  icon='sun'
+                  label='Appearance'
+                  value={`${THEME_NAMES[palette]} · ${SCHEME_NAMES[themePreference] ?? 'System'}`}
+                  onPress={() => router.push('/appearance')}
+                />
+                <SettingsRow
+                  icon='globe'
+                  label='Languages'
+                  value={languagesValue(taste?.languages)}
+                  onPress={() => router.push('/music-language')}
+                />
+                <SettingsRow
+                  icon='music'
+                  label='Music taste'
+                  onPress={() => router.push('/music-taste')}
+                />
+                <SettingsRow
+                  icon='shield'
+                  label='Security'
+                  onPress={() => router.push('/security')}
+                />
+              </SettingsGroup>
+              <SettingsGroup card>
+                <SettingsRow
+                  icon='code'
+                  label='Meet the developer'
+                  onPress={() => setShowDeveloper(true)}
+                />
+              </SettingsGroup>
+            </View>
+          </View>
 
-        <SettingsGroup title='About'>
-          <SettingsRow
-            icon='code'
-            label='Meet the developer'
-            onPress={() => setShowDeveloper(true)}
-          />
-        </SettingsGroup>
-
-        <View>
-          <SettingsRow icon='log-out' label='Log out' destructive onPress={confirmLogout} />
-          <Text style={[styles.version, { color: colors.mutedForeground }]}>
-            SyncVibe {CURRENT_APP_VERSION}
-          </Text>
-        </View>
-      </ScrollView>
+          <View style={styles.footer}>
+            <PressableScale
+              onPress={confirmLogout}
+              scaleTo={BUTTON_PRESS_SCALE}
+              hitSlop={8}
+              accessibilityRole='button'
+              accessibilityLabel='Log out'
+              style={styles.logout}
+            >
+              <Feather name='log-out' size={17} color={colors.destructive} />
+              <Text style={[styles.logoutText, { color: colors.destructive }]}>Log out</Text>
+            </PressableScale>
+            <Text style={[styles.version, { color: colors.mutedForeground }]}>
+              SyncVibe {CURRENT_APP_VERSION}
+            </Text>
+          </View>
+        </Animated.ScrollView>
+      </TabSafeAreaView>
 
       <DeveloperProfileModal isVisible={showDeveloper} onClose={() => setShowDeveloper(false)} />
       <ConfirmSheet
@@ -146,7 +241,27 @@ export default function ProfileScreen() {
 const styles = StyleSheet.create({
   root: { flex: 1 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  content: { paddingTop: 8, gap: 28 },
+  content: { paddingTop: 18, gap: 30 },
   update: { paddingHorizontal: 16 },
-  version: { fontSize: 12.5, fontVariant: ['tabular-nums'], paddingHorizontal: 20, marginTop: 8 },
+  shelf: { flexDirection: 'row', gap: 12, paddingHorizontal: 16 },
+  shelfItem: { flex: 1, minWidth: 0 },
+  cover: {
+    aspectRatio: 1,
+    borderRadius: 14,
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  shelfLabel: { fontSize: 13.5, fontWeight: '500', marginTop: 8 },
+  settings: { gap: 12 },
+  footer: { alignItems: 'center', gap: 2, marginTop: -6 },
+  logout: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+  },
+  logoutText: { fontSize: 15, fontWeight: '600' },
+  version: { fontSize: 12, fontVariant: ['tabular-nums'] },
 });

@@ -3,7 +3,7 @@ import { useTheme } from '@/context/ThemeContext';
 import { BUTTON_PRESS_SCALE } from '@/lib/motion';
 import { fonts } from '@/theme/typography';
 import { getOptimizedImageUrl } from '@/utils/Cloudinary';
-import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
+import { Feather, Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { memo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { CachedImage } from '@/components/ui/CachedImage';
@@ -16,20 +16,23 @@ type User = {
   verified?: boolean;
 };
 
+/** Long names step down a size (then cut off) rather than wrap under the photo. */
+const nameSize = (name: string) => (name.length <= 16 ? 25 : name.length <= 22 ? 22 : 20);
+
 /**
- * Who you are: avatar (tap to change), name, handle and email, with a small Edit action at the
- * end of the row. It heads the page, so it needs no card, and editing is rare, so no big button.
+ * Who you are, in one row: your photo (tap to change it), then your name, handle and email.
+ * Editing is the header's action, so nothing here competes with the name.
  */
 export const ProfileIdentity = memo(function ProfileIdentity({
   user,
   onChangePhoto,
-  onEdit,
 }: {
   user: User;
   onChangePhoto: () => void;
-  onEdit: () => void;
 }) {
   const { colors } = useTheme();
+  const name = user.name?.trim() || 'You';
+  const fontSize = nameSize(name);
 
   return (
     <View style={styles.row}>
@@ -40,83 +43,84 @@ export const ProfileIdentity = memo(function ProfileIdentity({
         accessibilityLabel='Change profile photo'
         style={styles.avatarWrap}
       >
-        <CachedImage
-          source={{ uri: getOptimizedImageUrl(user.profilepic) }}
-          style={[styles.avatar, { backgroundColor: colors.muted }]}
-        />
+        {user.profilepic ? (
+          <CachedImage
+            source={{ uri: getOptimizedImageUrl(user.profilepic) }}
+            style={[styles.avatar, { backgroundColor: colors.raised }]}
+          />
+        ) : (
+          <View style={[styles.avatar, styles.center, { backgroundColor: colors.raised }]}>
+            <Ionicons name='person' size={30} color={colors.mutedForeground} />
+          </View>
+        )}
         <View
           style={[
             styles.camera,
-            { backgroundColor: colors.raised, borderColor: colors.background },
+            { backgroundColor: colors.primary, borderColor: colors.background },
           ]}
         >
-          <Feather name='camera' size={11} color={colors.foreground} />
+          <Feather name='camera' size={12} color={colors.primaryForeground} />
         </View>
       </PressableScale>
 
       <View style={styles.info}>
         <View style={styles.nameRow}>
-          <Text style={[styles.name, { color: colors.foreground }]} numberOfLines={1}>
-            {user.name}
+          <Text
+            style={[
+              styles.name,
+              { color: colors.foreground, fontSize, lineHeight: Math.round(fontSize * 1.15) },
+            ]}
+            numberOfLines={1}
+            accessibilityRole='header'
+          >
+            {name}
           </Text>
           {user.verified && (
-            <MaterialCommunityIcons name='check-decagram' size={17} color={colors.primary} />
+            <MaterialCommunityIcons
+              name='check-decagram'
+              size={17}
+              color={colors.foreground}
+              accessibilityLabel='Verified'
+            />
           )}
         </View>
         {user.username ? (
-          <Text style={[styles.meta, { color: colors.mutedForeground }]} numberOfLines={1}>
+          <Text style={[styles.handle, { color: colors.foreground }]} numberOfLines={1}>
             @{user.username}
           </Text>
         ) : null}
         {user.email ? (
-          <Text style={[styles.meta, { color: colors.mutedForeground }]} numberOfLines={1}>
+          <Text style={[styles.email, { color: colors.mutedForeground }]} numberOfLines={1}>
             {user.email}
           </Text>
         ) : null}
       </View>
-
-      <PressableScale
-        onPress={onEdit}
-        scaleTo={BUTTON_PRESS_SCALE}
-        hitSlop={8}
-        accessibilityRole='button'
-        accessibilityLabel='Edit profile'
-        style={[styles.edit, { borderColor: colors.border }]}
-      >
-        <Text style={[styles.editText, { color: colors.foreground }]}>Edit</Text>
-      </PressableScale>
     </View>
   );
 });
 
-const AVATAR = 68;
+const AVATAR = 76;
+const CAMERA = 26;
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 20 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 16, paddingHorizontal: 16 },
+  center: { alignItems: 'center', justifyContent: 'center' },
   avatarWrap: { width: AVATAR, height: AVATAR },
   avatar: { width: AVATAR, height: AVATAR, borderRadius: AVATAR / 2 },
   camera: {
     position: 'absolute',
     right: -2,
     bottom: -2,
-    width: 25,
-    height: 25,
-    borderRadius: 12.5,
-    borderWidth: 2.5,
+    width: CAMERA,
+    height: CAMERA,
+    borderRadius: CAMERA / 2,
+    borderWidth: 3,
     alignItems: 'center',
     justifyContent: 'center',
   },
   info: { flex: 1, minWidth: 0 },
-  nameRow: { flexDirection: 'row', alignItems: 'center', gap: 5, maxWidth: '100%' },
-  name: { fontFamily: fonts.display, fontSize: 22, letterSpacing: -0.5, flexShrink: 1 },
-  meta: { fontSize: 13, marginTop: 1 },
-  edit: {
-    height: 34,
-    paddingHorizontal: 15,
-    borderRadius: 17,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  editText: { fontSize: 13.5, fontWeight: '600' },
+  nameRow: { flexDirection: 'row', alignItems: 'center', gap: 6, maxWidth: '100%' },
+  name: { fontFamily: fonts.displayHeavy, letterSpacing: -0.8, flexShrink: 1 },
+  handle: { fontSize: 14, fontWeight: '500', marginTop: 4 },
+  email: { fontSize: 13.5, marginTop: 1 },
 });
