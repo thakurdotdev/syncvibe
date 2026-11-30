@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { ChatContext } from '@/Context/ChatContext';
 import { Context } from '@/Context/Context';
 import { authClient } from '@/lib/auth-client';
+import { leavePlayer } from '@/lib/player';
 import { useChatDraftStore } from '@/stores/chatDraftStore';
 import { usePlayerStore } from '@/stores/playerStore';
 
@@ -14,6 +15,8 @@ export const useLogout = () => {
   const navigate = useNavigate();
 
   return useCallback(async () => {
+    // First: your other devices stop showing this tab as the one playing.
+    leavePlayer();
     const { error } = await authClient.signOut();
     if (error) console.error('Sign-out request failed; clearing local session anyway:', error);
 

@@ -776,6 +776,22 @@ const onVisible = () => {
   if (document.visibilityState === 'visible') void ping();
 };
 
+/**
+ * Signing out: this tab leaves your shared player at once, before the slow part. It tells the
+ * server it no longer plays, so your other devices don't show it playing, and stops following
+ * it, so nothing heard while signing out can start the music again.
+ */
+export const leavePlayer = () => {
+  if (isActive()) void send({ type: 'release' }, { quiet: true });
+  clearTimeout(helloTimer);
+  helloTimer = null;
+  pending = null;
+  holds = 0;
+  intent = null;
+  lead = null;
+  setSession({ live: false, devices: [], link: null, lostRemote: null });
+};
+
 /** Called once the signed-in socket exists. Returns a function that undoes it. */
 export const bindPlayerSocket = (newSocket) => {
   socket = newSocket;
