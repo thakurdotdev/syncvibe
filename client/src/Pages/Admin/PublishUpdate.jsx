@@ -30,7 +30,8 @@ export default function PublishUpdate() {
     );
   }
 
-  if (!user || !user.isAdmin) {
+  // Only hides the page: the server checks the permission on upload and publish.
+  if (!user?.adminPermissions?.includes('app.releases')) {
     return <Navigate to='/' replace />;
   }
 
