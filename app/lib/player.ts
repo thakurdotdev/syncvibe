@@ -1,3 +1,4 @@
+import { addNetworkStateListener } from 'expo-network';
 import { AppState } from 'react-native';
 import type { Socket } from 'socket.io-client';
 import { toast } from '@/context/ToastContext';
@@ -35,34 +36,59 @@ import { setPlayEndReason } from '@/utils/playEvents';
  * device's player is the clock, and it says where it is. Every other device is a remote.
  *
  * While live, what the player store is asked to do (play, skip, add to the queue) goes to the
- * server as a command, and `follow` makes this phone do what the server then says. The native
- * player still moves on by itself when a song ends or a notification button is pressed, even
- * with the app in the background; the bridge tells this module, which tells the server.
- * Offline, the player works on its own as before, and on reconnecting a phone that kept playing
- * takes back what it played if nothing changed elsewhere meanwhile.
+ * server as a command, and `follow` makes this phone do what the server then says. A change you
+ * make shows at once, though, without waiting for the server (see `act`): on a slow connection
+ * that wait was the whole delay. The native player still moves on by itself when a song ends or
+ * a notification button is pressed, even with the app in the background; the bridge tells this
+ * module, which tells the server. Offline, the player works on its own as before, and on
+ * reconnecting a phone that kept playing takes back what it played if nothing changed elsewhere
+ * meanwhile, songs it was given offline included.
  *
  * The web has the same logic in client/src/lib/player.js: change them together.
  */
 
 const COMMAND_TIMEOUT_MS = 8000;
+/** The first answer carries the whole queue, which takes a while to arrive on a slow connection. */
+const HELLO_TIMEOUT_MS = 30000;
+const HELLO_RETRY_MS = 5000;
 const PING_EVERY_MS = 20000;
+/** While the connection is weak, it's checked more often, to notice when it gets better. */
+const PING_WEAK_EVERY_MS = 5000;
+/** A ping answered slower than this means changes will feel slow. */
+const SLOW_PING_MS = 1500;
 /** How often the playing device says where it is, so remotes stay right through stalls. */
 const REPORT_EVERY_MS = 10000;
 const SEEK_SEND_DELAY_MS = 200;
+/** Past this far into a song, "previous" restarts it (as in server/src/socket/player/session.ts). */
+const RESTART_THRESHOLD_MS = 3000;
 
 type Command = { type: string; [key: string]: unknown };
 type Reply = { ok?: boolean; error?: string; [key: string]: unknown } | null;
+type Followed = { songId: string | null; jumps: number | null; active: boolean };
 
 let socket: Socket | null = null;
 let pending: Song[] | null = null;
-let followed: { songId: string | null; jumps: number | null; active: boolean } = {
-  songId: null,
-  jumps: null,
-  active: false,
-};
-let pinger: ReturnType<typeof setInterval> | null = null;
+let followed: Followed = { songId: null, jumps: null, active: false };
+let pinger: ReturnType<typeof setTimeout> | null = null;
 let seekTimer: ReturnType<typeof setTimeout> | null = null;
+let helloTimer: ReturnType<typeof setTimeout> | null = null;
 let lastReportAt = 0;
+
+/**
+ * Changes made here and sent, not answered yet. While there are any, what the server sends is
+ * older than them and isn't followed, so it can't undo what you just did.
+ */
+let holds = 0;
+/**
+ * What a remote shows of a change it asked for, until it's answered: `playing`, and the position
+ * from `at` (this phone's clock).
+ */
+let intent: { playing: boolean; positionMs: number; at: number } | null = null;
+/**
+ * This phone's player moved and the server hasn't confirmed it. While the server's playback is
+ * still the revision it was then, the phone's player is the truth, and its reports say so.
+ */
+let lead: { rev: number | undefined } | null = null;
 
 const session = sessionState;
 const setSession = (patch: Partial<ReturnType<typeof sessionState>>) =>
@@ -81,8 +107,52 @@ export const positionMsOf = (playback: Playback) => {
   return playing ? positionMs + Math.max(0, serverNow() - anchorAt) : positionMs;
 };
 
-const send = async (command: Command): Promise<Reply> => {
-  const quiet = command.type === 'report';
+const intentPositionMs = (shown: NonNullable<typeof intent>) =>
+  shown.positionMs + (shown.playing ? Math.max(0, Date.now() - shown.at) : 0);
+
+/** Same as `queueHash` in server/src/socket/player/session.ts. */
+export const queueHash = (items: { id: string }[]): string => {
+  let hash = 0x811c9dc5;
+  const mix = (code: number) => {
+    hash ^= code;
+    hash = Math.imul(hash, 0x01000193);
+  };
+  for (const item of items) {
+    for (let i = 0; i < item.id.length; i++) mix(item.id.charCodeAt(i));
+    mix(44);
+  }
+  return (hash >>> 0).toString(36);
+};
+
+const knownQueue = () => {
+  const { items, queueRev } = session();
+  return items.length ? { rev: queueRev, hash: queueHash(items) } : undefined;
+};
+
+// ── The connection's health ─────────────────────────────────────────────────
+
+const setLink = (link: ReturnType<typeof sessionState>['link']) => {
+  if (session().link !== link) setSession({ link });
+};
+
+const schedulePing = (delay?: number) => {
+  if (pinger) clearTimeout(pinger);
+  pinger = setTimeout(
+    () => void ping(),
+    delay ?? (session().link === 'weak' ? PING_WEAK_EVERY_MS : PING_EVERY_MS)
+  );
+};
+
+/** No answer in time: say so, and check again soon rather than in 20 s. */
+const weakLink = () => {
+  if (session().live) setLink('weak');
+  schedulePing(PING_WEAK_EVERY_MS);
+};
+
+const send = async (
+  command: Command,
+  { quiet = command.type === 'report' }: { quiet?: boolean } = {}
+): Promise<Reply> => {
   if (!socket?.connected) {
     if (!quiet) toast("You're offline", { type: 'error' });
     return null;
@@ -94,7 +164,8 @@ const send = async (command: Command): Promise<Reply> => {
     if (!reply?.ok && !quiet) toast(reply?.error || "That didn't work", { type: 'error' });
     return reply;
   } catch {
-    if (!quiet) toast('No answer from the server', { type: 'error' });
+    weakLink();
+    if (!quiet) toast("Couldn't reach your devices. Check your connection.", { type: 'error' });
     return null;
   }
 };
@@ -109,23 +180,29 @@ const showQueue = () => {
   usePlayerStore.setState({ playlist: songs, originalPlaylist: songs });
 };
 
-/**
- * What the last play/pause tap asked for, until the server has answered it. The tap shows at
- * once; anything the server sends before its answer is older than the tap and doesn't undo it.
- */
-let playIntent: { playing: boolean; id: number } | null = null;
-let lastIntentId = 0;
+const itemIdOf = (songId: string | null) =>
+  songId ? session().items.find((item) => item.song.id === songId)?.id : undefined;
 
 const follow = () => {
   const { playback, live } = session();
-  if (!live || !playback) return;
+  if (!live || !playback || holds > 0) return;
   const active = isActive();
 
   // A room has this phone's player. It can't be the one playing your own music meanwhile.
   if (inRoom()) {
     if (active) void send({ type: 'release' });
     followed = { songId: null, jumps: playback.jumps, active: false };
+    lead = null;
     return;
+  }
+
+  if (lead) {
+    // Unchanged since this phone moved on by itself: tell the server instead of going back. Not
+    // if its song has left the queue meanwhile; then the server's is all there is.
+    if (active && playback.rev === lead.rev && itemIdOf(bridgeNativeState().songId)) {
+      return void reportPosition(true);
+    }
+    lead = null;
   }
 
   const song = songOf(playback);
@@ -141,13 +218,12 @@ const follow = () => {
     const jumped = followed.jumps !== playback.jumps || !followed.active;
     // The native player loops a song by itself (and must not move on) on "repeat one".
     bridgeSetRepeatMode(playback.repeat);
-    const playing = playIntent?.playing ?? playback.timeline.playing;
-    bridgeFollow(song, positionMsOf(playback) / 1000, playing, jumped);
+    bridgeFollow(song, positionMsOf(playback) / 1000, playback.timeline.playing, jumped);
   } else {
     // Someone else plays, or nobody does: this phone stays silent.
     if (followed.active || bridgeNativeState().playing) bridgeSilence();
     usePlayerStore.setState({
-      isPlaying: playIntent?.playing ?? (playback.timeline.playing && !!playback.active),
+      isPlaying: playback.timeline.playing && !!playback.active,
       isLoading: false,
     });
   }
@@ -164,8 +240,11 @@ const applyPlayback = (playback: Playback) => {
   follow();
 };
 
-const applyQueue = (queue: { rev: number; items: QueueItem[] }) => {
-  if (!queue || queue.rev < session().queueRev) return;
+type QueuePart = { rev: number; items?: QueueItem[]; unchanged?: boolean };
+
+const applyQueue = (queue: QueuePart) => {
+  // `unchanged`: the server saw this phone already holds it.
+  if (!queue || queue.unchanged || !queue.items || queue.rev < session().queueRev) return;
   setSession({ items: queue.items, queueRev: queue.rev });
   showQueue();
 };
@@ -208,11 +287,11 @@ let syncing: Promise<void> | null = null;
 const resync = (): Promise<void> => {
   if (!socket?.connected) return Promise.resolve();
   syncing ??= socket
-    .timeout(COMMAND_TIMEOUT_MS)
-    .emitWithAck('player:sync', {})
+    .timeout(HELLO_TIMEOUT_MS)
+    .emitWithAck('player:sync', { queue: knownQueue() })
     .then(applySnapshot)
     .then(() => undefined)
-    .catch(() => undefined)
+    .catch(weakLink)
     .finally(() => {
       syncing = null;
     });
@@ -220,53 +299,183 @@ const resync = (): Promise<void> => {
 };
 
 const ping = async () => {
+  schedulePing();
   if (!socket?.connected || !session().live) return;
   const sentAt = Date.now();
   try {
     const reply = await socket.timeout(COMMAND_TIMEOUT_MS).emitWithAck('player:ping', {});
-    addClockSample(sentAt, reply.serverTime, Date.now());
+    const receivedAt = Date.now();
+    addClockSample(sentAt, reply.serverTime, receivedAt);
+    if (session().live) setLink(receivedAt - sentAt > SLOW_PING_MS ? 'weak' : 'online');
+    schedulePing();
     const { playback, queueRev } = session();
     if (reply.revs && (reply.revs.playback > (playback?.rev ?? 0) || reply.revs.queue > queueRev)) {
       void resync();
-    }
+    } else if (lead) reportPosition(true);
   } catch {
-    // The next one will do.
+    weakLink();
   }
 };
 
-/** Where this phone's player is, if it's the one playing. */
+/**
+ * Where this phone's player is, if it's the one playing. It names the song the native player
+ * has, which is the server's unless this phone moved on without it.
+ */
 const reportPosition = (force = true) => {
   const { playback } = session();
-  if (!isActive() || inRoom() || !playback?.song) return;
+  if (!isActive() || inRoom() || !playback) return;
   const native = bridgeNativeState();
-  if (native.songId !== playback.song.id) return;
+  const itemId = itemIdOf(native.songId);
+  if (!itemId) return;
   const now = Date.now();
   if (!force && now - lastReportAt < REPORT_EVERY_MS) return;
   lastReportAt = now;
   void send({
     type: 'report',
     rev: playback.rev,
-    itemId: playback.itemId,
+    itemId,
     positionMs: Math.round(native.positionSec * 1000),
     playing: native.playing,
+    // On a slow connection this arrives late; the server counts the position from now.
+    at: Math.round(serverNow()),
   });
+};
+
+// ── Acting at once ──────────────────────────────────────────────────────────
+
+/**
+ * Sends a change after making it here: `local` changes this phone's player (returning true) or
+ * what a remote shows. Once every change is answered, this phone follows whatever the server
+ * settled on, refused or not, except that a player this phone moved itself stays where it is
+ * when no answer came: its next report tells the server.
+ */
+const act = async (command: Command, local?: () => boolean) => {
+  holds += 1;
+  const rev = session().playback?.rev;
+  const movedPlayer = local?.() === true;
+  const reply = await send(command, { quiet: movedPlayer });
+  // Never below 0: signing out meanwhile starts over.
+  holds = Math.max(0, holds - 1);
+  if (!reply && movedPlayer && isActive()) lead = { rev };
+  if (holds > 0) return reply;
+  intent = null;
+  settle(reply);
+  return reply;
+};
+
+const settle = (reply: Reply) => {
+  const { playback } = session();
+  // Refused or unanswered: the list shown may be one that was only tried here.
+  if (!reply?.ok && session().items.length) showQueue();
+  // The server agrees on the song this phone is already playing: don't seek to the spot it
+  // worked out, which is off by however long the answer took. The report puts it right.
+  if (reply?.ok && playback && isActive() && followed.active) {
+    if (songOf(playback)?.id === bridgeNativeState().songId) {
+      followed.jumps = playback.jumps;
+      reportPosition(true);
+    }
+  }
+  follow();
+};
+
+const playingNow = () =>
+  intent
+    ? intent.playing
+    : isActive()
+      ? bridgeNativeState().playing
+      : Boolean(session().playback?.timeline.playing);
+
+const currentPositionMs = () => {
+  const { playback } = session();
+  if (intent) return intentPositionMs(intent);
+  if (isActive()) return Math.round(bridgeNativeState().positionSec * 1000);
+  return playback ? Math.round(positionMsOf(playback)) : 0;
+};
+
+/** Whether starting something plays it on this phone: no other device is playing and reachable. */
+const startsHere = () => {
+  const { playback } = session();
+  return isActive() || !playback?.active || playback.activeOnline === false;
+};
+
+/**
+ * This phone plays `song` from `positionMs` now. Returns true: its player moved. The native
+ * player loads from the store's list, so the song (and the list it's from) goes there first.
+ */
+const moveHere = (song: Song, positionMs: number, playing: boolean, list?: Song[]) => {
+  if (inRoom()) return false;
+  const songs = list ?? (player().playlist.some((entry) => entry.id === song.id) ? null : [song]);
+  if (songs) usePlayerStore.setState({ playlist: songs, originalPlaylist: songs });
+  bridgeFollow(song, positionMs / 1000, playing, true);
+  followed = { ...followed, songId: song.id, active: true };
+  return true;
+};
+
+/** A remote shows the change it asked for straight away. */
+const showChange = (song: Song | null, positionMs: number, playing: boolean) => {
+  intent = { playing, positionMs, at: Date.now() };
+  usePlayerStore.setState({ ...(song ? { currentSong: song } : {}), isPlaying: playing });
+  return false;
+};
+
+/** Plays a song here if it starts here, or shows it starting on the device that plays. */
+const startSong = (song: Song, list?: Song[]) =>
+  startsHere() ? moveHere(song, 0, true, list) : showChange(song, 0, true);
+
+type Move = { song: Song; positionMs: number; playing: boolean };
+
+/**
+ * Where next, previous or a song ending leads, worked out as the server does it (`next`,
+ * `previous` and `ended` in server/src/socket/player/session.ts).
+ */
+const predict = (type: 'next' | 'previous' | 'ended'): Move | null => {
+  const { playback, items } = session();
+  const index = items.findIndex((item) => item.id === playback?.itemId);
+  if (!playback || index === -1) return null;
+  const songAt = (i: number) =>
+    ensureHttpsForSongUrls(items[(i + items.length) % items.length].song);
+  const playing = playingNow();
+  if (type === 'next') return { song: songAt(index + 1), positionMs: 0, playing };
+  if (type === 'previous') {
+    if (currentPositionMs() > RESTART_THRESHOLD_MS || items.length === 1) {
+      return { song: songAt(index), positionMs: 0, playing };
+    }
+    return { song: songAt(index - 1), positionMs: 0, playing };
+  }
+  if (playback.repeat === 'one') return { song: songAt(index), positionMs: 0, playing: true };
+  if (items[index + 1]) return { song: songAt(index + 1), positionMs: 0, playing: true };
+  if (playback.repeat === 'all') return { song: songAt(0), positionMs: 0, playing: true };
+  return { song: songAt(index), positionMs: 0, playing: false };
+};
+
+const showMove = (move: Move | null) => {
+  if (!move) return false;
+  return isActive()
+    ? moveHere(move.song, move.positionMs, move.playing)
+    : showChange(move.song, move.positionMs, move.playing);
 };
 
 // What the native player did by itself.
 setBridgeSync({
   ownsAudio: () => !session().live || inRoom() || ownsAudio(),
-  /** It moved to another song: a notification button, or the last one ending. */
+  /**
+   * It moved to another song: a notification button, a song ending, or a move this module made.
+   * The report names it; until the server has it, this phone's song is the one that counts.
+   */
   moved: (songId) => {
-    const { playback, items } = session();
-    if (!isActive() || inRoom() || !playback || songId === playback.song?.id) return;
-    const itemId = items.find((item) => item.song.id === songId)?.id;
-    if (itemId) void send({ type: 'play-item', itemId });
+    const { playback } = session();
+    if (!isActive() || inRoom() || !playback) return;
+    followed = { ...followed, songId, active: true };
+    if (songId === playback.song?.id || !itemIdOf(songId)) return;
+    lead = { rev: playback.rev };
+    reportPosition(true);
   },
-  /** The native queue ran out: the server decides what's next. */
+  /** The native queue ran out: the server decides what's next, and this phone goes there now. */
   ended: () => {
     if (!isActive() || inRoom()) return false;
     setPlayEndReason('completed');
-    void send({ type: 'ended', itemId: session().playback?.itemId });
+    const itemId = session().playback?.itemId;
+    void act({ type: 'ended', itemId }, () => showMove(predict('ended')));
     return true;
   },
   changed: () => reportPosition(true),
@@ -274,13 +483,6 @@ setBridgeSync({
 });
 
 // ── What the player is asked to do ──────────────────────────────────────────
-
-const itemIdOf = (songId: string) => session().items.find((item) => item.song.id === songId)?.id;
-const playingNow = () => Boolean(session().playback?.timeline.playing);
-const currentPositionMs = () => {
-  const { playback } = session();
-  return playback ? Math.round(positionMsOf(playback)) : 0;
-};
 
 const loadSongs = (songs: Song[], startIndex: number, extra: Record<string, unknown> = {}) =>
   send({ type: 'load', songs, startIndex: Math.max(0, startIndex), ...extra });
@@ -324,18 +526,16 @@ const setPlaylist = (songs: Song[]) => {
 const playSong = (song: Song) => {
   const list = pending;
   pending = null;
-  // Shown at once; the server's answer follows within a moment.
-  usePlayerStore.setState({ currentSong: song });
   if (list) {
-    void loadSongs(
-      list,
-      list.findIndex((entry) => entry.id === song.id)
+    const index = list.findIndex((entry) => entry.id === song.id);
+    void act({ type: 'load', songs: list, startIndex: Math.max(0, index) }, () =>
+      startSong(song, list)
     );
     return;
   }
   const itemId = itemIdOf(song.id);
-  if (itemId) void send({ type: 'play-item', itemId });
-  else void loadSongs([song], 0);
+  if (itemId) void act({ type: 'play-item', itemId }, () => startSong(song));
+  else void act({ type: 'load', songs: [song], startIndex: 0 }, () => startSong(song));
 };
 
 const removeSongs = (songIds: string[]) => {
@@ -347,40 +547,35 @@ const routes: Record<string, (...args: any[]) => unknown> = {
   playSong,
   setPlaylist,
   playPause: () => {
-    const playing =
-      playIntent?.playing ?? (isActive() ? bridgeNativeState().playing : playingNow());
-    const next = !playing;
-    // Acting first and telling the server after: waiting for its answer made every tap as slow
-    // as the network. The phone playing pauses or plays right away; a remote shows it right away.
-    const id = ++lastIntentId;
-    playIntent = { playing: next, id };
-    if (!(isActive() && bridgeSetPlaying(next))) usePlayerStore.setState({ isPlaying: next });
-    void send({ type: next ? 'play' : 'pause' }).then(() => {
-      if (playIntent?.id !== id) return;
-      playIntent = null;
-      // Whatever the server settled on, refused or offline included, is what plays now.
-      follow();
+    const next = !playingNow();
+    // The phone playing pauses or plays right away; a remote shows it right away.
+    void act({ type: next ? 'play' : 'pause' }, () => {
+      if (isActive() && bridgeSetPlaying(next)) return true;
+      return showChange(null, currentPositionMs(), next);
     });
   },
   next: (isAutoPlay?: boolean) => {
     const { playback } = session();
     if (isAutoPlay === true) {
-      if (isActive()) void send({ type: 'ended', itemId: playback?.itemId });
+      if (isActive()) {
+        void act({ type: 'ended', itemId: playback?.itemId }, () => showMove(predict('ended')));
+      }
       return;
     }
     setPlayEndReason('next');
-    void send({ type: 'next', itemId: playback?.itemId });
+    void act({ type: 'next', itemId: playback?.itemId }, () => showMove(predict('next')));
   },
   previous: () => {
     setPlayEndReason('previous');
-    void send({ type: 'previous' });
+    void act({ type: 'previous' }, () => showMove(predict('previous')));
   },
   seek: (seconds: number) => {
     if (isActive()) bridgeSeek(seconds);
+    else intent = { playing: playingNow(), positionMs: seconds * 1000, at: Date.now() };
     if (seekTimer) clearTimeout(seekTimer);
     // Dragging seeks many times a second; the server needs only where it stops.
     seekTimer = setTimeout(
-      () => void send({ type: 'seek', positionMs: Math.round(seconds * 1000) }),
+      () => void act({ type: 'seek', positionMs: Math.round(seconds * 1000) }, () => isActive()),
       SEEK_SEND_DELAY_MS
     );
   },
@@ -396,7 +591,7 @@ const routes: Record<string, (...args: any[]) => unknown> = {
     const itemId = itemIdOf(forSongId);
     // Only the device playing picks songs, for the song it's playing.
     if (!isActive() || !itemId || itemId !== session().playback?.itemId) return;
-    void send({ type: 'add', autoplay: true, basedOn: itemId, songs });
+    void send({ type: 'add', autoplay: true, basedOn: itemId, songs }, { quiet: true });
   },
   removeFromQueue: (songId: string) => removeSongs([songId]),
   removeFromQueueBelow: (songId: string) => {
@@ -447,7 +642,7 @@ export const remoteProgress = () => {
   // In a room the native player is the room's, whatever your own music is doing elsewhere.
   if (!remoteDeviceOf(session()) || !playback || inRoom()) return null;
   const duration = Number(playback.song?.duration) || 0;
-  const position = positionMsOf(playback) / 1000;
+  const position = (intent ? intentPositionMs(intent) : positionMsOf(playback)) / 1000;
   return {
     position: duration > 0 ? Math.min(position, duration) : position,
     duration,
@@ -491,31 +686,84 @@ const seedFromLocal = () => {
   void loadSongs(playlist, index, { positionMs: Math.round(positionSec * 1000), playing: false });
 };
 
+type LocalList = { playlist: Song[]; currentSong: Song | null };
+
+const sameSongs = (songs: Song[], items: QueueItem[]) =>
+  songs.length === items.length && songs.every((song, i) => song.id === items[i].song.id);
+
+/**
+ * This phone kept playing while offline and nothing happened elsewhere meanwhile, but its list
+ * did change: a song chosen that the queue doesn't have, or songs queued. It sends that list,
+ * rather than dropping what you did offline.
+ */
+const offlineListOf = (snapshot: any, list: LocalList, heldQueueRev: number) => {
+  const { playlist, currentSong } = list;
+  if (!currentSong || !playlist.some((song) => song.id === currentSong.id)) return null;
+  if (snapshot.resumed === 'missing') return list;
+  if (snapshot.resumed !== 'taken' || snapshot.queue?.rev !== heldQueueRev) return null;
+  const items: QueueItem[] = snapshot.queue.unchanged
+    ? session().items
+    : (snapshot.queue.items ?? []);
+  return sameSongs(playlist, items) ? null : list;
+};
+
 const hello = async () => {
+  if (helloTimer) clearTimeout(helloTimer);
   if (!socket?.connected) return;
   setSession({ sync: { state: 'syncing', at: Date.now() } });
   const deviceId = await getDeviceId();
+  const heldQueueRev = session().queueRev;
+  // Before the answer replaces it with the server's.
+  const { playlist, currentSong } = player();
   try {
     const snapshot = await socket
-      .timeout(COMMAND_TIMEOUT_MS)
-      .emitWithAck('player:hello', { deviceId, resume: resumeOf() });
+      .timeout(HELLO_TIMEOUT_MS)
+      .emitWithAck('player:hello', { deviceId, resume: resumeOf(), queue: knownQueue() });
     if (!snapshot || snapshot.error) {
       setSession({ sync: { state: 'idle', at: session().sync.at } });
       return;
     }
-    setSession({ deviceId, live: true });
-    const empty = snapshot.queue?.items?.length === 0;
+    setSession({ deviceId, live: true, link: 'online', lostRemote: null });
+    lead = null;
+    const empty = !snapshot.queue?.unchanged && snapshot.queue?.items?.length === 0;
+    const offline = offlineListOf(snapshot, { playlist, currentSong }, heldQueueRev);
+    // Held, so following the server's older list doesn't stop the song this phone is playing.
+    if (offline) holds += 1;
     applySnapshot(snapshot);
     if (empty) seedFromLocal();
     setSession({ sync: { state: 'synced', at: session().sync.at } });
+    if (offline?.currentSong) {
+      const current = offline.currentSong;
+      const index = offline.playlist.findIndex((song) => song.id === current.id);
+      const native = bridgeNativeState();
+      await loadSongs(offline.playlist, index, {
+        positionMs: native.songId === current.id ? Math.round(native.positionSec * 1000) : 0,
+        playing: native.playing,
+      });
+      holds = Math.max(0, holds - 1);
+      settle({ ok: true });
+    }
     void ping();
   } catch {
-    // Reconnecting will try again; the player works on its own meanwhile.
+    // Still connected but no answer: try again. Until then the player works on its own.
     setSession({ sync: { state: 'idle', at: session().sync.at } });
+    weakLink();
+    helloTimer = setTimeout(() => void hello(), HELLO_RETRY_MS);
   }
 };
 
-const goOffline = () => setSession({ live: false, devices: [] });
+const goOffline = () => {
+  if (helloTimer) clearTimeout(helloTimer);
+  const { live, lostRemote } = session();
+  const remote = remoteDeviceOf(session());
+  // Offline twice over (the network, then the socket): the first knew which device it was.
+  setSession({ live: false, devices: [], link: 'offline', lostRemote: live ? remote : lostRemote });
+  // This phone plays on its own now; it isn't showing another device's music any more.
+  if (remote && !inRoom()) {
+    usePlayerStore.setState({ isPlaying: bridgeNativeState().playing, isLoading: false });
+  }
+  intent = null;
+};
 
 /** Called once the signed-in socket exists. Returns a function that undoes it. */
 export const bindPlayerSocket = (newSocket: Socket) => {
@@ -523,6 +771,9 @@ export const bindPlayerSocket = (newSocket: Socket) => {
   const handlers: Record<string, (...args: any[]) => void> = {
     connect: () => void hello(),
     disconnect: goOffline,
+    connect_error: () => {
+      if (!session().live) setLink('offline');
+    },
     'player:playback': applyPlayback,
     'player:queue': applyQueue,
     'player:queue-edit': applyEdit,
@@ -532,10 +783,25 @@ export const bindPlayerSocket = (newSocket: Socket) => {
   if (newSocket.connected) void hello();
   setPlayerRouter(route);
   setIsRemote(() => !!remoteDeviceOf(session()));
-  pinger ??= setInterval(ping, PING_EVERY_MS);
+  schedulePing();
 
   const appState = AppState.addEventListener('change', (state) => {
     if (state === 'active') void ping();
+  });
+  // Android knows the network went before the socket does: stop waiting on it, and when it's
+  // back, connect straight away rather than at the end of the socket's back-off.
+  let wasConnected = true;
+  const network = addNetworkStateListener(({ isConnected }) => {
+    if (isConnected === false) {
+      wasConnected = false;
+      if (session().live) goOffline();
+      return;
+    }
+    if (isConnected && !wasConnected) {
+      wasConnected = true;
+      if (newSocket.connected) void hello();
+      else newSocket.connect();
+    }
   });
   // Leaving a room gives the player back: catch up with your own music.
   const unsubscribeMode = usePlayerStore.subscribe((state, previous) => {
@@ -545,14 +811,19 @@ export const bindPlayerSocket = (newSocket: Socket) => {
   return () => {
     Object.entries(handlers).forEach(([event, handler]) => newSocket.off(event, handler));
     appState.remove();
+    network.remove();
     unsubscribeMode();
     setPlayerRouter(null);
     setIsRemote(null);
-    if (pinger) clearInterval(pinger);
+    if (pinger) clearTimeout(pinger);
+    if (helloTimer) clearTimeout(helloTimer);
     pinger = null;
+    helloTimer = null;
     socket = null;
     pending = null;
-    playIntent = null;
+    holds = 0;
+    intent = null;
+    lead = null;
     followed = { songId: null, jumps: null, active: false };
     setSession({
       live: false,
@@ -561,6 +832,8 @@ export const bindPlayerSocket = (newSocket: Socket) => {
       queueRev: 0,
       devices: [],
       sync: { state: 'idle', at: 0 },
+      link: null,
+      lostRemote: null,
     });
   };
 };

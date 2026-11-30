@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { afterEach, beforeEach, mock, test } from 'node:test';
 import type { Server } from 'socket.io';
 import { deviceGone, deviceHello, LOST_GRACE_MS, resetHub, runCommand } from './hub';
+import { queueHash } from './session';
 import { sessionStore } from './store';
 
 const START = 1_000_000;
@@ -197,4 +198,61 @@ test('a failed play-item does not move playback', async () => {
   const result = await runCommand(io, USER, WEB, { type: 'play-item', itemId: 'nope', here: true });
   assert.equal(result.ok, false);
   assert.equal(last('player:playback').active.deviceId, 'phone-1');
+});
+
+test('coming back long after the grace period, with nothing changed, keeps playing', async () => {
+  const { io, last } = setup();
+  await deviceHello(io, USER, { device: PHONE, socketId: 's-phone' });
+  await deviceHello(io, USER, { device: WEB, socketId: 's-web' });
+  await runCommand(io, USER, PHONE, { type: 'load', songs: [song('a'), song('b')] });
+  const heardRev = last('player:playback').rev;
+  deviceGone(io, USER, PHONE.deviceId, 's-phone');
+  mock.timers.tick(LOST_GRACE_MS + 60000);
+  assert.equal(last('player:playback').active, null);
+
+  const reply = await deviceHello(io, USER, {
+    device: PHONE,
+    socketId: 's-phone-2',
+    resume: { rev: heardRev, songId: 'b', positionMs: 30000, playing: true },
+  });
+  assert.equal(reply.resumed, 'taken');
+  assert.equal(last('player:playback').active.deviceId, 'phone-1');
+  assert.equal(last('player:playback').song.id, 'b');
+  assert.equal(last('player:playback').timeline.playing, true);
+});
+
+test('a lost device coming back after someone else changed things follows them', async () => {
+  const { io, last } = setup();
+  await deviceHello(io, USER, { device: PHONE, socketId: 's-phone' });
+  await deviceHello(io, USER, { device: WEB, socketId: 's-web' });
+  await runCommand(io, USER, PHONE, { type: 'load', songs: [song('a'), song('b')] });
+  const heardRev = last('player:playback').rev;
+  deviceGone(io, USER, PHONE.deviceId, 's-phone');
+  mock.timers.tick(LOST_GRACE_MS + 1000);
+  await runCommand(io, USER, WEB, { type: 'next' });
+
+  const reply = await deviceHello(io, USER, {
+    device: PHONE,
+    socketId: 's-phone-2',
+    resume: { rev: heardRev, songId: 'a', positionMs: 30000, playing: true },
+  });
+  assert.equal(reply.resumed, 'ignored');
+  assert.equal(last('player:playback').active, null);
+});
+
+test('a device that still holds the current queue is not sent it again', async () => {
+  const { io } = setup();
+  await deviceHello(io, USER, { device: WEB, socketId: 's-web' });
+  await runCommand(io, USER, WEB, { type: 'load', songs: [song('a'), song('b')] });
+  const first = await deviceHello(io, USER, { device: PHONE, socketId: 's-phone' });
+  const items = (first.queue as { items: { id: string }[] }).items;
+  assert.equal(items.length, 2);
+  const known = { rev: first.queue.rev, hash: queueHash(items) };
+
+  const again = await deviceHello(io, USER, { device: PHONE, socketId: 's-2', queue: known });
+  assert.deepEqual(again.queue, { rev: known.rev, unchanged: true });
+
+  await runCommand(io, USER, WEB, { type: 'add', songs: [song('c')] });
+  const changed = await deviceHello(io, USER, { device: PHONE, socketId: 's-3', queue: known });
+  assert.equal((changed.queue as { items: unknown[] }).items.length, 3);
 });

@@ -74,6 +74,8 @@ export const MAX_ITEMS = 200;
 const RESTART_THRESHOLD_MS = 3000;
 /** Smaller differences between a report and the projected position aren't worth telling anyone. */
 const DRIFT_MS = 750;
+/** A report measured longer ago than this (by the server's clock) is taken as measured now. */
+const MAX_REPORT_AGE_MS = 15000;
 
 export const createSession = (userId: string, now = Date.now()): PlayerSession => ({
   userId,
@@ -422,12 +424,21 @@ export interface Report {
   itemId: string;
   positionMs: number;
   playing: boolean;
+  /**
+   * When it measured this, by its estimate of the server's clock. On a slow connection a report
+   * arrives seconds late, and taking its position as of arrival put the others that far behind.
+   */
+  at?: number;
 }
 
 /**
  * Where the active device's player really is: after a stall, a pause from the lock screen, or
  * just now and then. A report measured before the device heard of a newer change (someone paused
  * from another device meanwhile) would undo that change, so only one for the latest is taken.
+ *
+ * It may name another song from the queue. The device moved on without the server hearing it:
+ * its skip was lost on a weak connection, or its player went on to the next song by itself. With
+ * nothing changed since, what it plays is the truth.
  */
 export const report = (
   session: PlayerSession,
@@ -437,11 +448,20 @@ export const report = (
 ): Change | PlayerError => {
   if (session.active?.deviceId !== deviceId) return 'not-active';
   if (heard.rev !== session.revs.playback) return 'stale';
-  if (heard.itemId !== session.currentId || !Number.isFinite(heard.positionMs)) return 'invalid';
+  if (!Number.isFinite(heard.positionMs)) return 'invalid';
   const playing = Boolean(heard.playing);
-  const drift = Math.abs(positionNow(session, now) - heard.positionMs);
+  const at = Number(heard.at);
+  const age = Number.isFinite(at) && at >= now - MAX_REPORT_AGE_MS ? Math.max(0, now - at) : 0;
+  const positionMs = Math.max(0, heard.positionMs) + (playing ? age : 0);
+  if (heard.itemId !== session.currentId) {
+    if (!session.items.some((item) => item.id === heard.itemId)) return 'not-found';
+    session.currentId = heard.itemId;
+    session.timeline = playing ? playFrom(positionMs, now) : pausedAt(positionMs, now);
+    return PLAYBACK;
+  }
+  const drift = Math.abs(positionNow(session, now) - positionMs);
   if (playing === session.timeline.playing && drift < DRIFT_MS) return NOTHING;
-  session.timeline = playing ? playFrom(heard.positionMs, now) : pausedAt(heard.positionMs, now);
+  session.timeline = playing ? playFrom(positionMs, now) : pausedAt(positionMs, now);
   return PLAYBACK;
 };
 
@@ -458,17 +478,21 @@ export interface Resume {
  * A device that was playing comes back after losing its connection. If nothing happened
  * elsewhere meanwhile, what its player did offline (kept playing, moved on a song) is the truth.
  * If something did, the session wins and the device follows it.
+ *
+ * 'not-found': nothing happened elsewhere, but the device plays a song the queue doesn't have
+ * (one chosen while offline). The device then brings its own list (`load`).
  */
 export const resume = (
   session: PlayerSession,
   device: DeviceInfo,
   heard: Resume,
   now: number
-): Change => {
+): Change | 'not-found' => {
   const wasActive = session.active === null || session.active.deviceId === device.deviceId;
   if (!wasActive || heard.rev !== session.revs.playback) return NOTHING;
+  if (!Number.isFinite(heard.positionMs)) return NOTHING;
   const item = session.items.find((entry) => songIdOf(entry.song) === heard.songId);
-  if (!item || !Number.isFinite(heard.positionMs)) return NOTHING;
+  if (!item) return 'not-found';
   // Paused while gone, with nobody else playing: nothing to take back.
   if (session.active === null && !heard.playing) return NOTHING;
   session.active = device;
@@ -476,6 +500,24 @@ export const resume = (
   const positionMs = Math.max(0, heard.positionMs);
   session.timeline = heard.playing ? playFrom(positionMs, now) : pausedAt(positionMs, now);
   return PLAYBACK;
+};
+
+/**
+ * A fingerprint of the queue (its item ids, in order), so a device reconnecting with the queue
+ * it already holds isn't sent it again: on a slow connection that is most of the wait. FNV-1a;
+ * lib/player in client/ and app/ work it out the same way.
+ */
+export const queueHash = (items: { id: string }[]): string => {
+  let hash = 0x811c9dc5;
+  const mix = (code: number) => {
+    hash ^= code;
+    hash = Math.imul(hash, 0x01000193);
+  };
+  for (const item of items) {
+    for (let i = 0; i < item.id.length; i++) mix(item.id.charCodeAt(i));
+    mix(44);
+  }
+  return (hash >>> 0).toString(36);
 };
 
 /** Bumps the revisions for what changed. Call once per change, after applying it. */

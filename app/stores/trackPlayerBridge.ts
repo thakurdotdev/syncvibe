@@ -29,6 +29,14 @@ import {
   type RepeatMode as StoreRepeatMode,
 } from './playerStore';
 import { useGroupPlaybackStore } from './groupMusic/groupPlaybackStore';
+import {
+  LONG_WAIT_MS,
+  noteSongChange,
+  noteWait,
+  readNetworkForQuality,
+  stepDown,
+  streamUrlOf,
+} from '@/utils/streamQuality';
 
 // ─── Types ───────────────────────────────────────────
 
@@ -120,20 +128,17 @@ const addToTrackCache = (songId: string, track: MediaItem) => {
 const toMediaItem = (song: Song): MediaItem | null => {
   if (!song?.id) return null;
 
+  // The quality follows how well the connection keeps up (utils/streamQuality).
+  const link = streamUrlOf(song);
   const cached = trackCache.get(song.id);
-  if (cached) return cached;
+  if (cached && cached.url?.uri === link) return cached;
 
-  const downloadUrl =
-    song.download_url?.find((u) => u.quality === '320kbps') ??
-    song.download_url?.find((u) => u.quality === '128kbps') ??
-    song.download_url?.[0];
-
-  if (!downloadUrl?.link) return null;
+  if (!link) return null;
 
   const track: MediaItem = {
     mediaId: song.id,
     url: {
-      uri: downloadUrl.link,
+      uri: link,
       headers: { 'User-Agent': 'SyncVibe/1.0', Accept: 'audio/*' },
     },
     title: song.name || 'Unknown Title',
@@ -339,6 +344,68 @@ const loadPlaylist = (playlist: Song[], startIndex: number, play = true): boolea
   }
   s.setPlaying(play);
   return resumeAt > 0;
+};
+
+// ─── Stream quality ──────────────────────────────────
+//
+// How long the player waits for data decides the quality of the next streams. A wait that goes
+// on too long also moves the song playing to a smaller stream, from the same spot.
+
+let waitingSince = 0;
+let waitTimer: ReturnType<typeof setTimeout> | null = null;
+
+const cancelWait = () => {
+  if (waitTimer) clearTimeout(waitTimer);
+  waitTimer = null;
+  waitingSince = 0;
+};
+
+const endWait = () => {
+  if (waitTimer) clearTimeout(waitTimer);
+  waitTimer = null;
+  if (waitingSince) noteWait(Date.now() - waitingSince);
+  waitingSince = 0;
+};
+
+/** The songs coming up natively were added at the old quality: add them again. */
+const refreshUpcoming = () => {
+  const queue = TrackPlayer.getQueue();
+  const activeIdx = TrackPlayer.getActiveMediaItemIndex();
+  if (activeIdx == null || activeIdx < 0 || activeIdx + 1 >= queue.length) return;
+  TrackPlayer.removeMediaItems(activeIdx + 1, queue.length);
+  syncNativeQueue();
+};
+
+const switchToSmallerStream = () => {
+  waitingSince = 0;
+  waitTimer = null;
+  const s = store();
+  const song = s.currentSong;
+  if (!initialized || s.activePlayerMode !== 'normal' || !song || !s.isPlaying) return;
+  if (!stepDown()) return;
+  try {
+    const active = TrackPlayer.getActiveMediaItem();
+    const activeIdx = TrackPlayer.getActiveMediaItemIndex();
+    const track = toMediaItem(song);
+    if (active?.mediaId !== song.id || activeIdx == null || !track) return;
+    const activeUrl = typeof active.url === 'object' ? active.url?.uri : active.url;
+    if (activeUrl === track.url.uri) return refreshUpcoming();
+    const { position } = TrackPlayer.getProgress();
+    TrackPlayer.replaceMediaItem(activeIdx, track);
+    if (position > 1) enforceResume(song.id, position);
+    TrackPlayer.play();
+    refreshUpcoming();
+  } catch (error) {
+    console.error('Error switching stream quality:', error);
+  }
+};
+
+/** Buffering while it's meant to play: a wait starts. */
+const startWait = () => {
+  if (waitingSince || !store().isPlaying) return;
+  waitingSince = Date.now();
+  if (waitTimer) clearTimeout(waitTimer);
+  waitTimer = setTimeout(switchToSmallerStream, LONG_WAIT_MS);
 };
 
 let lastHistorySongId: string | null = null;
@@ -689,6 +756,23 @@ export const bridgeFollow = (
   }
 
   lastSongChangeAt = Date.now();
+
+  // Already in the native queue (usually the next song, loaded ahead): skip to it, keeping what
+  // it has buffered. Loading the list again would start its download over.
+  const queued = TrackPlayer.getQueue().findIndex((track) => track.mediaId === song.id);
+  if (queued >= 0) {
+    cancelResumeGuard();
+    TrackPlayer.skipToIndex(queued);
+    if (positionSec > 1) enforceResume(song.id, positionSec);
+    if (playing) TrackPlayer.play();
+    else TrackPlayer.pause();
+    if (song.id !== s.currentSong?.id) s.setCurrentSong(song);
+    s.setPlaying(playing);
+    if (playing) recordSongStart(song, positionSec > 1);
+    syncNativeQueue();
+    return;
+  }
+
   const index = Math.max(
     0,
     s.playlist.findIndex((entry) => entry.id === song.id)
@@ -782,6 +866,7 @@ export const initializeTrackPlayer = async (): Promise<boolean> => {
 
     const isSetup = setupPlayer();
     initialized = isSetup;
+    void readNetworkForQuality();
     setTrackPlayerReady(isSetup);
 
     if (isSetup) {
@@ -965,6 +1050,9 @@ export const dispatchTrackPlayerEvent = async (event: { type: string; [key: stri
     switch (event.type) {
       case Event.PlaybackStateChanged: {
         const state = event.state as string;
+        if (state === 'buffering') startWait();
+        else if (state === 'ready' && TrackPlayer.isPlaying()) endWait();
+        else if (state !== 'ready') cancelWait();
         if (state === 'ready') {
           // Buffering doesn't update the store (see IsPlayingChanged), so if a pause landed
           // during it, catch up here once a pending play command has had time to arrive.
@@ -1000,12 +1088,16 @@ export const dispatchTrackPlayerEvent = async (event: { type: string; [key: stri
 
       case Event.IsPlayingChanged: {
         const playing = !!event.playing;
-        if (playing) restorePending = false;
+        if (playing) {
+          restorePending = false;
+          endWait();
+        }
         // isPlaying also goes false while buffering (loading a song, seeking). That isn't a
         // pause: only believe it when the player is ready and really silent. Real stops
         // (end of queue, errors, stop) set the store themselves.
         const reallyPaused =
           !playing && TrackPlayer.getPlaybackState() === 'ready' && !TrackPlayer.isPlaying();
+        if (reallyPaused) cancelWait();
         if (playing || reallyPaused) s.setPlaying(playing);
         if (!restorePending) saveNativeProgress(playing);
         if (playing || reallyPaused) sync?.changed();
@@ -1037,6 +1129,7 @@ export const dispatchTrackPlayerEvent = async (event: { type: string; [key: stri
               if (!isRestoredTransition) {
                 recordSongStart(song);
                 noteSongChangeForSleepTimer();
+                noteSongChange();
               }
               // Moved on by itself (a song ended, or a notification button): tell the others.
               sync?.moved(song.id);
