@@ -8,6 +8,7 @@ import { useGroupPlaybackStore } from '@/stores/groupMusic/groupPlaybackStore';
 import { useGroupSessionStore } from '@/stores/groupMusic/groupSessionStore';
 import { usePlayerStore } from '@/stores/playerStore';
 import { bridgeStopSong } from '@/stores/trackPlayerBridge';
+import { leavePlayer } from '@/lib/player';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useQueryClient } from '@tanstack/react-query';
 import { createContext, useContext, useEffect, useState } from 'react';
@@ -140,6 +141,8 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [api]);
 
   const logout = async () => {
+    // First: until this phone has left your shared player, anything it hears could play again.
+    leavePlayer();
     queryClient.cancelQueries();
     queryClient.clear();
     // What's in memory belongs to the account that's leaving: its room, queue and playlists

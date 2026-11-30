@@ -513,14 +513,20 @@ export const bridgeStopSong = async () => {
   try {
     const currentSong = store().currentSong;
     recordPlayEnd('closed');
+    const { position, duration } = TrackPlayer.getProgress();
+    // Silent first: saving the spot waits on storage, and nothing may play meanwhile (signing
+    // out stops the music this way).
+    cancelResumeGuard();
+    cancelWait();
+    restoreAttempt += 1;
+    restorePending = false;
+    TrackPlayer.stop();
+    TrackPlayer.clear();
     if (currentSong) {
-      const { position, duration } = TrackPlayer.getProgress();
       await playbackHistory
         .updatePlaybackProgress(currentSong, position, duration || currentSong.duration || 0, false)
         .catch(console.error);
     }
-    TrackPlayer.stop();
-    TrackPlayer.clear();
   } catch (error) {
     console.error('Stop song error:', error);
   }
@@ -1076,9 +1082,11 @@ export const dispatchTrackPlayerEvent = async (event: { type: string; [key: stri
             break;
           }
           // A late "ended" from the song you just left must not skip the one you chose.
+          // With no song (stopped, signed out) nothing ended that should lead anywhere.
           const stale =
+            !s.currentSong ||
             Date.now() - lastSongChangeAt < ENDED_IGNORE_AFTER_CHANGE_MS ||
-            TrackPlayer.getActiveMediaItem()?.mediaId !== s.currentSong?.id;
+            TrackPlayer.getActiveMediaItem()?.mediaId !== s.currentSong.id;
           if (stale) break;
           if (sync?.ended()) break;
           bridgeHandleNextSong(true, userId);
