@@ -264,6 +264,7 @@ export const TabHeader = memo(function TabHeader({
   search = 'link',
   searchPlaceholder = 'Search songs, artists, people',
   avatar = 'trailing',
+  back = false,
 }: {
   title?: string;
   /** The page's scroll. Without it the pill shows the title from the start. */
@@ -278,6 +279,11 @@ export const TabHeader = memo(function TabHeader({
   searchPlaceholder?: string;
   /** `none` hides your avatar (kept for callers of the old header). */
   avatar?: 'trailing' | 'none';
+  /**
+   * A back button where your avatar goes, for a page opened from a tab that should still look
+   * like one (your profile, which the avatar itself opens).
+   */
+  back?: boolean;
 }) {
   const { colors } = useTheme();
   const glass = useGlass();
@@ -290,7 +296,7 @@ export const TabHeader = memo(function TabHeader({
   useEffect(() => {
     swap.set(withTiming(searching ? 1 : 0, SEARCH_SWAP));
   }, [searching, swap]);
-  const swapsAvatar = Boolean(inline) && avatar === 'trailing';
+  const swapsAvatar = Boolean(inline) && avatar === 'trailing' && !back;
   const avatarSwapStyle = useAnimatedStyle(() => ({
     opacity: 1 - swap.get(),
     transform: [{ translateX: -16 * swap.get() }, { scale: 1 - 0.15 * swap.get() }],
@@ -382,6 +388,8 @@ export const TabHeader = memo(function TabHeader({
         <Animated.View style={avatarSwapStyle} pointerEvents={searching ? 'none' : 'auto'}>
           <AvatarOrb />
         </Animated.View>
+      ) : back ? (
+        <HeaderOrb icon='chevron-back' label='Go back' onPress={goBackOrHome} />
       ) : avatar === 'trailing' ? (
         <AvatarOrb />
       ) : null}
