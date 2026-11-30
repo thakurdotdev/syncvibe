@@ -324,6 +324,48 @@ function RootLayoutNav() {
             }}
           />
           <Stack.Screen
+            name='admin'
+            options={{
+              headerShown: false,
+            }}
+          />
+          <Stack.Screen
+            name='admin-users'
+            options={{
+              headerShown: false,
+            }}
+          />
+          <Stack.Screen
+            name='admin-user'
+            options={{
+              headerShown: false,
+            }}
+          />
+          <Stack.Screen
+            name='admin-activity'
+            options={{
+              headerShown: false,
+            }}
+          />
+          <Stack.Screen
+            name='admin-audit'
+            options={{
+              headerShown: false,
+            }}
+          />
+          <Stack.Screen
+            name='admin-crashes'
+            options={{
+              headerShown: false,
+            }}
+          />
+          <Stack.Screen
+            name='admin-crash'
+            options={{
+              headerShown: false,
+            }}
+          />
+          <Stack.Screen
             name='chat-info'
             options={{
               headerShown: false,

@@ -195,6 +195,16 @@ export default function ProfileScreen() {
                   onPress={() => router.push('/security')}
                 />
               </SettingsGroup>
+              {user.adminPermissions?.length ? (
+                <SettingsGroup card>
+                  <SettingsRow
+                    icon='sliders'
+                    label='Admin'
+                    detail='Users, activity and crash reports'
+                    onPress={() => router.push('/admin')}
+                  />
+                </SettingsGroup>
+              ) : null}
               <SettingsGroup card>
                 <SettingsRow
                   icon='code'

@@ -1,0 +1,178 @@
+import { UserRow } from '@/components/admin/UserRow';
+import { DECK_CLEARANCE } from '@/components/music/UnifiedBottomDeck';
+import { StackHeader } from '@/components/ui/AppHeader';
+import { Input } from '@/components/ui/input';
+import PressableScale from '@/components/ui/PressableScale';
+import { useTheme } from '@/context/ThemeContext';
+import {
+  adminApi,
+  adminKeys,
+  useAdminAccess,
+  type AdminUserSummary,
+  type UserFilter,
+} from '@/lib/admin';
+import { BUTTON_PRESS_SCALE } from '@/lib/motion';
+import useApi from '@/utils/hooks/useApi';
+import Feather from '@expo/vector-icons/Feather';
+import { useInfiniteQuery } from '@tanstack/react-query';
+import { Redirect, router } from 'expo-router';
+import { useCallback, useEffect, useState } from 'react';
+import {
+  ActivityIndicator,
+  FlatList,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+
+const FILTERS: { value: UserFilter; label: string }[] = [
+  { value: 'all', label: 'Everyone' },
+  { value: 'new', label: 'New this week' },
+  { value: 'suspended', label: 'Suspended' },
+  { value: 'unverified', label: 'Unverified' },
+  { value: 'two_factor', label: '2FA on' },
+];
+
+const SEARCH_DELAY_MS = 300;
+
+const openUser = (user: AdminUserSummary) =>
+  router.push({ pathname: '/admin-user', params: { id: String(user.userid) } });
+
+export default function AdminUsersScreen() {
+  const { colors } = useTheme();
+  const api = useApi();
+  const { can } = useAdminAccess();
+  const [text, setText] = useState('');
+  const [q, setQ] = useState('');
+  const [filter, setFilter] = useState<UserFilter>('all');
+
+  useEffect(() => {
+    const timer = setTimeout(() => setQ(text.trim()), SEARCH_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [text]);
+
+  const users = useInfiniteQuery({
+    queryKey: adminKeys.users(q, filter),
+    queryFn: ({ pageParam }) => adminApi.users(api, { q, filter, page: pageParam }),
+    initialPageParam: 1,
+    getNextPageParam: (last) => (last.hasMore ? last.page + 1 : undefined),
+    enabled: can('users.view'),
+  });
+
+  const list = users.data?.pages.flatMap((page) => page.users) ?? [];
+  const total = users.data?.pages[0]?.total;
+
+  const renderItem = useCallback(
+    ({ item }: { item: AdminUserSummary }) => <UserRow user={item} onPress={openUser} />,
+    []
+  );
+
+  if (!can('users.view')) return <Redirect href='/admin' />;
+
+  return (
+    <View style={[styles.root, { backgroundColor: colors.background }]}>
+      <StackHeader title='Users' />
+
+      <View style={styles.search}>
+        <Input
+          variant='filled'
+          placeholder={
+            can('users.view_private') ? 'Name, username, email or id' : 'Name or username'
+          }
+          value={text}
+          onChangeText={setText}
+          autoCapitalize='none'
+          autoCorrect={false}
+          returnKeyType='search'
+          leftIcon={<Feather name='search' size={18} color={colors.mutedForeground} />}
+        />
+      </View>
+
+      <View>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.filters}
+        >
+          {FILTERS.map((option) => {
+            const active = option.value === filter;
+            return (
+              <PressableScale
+                key={option.value}
+                onPress={() => setFilter(option.value)}
+                scaleTo={BUTTON_PRESS_SCALE}
+                accessibilityRole='button'
+                accessibilityState={{ selected: active }}
+                style={[styles.chip, { backgroundColor: active ? colors.primary : colors.raised }]}
+              >
+                <Text
+                  style={[
+                    styles.chipText,
+                    { color: active ? colors.primaryForeground : colors.foreground },
+                  ]}
+                >
+                  {option.label}
+                </Text>
+              </PressableScale>
+            );
+          })}
+        </ScrollView>
+      </View>
+
+      <FlatList
+        data={list}
+        keyExtractor={(user) => String(user.userid)}
+        renderItem={renderItem}
+        keyboardShouldPersistTaps='handled'
+        keyboardDismissMode='on-drag'
+        onEndReachedThreshold={0.5}
+        onEndReached={() => {
+          if (users.hasNextPage && !users.isFetchingNextPage) void users.fetchNextPage();
+        }}
+        refreshControl={
+          <RefreshControl
+            refreshing={users.isRefetching && !users.isFetchingNextPage}
+            onRefresh={() => void users.refetch()}
+            tintColor={colors.primary}
+            colors={[colors.primary]}
+          />
+        }
+        ListHeaderComponent={
+          total !== undefined ? (
+            <Text style={[styles.count, { color: colors.mutedForeground }]}>
+              {total === 1 ? '1 account' : `${total.toLocaleString()} accounts`}
+            </Text>
+          ) : null
+        }
+        ListEmptyComponent={
+          users.isPending ? (
+            <ActivityIndicator color={colors.primary} style={styles.loader} />
+          ) : (
+            <Text style={[styles.empty, { color: colors.mutedForeground }]}>
+              {users.isError ? users.error.message : 'No one matches.'}
+            </Text>
+          )
+        }
+        ListFooterComponent={
+          users.isFetchingNextPage ? (
+            <ActivityIndicator color={colors.primary} style={styles.loader} />
+          ) : null
+        }
+        contentContainerStyle={{ paddingBottom: DECK_CLEARANCE }}
+      />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1 },
+  search: { paddingHorizontal: 16, paddingTop: 8 },
+  filters: { gap: 8, paddingHorizontal: 16, paddingVertical: 12 },
+  chip: { height: 34, paddingHorizontal: 14, borderRadius: 17, justifyContent: 'center' },
+  chipText: { fontSize: 13.5, fontWeight: '500' },
+  count: { fontSize: 12.5, paddingHorizontal: 20, paddingBottom: 4 },
+  loader: { paddingVertical: 24 },
+  empty: { fontSize: 14, textAlign: 'center', paddingVertical: 32, paddingHorizontal: 20 },
+});
