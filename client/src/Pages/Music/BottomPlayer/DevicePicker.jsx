@@ -1,11 +1,16 @@
-import { Laptop, MonitorSpeaker, Smartphone, Volume2, WifiOff } from 'lucide-react';
+import { Hourglass, Laptop, MonitorSpeaker, Smartphone, Volume2, WifiOff } from 'lucide-react';
 import { memo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { resumeAfterTap, transferTo } from '@/lib/player';
 import { cn } from '@/lib/utils';
 import Equalizer from '@/Pages/GroupMusic/components/Equalizer';
-import { usePlayerSessionStore, usePlayingOn, useRemoteDevice } from '@/stores/playerSessionStore';
+import {
+  useLinkNotice,
+  usePlayerSessionStore,
+  usePlayingOn,
+  useRemoteDevice,
+} from '@/stores/playerSessionStore';
 
 /*
  * Which of your devices plays. Every device you're signed in on with the player open is listed;
@@ -188,13 +193,43 @@ export const DevicePicker = memo(({ className, children, side = 'top', align = '
 DevicePicker.displayName = 'DevicePicker';
 
 /**
+ * The connection to your other devices, when it isn't working well. Music keeps playing here
+ * either way; this says what that means for your other devices.
+ */
+const LinkNotice = ({ notice, className }) => {
+  const offline = notice.kind === 'offline';
+  const Icon = offline ? WifiOff : Hourglass;
+  const detail = offline
+    ? notice.lostRemote
+      ? `Can't reach ${notice.lostRemote.name}. Play starts here.`
+      : 'Playing on this browser until you’re back'
+    : 'Changes play here at once and sync when they can';
+  return (
+    <output
+      className={cn(
+        'flex w-full min-w-0 items-center gap-2.5 rounded-full border border-border bg-muted/60 py-1.5 pl-3 pr-3.5',
+        className
+      )}
+    >
+      <Icon className='h-4 w-4 shrink-0 text-muted-foreground' />
+      <span className='min-w-0 flex-1 truncate text-xs font-medium text-foreground'>
+        {offline ? 'You’re offline' : 'Weak connection'}
+        <span className='text-muted-foreground'> · {detail}</span>
+      </span>
+    </output>
+  );
+};
+
+/**
  * Under the controls: which device is playing when it isn't this one, with the way to bring it
- * here, or the tap a browser needs before it will play sound that moved here.
+ * here, the tap a browser needs before it will play sound that moved here, or how the
+ * connection is when it's offline or weak.
  */
 export const PlayingOnNotice = memo(({ className }) => {
   const remote = useRemoteDevice();
   const needsTap = usePlayerSessionStore((s) => s.needsTap);
   const { offline, deviceId } = usePlayingOn();
+  const linkNotice = useLinkNotice();
 
   if (needsTap) {
     return (
@@ -205,6 +240,9 @@ export const PlayingOnNotice = memo(({ className }) => {
         </Button>
       </div>
     );
+  }
+  if (linkNotice?.kind === 'offline' || (linkNotice && !remote)) {
+    return <LinkNotice notice={linkNotice} className={className} />;
   }
   if (!remote) return null;
   return (

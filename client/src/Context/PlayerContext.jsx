@@ -3,7 +3,29 @@ import { Context } from './Context';
 import { usePlayerStore } from '@/stores/playerStore';
 import { recordPageClosing, recordPlayEnd, setPlayEventsEnabled } from '@/stores/playEvents';
 import { useUserPlaylistsQuery } from '@/hooks/queries/usePlaylistQueries';
+import { toast } from 'sonner';
 import { ownsAudio, reportPosition } from '@/lib/player';
+import { LONG_WAIT_MS, noteSongChange, noteWait, stepDown, streamUrlOf } from '@/lib/streamQuality';
+
+/**
+ * Plays `song` from the same spot in the stream for the current quality, after the quality
+ * stepped down. Only if that is a different stream from the one loaded.
+ */
+const switchStream = (audio, song) => {
+  const url = streamUrlOf(song);
+  if (!url || url === audio.src) return false;
+  const position = audio.currentTime || 0;
+  const playing = !audio.paused;
+  audio.src = url;
+  const resume = () => {
+    audio.removeEventListener('loadedmetadata', resume);
+    if (position > 0) audio.currentTime = position;
+    if (playing) audio.play().catch(() => {});
+  };
+  audio.addEventListener('loadedmetadata', resume);
+  audio.load();
+  return true;
+};
 
 export function PlayerProvider({ children }) {
   const { user, loading } = useContext(Context);
@@ -55,6 +77,7 @@ export function PlayerProvider({ children }) {
 
   useEffect(() => {
     retryCountRef.current = 0;
+    if (currentSong?.id) noteSongChange();
     if (retryTimerRef.current) {
       clearTimeout(retryTimerRef.current);
       retryTimerRef.current = null;
@@ -96,7 +119,9 @@ export function PlayerProvider({ children }) {
         setLoading(true);
 
         const savedTime = audio.currentTime || 0;
-        const savedSrc = audio.src;
+        // A stream that failed on a weak connection is retried smaller, if there's a smaller one.
+        const song = usePlayerStore.getState().currentSong;
+        const savedSrc = (stepDown() && song && streamUrlOf(song)) || audio.src;
 
         retryTimerRef.current = setTimeout(() => {
           retryTimerRef.current = null;
@@ -120,6 +145,19 @@ export function PlayerProvider({ children }) {
         recordPlayEnd('error');
         setPlaying(false);
         setLoading(false);
+        const name = usePlayerStore.getState().currentSong?.name;
+        toast.error(name ? `Couldn't load “${name}”` : "Couldn't load this song", {
+          id: 'audio-failed',
+          description: 'Check your connection and try again.',
+          action: {
+            label: 'Retry',
+            onClick: () => {
+              retryCountRef.current = 0;
+              audio.load();
+              audio.play().catch(() => {});
+            },
+          },
+        });
       }
     };
 
@@ -134,8 +172,19 @@ export function PlayerProvider({ children }) {
       }
     };
 
+    // How long the audio waits for data decides the stream quality (lib/streamQuality). A wait
+    // that goes on too long switches the song playing to a smaller stream, from the same spot.
+    let waitingSince = 0;
+    let waitTimer = null;
+    const endWait = () => {
+      clearTimeout(waitTimer);
+      if (waitingSince) noteWait(Date.now() - waitingSince);
+      waitingSince = 0;
+    };
+
     const handlePlaying = () => {
       if (!ownsAudio()) return;
+      endWait();
       retryCountRef.current = 0;
       setPlaying(true);
       setLoading(false);
@@ -143,11 +192,26 @@ export function PlayerProvider({ children }) {
     };
 
     const handleWaiting = () => {
-      if (ownsAudio()) setLoading(true);
+      if (!ownsAudio()) return;
+      setLoading(true);
+      if (audio.paused || waitingSince) return;
+      waitingSince = Date.now();
+      clearTimeout(waitTimer);
+      waitTimer = setTimeout(() => {
+        if (!waitingSince || audio.paused || !ownsAudio()) return;
+        waitingSince = 0;
+        const song = usePlayerStore.getState().currentSong;
+        if (song && stepDown()) switchStream(audio, song);
+      }, LONG_WAIT_MS);
     };
 
     const handleCanPlay = () => {
       if (ownsAudio()) setLoading(false);
+    };
+
+    const handleEmptied = () => {
+      clearTimeout(waitTimer);
+      waitingSince = 0;
     };
 
     audio.addEventListener('timeupdate', handleTimeUpdate);
@@ -158,8 +222,11 @@ export function PlayerProvider({ children }) {
     audio.addEventListener('playing', handlePlaying);
     audio.addEventListener('waiting', handleWaiting);
     audio.addEventListener('canplay', handleCanPlay);
+    audio.addEventListener('emptied', handleEmptied);
 
     return () => {
+      clearTimeout(waitTimer);
+      audio.removeEventListener('emptied', handleEmptied);
       audio.removeEventListener('timeupdate', handleTimeUpdate);
       audio.removeEventListener('loadedmetadata', handleLoadedMetadata);
       audio.removeEventListener('ended', handleEnded);

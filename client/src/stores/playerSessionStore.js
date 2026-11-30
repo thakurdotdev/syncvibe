@@ -19,6 +19,14 @@ export const usePlayerSessionStore = create(() => ({
   devices: [],
   /** Playback moved here, but the browser won't start sound until the page is tapped. */
   needsTap: false,
+  /**
+   * How the connection to your other devices is: `online`, `weak` (answers are slow or missing:
+   * changes play here at once and catch up), `offline` (this browser plays on its own until
+   * it's back). Null before the first connection, when there is nothing to say.
+   */
+  link: null,
+  /** The device that was playing when this browser went offline, if it wasn't this one. */
+  lostRemote: null,
 }));
 
 export const sessionState = () => usePlayerSessionStore.getState();
@@ -40,4 +48,16 @@ export const usePlayingOn = () => {
   const deviceId = usePlayerSessionStore((s) => s.deviceId);
   const deviceCount = usePlayerSessionStore((s) => (s.live ? s.devices.length : 0));
   return { remote, offline: Boolean(remote && !reachable), deviceId, deviceCount };
+};
+
+/**
+ * What to say about the connection under the player, if anything: `offline` (with the device
+ * you were controlling, if any, which this browser can't reach now) or `weak`.
+ */
+export const useLinkNotice = () => {
+  const link = usePlayerSessionStore((s) => s.link);
+  const lostRemote = usePlayerSessionStore((s) => s.lostRemote);
+  if (link === 'offline') return { kind: 'offline', lostRemote };
+  if (link === 'weak') return { kind: 'weak', lostRemote: null };
+  return null;
 };

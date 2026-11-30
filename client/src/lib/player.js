@@ -12,20 +12,31 @@ import { addClockSample, seedClock, serverNow } from '@/stores/groupMusic/roomCl
  * device's audio is the clock, and it says where it is. Every other device is a remote.
  *
  * While live, what the player store is asked to do (play, skip, add to the queue) goes to the
- * server as a command, and `follow` makes this tab do what the server then says. Offline, the
- * player works on its own as before, and on reconnecting a tab that kept playing takes back
- * what it played if nothing changed elsewhere meanwhile.
+ * server as a command, and `follow` makes this tab do what the server then says. A change you
+ * make shows at once, though, without waiting for the server (see `act`): on a slow connection
+ * that wait was the whole delay. Offline, the player works on its own as before, and on
+ * reconnecting a tab that kept playing takes back what it played if nothing changed elsewhere
+ * meanwhile, songs it was given offline included.
  *
  * The app has the same logic in app/lib/player.ts: change them together.
  */
 
 const COMMAND_TIMEOUT_MS = 8000;
+/** The first answer carries the whole queue, which takes a while to arrive on a slow connection. */
+const HELLO_TIMEOUT_MS = 30000;
+const HELLO_RETRY_MS = 5000;
 const PING_EVERY_MS = 20000;
+/** While the connection is weak, it's checked more often, to notice when it gets better. */
+const PING_WEAK_EVERY_MS = 5000;
+/** A ping answered slower than this means changes will feel slow. */
+const SLOW_PING_MS = 1500;
 /** How often the playing device says where it is, so remotes stay right through stalls. */
 const REPORT_EVERY_MS = 10000;
 /** A seek on another device moves this one only if it's this far off. */
 const SEEK_THRESHOLD_MS = 1000;
 const SEEK_SEND_DELAY_MS = 200;
+/** Past this far into a song, "previous" restarts it (as in server/src/socket/player/session.ts). */
+const RESTART_THRESHOLD_MS = 3000;
 
 let socket = null;
 let pending = null;
@@ -34,6 +45,23 @@ let ticker = null;
 let pinger = null;
 let reporter = null;
 let seekTimer = null;
+let helloTimer = null;
+
+/**
+ * Changes made here and sent, not answered yet. While there are any, what the server sends is
+ * older than them and isn't followed, so it can't undo what you just did.
+ */
+let holds = 0;
+/**
+ * What a remote shows of a change it asked for, until it's answered: `playing`, and the position
+ * from `at` (this device's clock).
+ */
+let intent = null;
+/**
+ * This tab moved its own audio and the server never answered. While the server's playback is
+ * still the revision it was then, this tab's audio is the truth, and its reports say so.
+ */
+let lead = null;
 
 const session = sessionState;
 const setSession = (patch) => usePlayerSessionStore.setState(patch);
@@ -50,17 +78,60 @@ const positionMsOf = (playback) => {
   return playing ? positionMs + Math.max(0, serverNow() - anchorAt) : positionMs;
 };
 
-const send = async (command) => {
+const intentPositionMs = () =>
+  intent.positionMs + (intent.playing ? Math.max(0, Date.now() - intent.at) : 0);
+
+/** Same as `queueHash` in server/src/socket/player/session.ts. */
+export const queueHash = (items) => {
+  let hash = 0x811c9dc5;
+  const mix = (code) => {
+    hash ^= code;
+    hash = Math.imul(hash, 0x01000193);
+  };
+  for (const item of items) {
+    for (let i = 0; i < item.id.length; i++) mix(item.id.charCodeAt(i));
+    mix(44);
+  }
+  return (hash >>> 0).toString(36);
+};
+
+const knownQueue = () => {
+  const { items, queueRev } = session();
+  return items.length ? { rev: queueRev, hash: queueHash(items) } : undefined;
+};
+
+// ── The connection's health ─────────────────────────────────────────────────
+
+const setLink = (link) => {
+  if (session().link !== link) setSession({ link });
+};
+
+const schedulePing = (delay) => {
+  clearTimeout(pinger);
+  pinger = setTimeout(
+    () => void ping(),
+    delay ?? (session().link === 'weak' ? PING_WEAK_EVERY_MS : PING_EVERY_MS)
+  );
+};
+
+/** No answer in time: say so, and check again soon rather than in 20 s. */
+const weakLink = () => {
+  if (session().live) setLink('weak');
+  schedulePing(PING_WEAK_EVERY_MS);
+};
+
+const send = async (command, { quiet = command.type === 'report' } = {}) => {
   if (!socket?.connected) {
-    toast.error("You're offline");
+    if (!quiet) toast.error("You're offline");
     return null;
   }
   try {
     const reply = await socket.timeout(COMMAND_TIMEOUT_MS).emitWithAck('player:cmd', command);
-    if (!reply?.ok && command.type !== 'report') toast.error(reply?.error || "That didn't work");
+    if (!reply?.ok && !quiet) toast.error(reply?.error || "That didn't work");
     return reply;
   } catch {
-    if (command.type !== 'report') toast.error('No answer from the server');
+    weakLink();
+    if (!quiet) toast.error("Couldn't reach your devices. Check your connection.");
     return null;
   }
 };
@@ -126,7 +197,15 @@ const followAsRemote = (playback, song) => {
 
 const follow = () => {
   const { playback, live } = session();
-  if (!live || !playback) return;
+  if (!live || !playback || holds > 0) return;
+  if (lead) {
+    // Unchanged since this tab moved on by itself: tell the server instead of going back. Not
+    // if its song has left the queue meanwhile; then the server's is all there is.
+    if (isActive() && playback.rev === lead.rev && itemIdOf(followed.songId)) {
+      return void reportPosition();
+    }
+    lead = null;
+  }
   const song = songOf(playback);
   const current = player().currentSong;
 
@@ -166,7 +245,8 @@ const applyPlayback = (playback) => {
 };
 
 const applyQueue = (queue) => {
-  if (!queue || queue.rev < session().queueRev) return;
+  // `unchanged`: the server saw this tab already holds it.
+  if (!queue || queue.unchanged || queue.rev < session().queueRev) return;
   setSession({ items: queue.items, queueRev: queue.rev });
   showQueue();
 };
@@ -203,56 +283,200 @@ let syncing = null;
 const resync = () => {
   if (!socket?.connected) return Promise.resolve();
   syncing ??= socket
-    .timeout(COMMAND_TIMEOUT_MS)
-    .emitWithAck('player:sync', {})
+    .timeout(HELLO_TIMEOUT_MS)
+    .emitWithAck('player:sync', { queue: knownQueue() })
     .then(applySnapshot)
-    .catch(() => {})
+    .catch(weakLink)
     .finally(() => (syncing = null));
   return syncing;
 };
 
 const ping = async () => {
+  schedulePing();
   if (!socket?.connected || !session().live) return;
   const sentAt = Date.now();
   try {
     const reply = await socket.timeout(COMMAND_TIMEOUT_MS).emitWithAck('player:ping', {});
-    addClockSample(sentAt, reply.serverTime, Date.now());
+    const receivedAt = Date.now();
+    addClockSample(sentAt, reply.serverTime, receivedAt);
+    if (session().live) setLink(receivedAt - sentAt > SLOW_PING_MS ? 'weak' : 'online');
+    schedulePing();
     const { playback, queueRev } = session();
     if (reply.revs && (reply.revs.playback > (playback?.rev ?? 0) || reply.revs.queue > queueRev)) {
       void resync();
-    }
+    } else if (lead) reportPosition();
   } catch {
-    // The next one will do.
+    weakLink();
   }
 };
 
 /** Remotes move their progress bar from the server's clock; no updates are needed for it. */
 const tick = () => {
   const { playback } = session();
-  if (!playback?.timeline.playing || !remoteDeviceOf(session())) return;
+  if (!remoteDeviceOf(session()) || !playback) return;
   const duration = Number(playback.song?.duration) || Infinity;
+  if (intent) {
+    usePlayerStore.setState({ currentTime: Math.min(intentPositionMs() / 1000, duration) });
+    return;
+  }
+  if (!playback.timeline.playing || holds > 0) return;
   usePlayerStore.setState({ currentTime: Math.min(positionMsOf(playback) / 1000, duration) });
 };
 
-/** Where this tab's audio is, if it's the one playing. Called on play, pause and seek too. */
+const itemIdOf = (songId) => session().items.find((item) => item.song.id === songId)?.id;
+
+/**
+ * Where this tab's audio is, if it's the one playing. Called on play, pause and seek too. It
+ * names the song the audio has, which is the server's unless this tab moved on without it.
+ */
 export const reportPosition = () => {
   const { playback } = session();
   const audio = getAudioElement();
-  if (!isActive() || !audio || !playback?.song || followed.songId !== playback.song.id) return;
+  if (!isActive() || !audio || !playback || !followed.active || !followed.songId) return;
+  const itemId = itemIdOf(followed.songId);
+  if (!itemId) return;
   void send({
     type: 'report',
     rev: playback.rev,
-    itemId: playback.itemId,
+    itemId,
     positionMs: Math.round(audio.currentTime * 1000),
     playing: !audio.paused,
+    // On a slow connection this arrives late; the server counts the position from now.
+    at: Math.round(serverNow()),
   });
 };
 
+// ── Acting at once ──────────────────────────────────────────────────────────
+
+/**
+ * Sends a change after making it here: `local` changes this tab's audio (returning true) or what
+ * a remote shows. Once every change is answered, this tab follows whatever the server settled
+ * on, refused or not, except that audio this tab moved itself stays where it is when no answer
+ * came: its next report tells the server.
+ */
+const act = async (command, local) => {
+  holds += 1;
+  const rev = session().playback?.rev;
+  const movedAudio = local?.() === true;
+  const reply = await send(command, { quiet: movedAudio });
+  // Never below 0: signing out meanwhile starts over.
+  holds = Math.max(0, holds - 1);
+  if (!reply && movedAudio && isActive()) lead = { rev };
+  if (holds > 0) return reply;
+  intent = null;
+  settle(reply);
+  return reply;
+};
+
+const settle = (reply) => {
+  const { playback } = session();
+  // Refused or unanswered: the list shown may be one that was only tried here.
+  if (!reply?.ok && session().items.length) showQueue();
+  // The server agrees on the song this tab is already playing: don't seek to the spot it
+  // worked out, which is off by however long the answer took. The report puts it right.
+  if (reply?.ok && playback && isActive() && followed.active) {
+    if (songOf(playback)?.id === followed.songId) {
+      followed.jumps = playback.jumps;
+      reportPosition();
+    }
+  }
+  follow();
+};
+
+const playingHere = () => {
+  const audio = getAudioElement();
+  return Boolean(audio && !audio.paused);
+};
+
+const playingNow = () =>
+  intent
+    ? intent.playing
+    : isActive()
+      ? playingHere()
+      : Boolean(session().playback?.timeline.playing);
+
+const currentPositionMs = () => {
+  const { playback } = session();
+  if (intent) return intentPositionMs();
+  if (isActive()) return Math.round((getAudioElement()?.currentTime ?? 0) * 1000);
+  return playback ? Math.round(positionMsOf(playback)) : 0;
+};
+
+/** Whether starting something plays it on this tab: no other device is playing and reachable. */
+const startsHere = () => {
+  const { playback } = session();
+  return isActive() || !playback?.active || playback.activeOnline === false;
+};
+
+/** This tab plays `song` from `positionMs` now. Returns true: its audio moved. */
+const moveHere = (song, positionMs, playing) => {
+  const audio = getAudioElement();
+  if (!audio || !song) return false;
+  if (followed.active && followed.songId === song.id) {
+    audio.currentTime = positionMs / 1000;
+    if (playing && audio.paused) audio.play().catch(askToTap);
+    if (!playing && !audio.paused) audio.pause();
+  } else {
+    usePlayerStore.setState({ currentSong: song });
+    player()
+      .startAudio(song, {
+        positionSec: positionMs / 1000,
+        play: playing,
+        newPlay: positionMs < 1000,
+      })
+      .catch(askToTap);
+  }
+  followed = { ...followed, songId: song.id, active: true };
+  setSession({ needsTap: false });
+  return true;
+};
+
+/** A remote shows the change it asked for straight away. */
+const showChange = (song, positionMs, playing) => {
+  intent = { playing, positionMs, at: Date.now() };
+  usePlayerStore.setState({
+    ...(song ? { currentSong: song, duration: Number(song.duration) || 0 } : {}),
+    isPlaying: playing,
+    currentTime: positionMs / 1000,
+  });
+  return false;
+};
+
+/** Plays a song here if it starts here, or shows it starting on the device that plays. */
+const startSong = (song, positionMs = 0, playing = true) =>
+  startsHere() ? moveHere(song, positionMs, playing) : showChange(song, positionMs, playing);
+
+/**
+ * Where next, previous or a song ending leads, worked out as the server does it (`next`,
+ * `previous` and `ended` in server/src/socket/player/session.ts).
+ */
+const predict = (type) => {
+  const { playback, items } = session();
+  const index = items.findIndex((item) => item.id === playback?.itemId);
+  if (index === -1) return null;
+  const songAt = (i) => ensureHttpsForDownloadUrls(items[(i + items.length) % items.length].song);
+  const playing = playingNow();
+  if (type === 'next') return { song: songAt(index + 1), positionMs: 0, playing };
+  if (type === 'previous') {
+    if (currentPositionMs() > RESTART_THRESHOLD_MS || items.length === 1) {
+      return { song: songAt(index), positionMs: 0, playing };
+    }
+    return { song: songAt(index - 1), positionMs: 0, playing };
+  }
+  if (playback.repeat === 'one') return { song: songAt(index), positionMs: 0, playing: true };
+  if (items[index + 1]) return { song: songAt(index + 1), positionMs: 0, playing: true };
+  if (playback.repeat === 'all') return { song: songAt(0), positionMs: 0, playing: true };
+  return { song: songAt(index), positionMs: 0, playing: false };
+};
+
+const showMove = (move) => {
+  if (!move) return false;
+  return isActive()
+    ? moveHere(move.song, move.positionMs, move.playing)
+    : showChange(move.song, move.positionMs, move.playing);
+};
+
 // ── What the player is asked to do ──────────────────────────────────────────
-
-const itemIdOf = (songId) => session().items.find((item) => item.song.id === songId)?.id;
-
-const playingNow = () => Boolean(session().playback?.timeline.playing);
 
 /** Plays a list: one that `setPlaylist` was just given, or the song on its own. */
 const loadSongs = (songs, startIndex, extra = {}) =>
@@ -288,7 +512,7 @@ const setPlaylist = (songs) => {
     pending = null;
     const index = songs.findIndex((song) => song.id === player().currentSong?.id);
     void loadSongs(songs, index, {
-      positionMs: index === -1 ? 0 : positionMsOf(session().playback),
+      positionMs: index === -1 ? 0 : currentPositionMs(),
       playing: index !== -1 && playingNow(),
     });
   });
@@ -297,30 +521,29 @@ const setPlaylist = (songs) => {
 const playSong = (song) => {
   const list = pending;
   pending = null;
-  // Shown at once; the server's answer follows within a moment.
-  usePlayerStore.setState({ currentSong: song });
   if (list) {
-    void loadSongs(
-      list,
-      list.findIndex((entry) => entry.id === song.id)
-    );
+    const index = list.findIndex((entry) => entry.id === song.id);
+    void act({ type: 'load', songs: list, startIndex: Math.max(0, index) }, () => startSong(song));
     return;
   }
   const itemId = itemIdOf(song.id);
-  if (itemId) void send({ type: 'play-item', itemId });
-  else void loadSongs([song], 0);
+  if (itemId) void act({ type: 'play-item', itemId }, () => startSong(song));
+  else void act({ type: 'load', songs: [song], startIndex: 0 }, () => startSong(song));
 };
 
 const playPause = () => {
   const audio = getAudioElement();
-  const playing = isActive() ? Boolean(audio && !audio.paused) : playingNow();
-  // Straight away on this tab, inside the click, which is what lets a browser start sound.
-  if (ownsAudio() && audio?.src) {
-    if (playing) audio.pause();
-    else audio.play().catch(() => {});
-    setSession({ needsTap: false });
-  }
-  void send({ type: playing ? 'pause' : 'play' });
+  const next = !playingNow();
+  void act({ type: next ? 'play' : 'pause' }, () => {
+    // Straight away on this tab, inside the click, which is what lets a browser start sound.
+    if (ownsAudio() && audio?.src) {
+      if (next) audio.play().catch(() => {});
+      else audio.pause();
+      setSession({ needsTap: false });
+      return isActive();
+    }
+    return showChange(null, currentPositionMs(), next);
+  });
 };
 
 const routes = {
@@ -332,26 +555,30 @@ const routes = {
   next: (isAutoPlay) => {
     const { playback } = session();
     if (isAutoPlay === true) {
-      // Only the device playing says a song ended.
-      if (isActive()) void send({ type: 'ended', itemId: playback?.itemId });
       setPlayEndReason('completed');
+      // Only the device playing says a song ended. It goes on to the next one by itself rather
+      // than in silence until the server answers.
+      if (isActive())
+        void act({ type: 'ended', itemId: playback?.itemId }, () => showMove(predict('ended')));
       return;
     }
     setPlayEndReason('next');
-    void send({ type: 'next', itemId: playback?.itemId });
+    void act({ type: 'next', itemId: playback?.itemId }, () => showMove(predict('next')));
   },
   previous: () => {
     setPlayEndReason('previous');
-    void send({ type: 'previous' });
+    void act({ type: 'previous' }, () => showMove(predict('previous')));
   },
   seek: (seconds) => {
     const audio = getAudioElement();
-    if (isActive() && audio) audio.currentTime = seconds;
+    const active = isActive() && audio;
+    if (active) audio.currentTime = seconds;
+    else intent = { playing: playingNow(), positionMs: seconds * 1000, at: Date.now() };
     usePlayerStore.setState({ currentTime: seconds });
     // Dragging the bar seeks many times a second; the server needs only where it stops.
     clearTimeout(seekTimer);
     seekTimer = setTimeout(
-      () => void send({ type: 'seek', positionMs: Math.round(seconds * 1000) }),
+      () => void act({ type: 'seek', positionMs: Math.round(seconds * 1000) }, () => isActive()),
       SEEK_SEND_DELAY_MS
     );
   },
@@ -366,7 +593,7 @@ const routes = {
   addRecommendations: (songs, forSongId) => {
     const itemId = itemIdOf(forSongId);
     if (!isActive() || !itemId || itemId !== session().playback?.itemId) return;
-    void send({ type: 'add', autoplay: true, basedOn: itemId, songs });
+    void send({ type: 'add', autoplay: true, basedOn: itemId, songs }, { quiet: true });
   },
   removeFromQueueBelow: (songId) => {
     const items = session().items;
@@ -380,7 +607,7 @@ const routes = {
     const current = player().currentSong;
     if (keepCurrentSong && current) {
       void loadSongs([current, ...list.filter((song) => song.id !== current.id)], 0, {
-        positionMs: positionMsOf(session().playback),
+        positionMs: currentPositionMs(),
         playing: playingNow(),
       });
     } else void loadSongs(list, 0, { playing: false });
@@ -394,8 +621,10 @@ const routes = {
   setAutoplay: (enabled) => void send({ type: 'autoplay', enabled: Boolean(enabled) }),
   stop: () => {
     if (!isActive()) return;
-    getAudioElement()?.pause();
-    void send({ type: 'pause' });
+    void act({ type: 'pause' }, () => {
+      getAudioElement()?.pause();
+      return true;
+    });
   },
 };
 
@@ -451,39 +680,96 @@ const seedFromLocal = () => {
   void loadSongs(playlist, index, { positionMs: Math.round(currentTime * 1000), playing: false });
 };
 
+const sameSongs = (songs, items) =>
+  songs.length === items.length && songs.every((song, i) => song.id === items[i].song.id);
+
+/**
+ * This tab kept playing while offline and nothing happened elsewhere meanwhile, but its list
+ * did change: a song chosen that the queue doesn't have, or songs queued. It sends that list,
+ * rather than dropping what you did offline.
+ */
+const offlineListOf = (snapshot, list, heldQueueRev) => {
+  const { playlist, currentSong } = list;
+  if (!currentSong || !playlist.some((song) => song.id === currentSong.id)) return null;
+  if (snapshot.resumed === 'missing') return list;
+  if (snapshot.resumed !== 'taken' || snapshot.queue?.rev !== heldQueueRev) return null;
+  const items = snapshot.queue.unchanged ? session().items : (snapshot.queue.items ?? []);
+  return sameSongs(playlist, items) ? null : list;
+};
+
 const hello = async () => {
+  clearTimeout(helloTimer);
   if (!socket?.connected) return;
   const deviceId = getDeviceId();
+  const heldQueueRev = session().queueRev;
+  // Before the answer replaces it with the server's.
+  const { playlist, currentSong } = player();
   try {
     const snapshot = await socket
-      .timeout(COMMAND_TIMEOUT_MS)
-      .emitWithAck('player:hello', { deviceId, resume: resumeOf() });
+      .timeout(HELLO_TIMEOUT_MS)
+      .emitWithAck('player:hello', { deviceId, resume: resumeOf(), queue: knownQueue() });
     if (!snapshot || snapshot.error) return;
-    setSession({ deviceId, live: true });
-    const empty = snapshot.queue?.items?.length === 0;
+    setSession({ deviceId, live: true, link: 'online', lostRemote: null });
+    lead = null;
+    const empty = !snapshot.queue?.unchanged && snapshot.queue?.items?.length === 0;
+    const offline = offlineListOf(snapshot, { playlist, currentSong }, heldQueueRev);
+    // Held, so following the server's older list doesn't stop the song this tab is playing.
+    if (offline) holds += 1;
     applySnapshot(snapshot);
     if (empty) seedFromLocal();
+    if (offline) {
+      const index = offline.playlist.findIndex((song) => song.id === offline.currentSong.id);
+      await loadSongs(offline.playlist, index, {
+        positionMs: currentPositionMs(),
+        playing: playingHere(),
+      });
+      holds = Math.max(0, holds - 1);
+      settle({ ok: true });
+    }
     void ping();
   } catch {
-    // Reconnecting will try again; the player works on its own meanwhile.
+    // Still connected but no answer: try again. Until then the player works on its own.
+    weakLink();
+    helloTimer = setTimeout(() => void hello(), HELLO_RETRY_MS);
   }
 };
 
 const goOffline = () => {
-  setSession({ live: false, devices: [] });
+  clearTimeout(helloTimer);
+  const { live, lostRemote } = session();
+  const remote = remoteDeviceOf(session());
+  // Offline twice over (the network, then the socket): the first knew which device it was.
+  setSession({ live: false, devices: [], link: 'offline', lostRemote: live ? remote : lostRemote });
+  // This tab plays on its own now; it isn't showing another device's music any more.
+  if (remote) usePlayerStore.setState({ isPlaying: playingHere(), isLoading: false });
+  intent = null;
+};
+
+/** The browser knows the network went before the socket does: stop waiting on it. */
+const onBrowserOffline = () => {
+  if (session().live || session().link) goOffline();
+};
+
+const onBrowserOnline = () => {
+  if (!socket) return;
+  // Straight away, rather than at the end of the socket's back-off.
+  if (socket.connected) void hello();
+  else socket.connect();
 };
 
 const startTimers = () => {
   ticker ??= setInterval(tick, 500);
-  pinger ??= setInterval(ping, PING_EVERY_MS);
+  schedulePing();
   reporter ??= setInterval(() => {
     if (getAudioElement() && !getAudioElement().paused) reportPosition();
   }, REPORT_EVERY_MS);
 };
 
 const stopTimers = () => {
-  [ticker, pinger, reporter].forEach((timer) => timer && clearInterval(timer));
-  ticker = pinger = reporter = null;
+  [ticker, reporter].forEach((timer) => timer && clearInterval(timer));
+  clearTimeout(pinger);
+  clearTimeout(helloTimer);
+  ticker = pinger = reporter = helloTimer = null;
 };
 
 const onVisible = () => {
@@ -496,6 +782,9 @@ export const bindPlayerSocket = (newSocket) => {
   const handlers = {
     connect: hello,
     disconnect: goOffline,
+    connect_error: () => {
+      if (!session().live) setLink('offline');
+    },
     'player:playback': applyPlayback,
     'player:queue': applyQueue,
     'player:queue-edit': applyEdit,
@@ -506,14 +795,21 @@ export const bindPlayerSocket = (newSocket) => {
   setPlayerRouter(route);
   startTimers();
   document.addEventListener('visibilitychange', onVisible);
+  window.addEventListener('offline', onBrowserOffline);
+  window.addEventListener('online', onBrowserOnline);
 
   return () => {
     Object.entries(handlers).forEach(([event, handler]) => newSocket.off(event, handler));
     document.removeEventListener('visibilitychange', onVisible);
+    window.removeEventListener('offline', onBrowserOffline);
+    window.removeEventListener('online', onBrowserOnline);
     setPlayerRouter(null);
     stopTimers();
     socket = null;
     pending = null;
+    holds = 0;
+    intent = null;
+    lead = null;
     followed = { songId: null, jumps: null, active: false };
     usePlayerSessionStore.setState({
       live: false,
@@ -522,6 +818,8 @@ export const bindPlayerSocket = (newSocket) => {
       queueRev: 0,
       devices: [],
       needsTap: false,
+      link: null,
+      lostRemote: null,
     });
   };
 };

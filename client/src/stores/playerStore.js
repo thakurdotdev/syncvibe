@@ -4,14 +4,14 @@ import { useShallow } from 'zustand/react/shallow';
 import { ensureHttpsForDownloadUrls, addToHistory } from '@/Pages/Music/Common';
 import axios from 'axios';
 import { recordPlayEnd, recordPlayProgress, recordPlayStart, setPlayEndReason } from './playEvents';
+import { streamUrlOf } from '@/lib/streamQuality';
 
 let audioElement = null;
 let nextAudioElement = null;
 const TIME_STORAGE_KEY = 'player-time';
 
-const getAudioUrl = (song) => {
-  return song?.download_url?.[4]?.link || song?.download_url?.[3]?.link || '';
-};
+/** The quality follows how well the connection keeps up (lib/streamQuality). */
+const getAudioUrl = (song) => streamUrlOf(song);
 
 export const getAudioElement = () => audioElement;
 

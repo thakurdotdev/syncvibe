@@ -1,5 +1,5 @@
 import he from 'he';
-import { MonitorSpeaker, Pause, Play, Plus, SkipForward, WifiOff } from 'lucide-react';
+import { Hourglass, MonitorSpeaker, Pause, Play, Plus, SkipForward, WifiOff } from 'lucide-react';
 import { memo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -11,7 +11,7 @@ import Equalizer from '@/Pages/GroupMusic/components/Equalizer';
 import { getArtistName, getSongImage } from '@/Pages/GroupMusic/utils/song';
 import { useGroupPlaybackStore } from '@/stores/groupMusic/playbackStore';
 import { useGroupSessionStore } from '@/stores/groupMusic/sessionStore';
-import { usePlayingOn } from '@/stores/playerSessionStore';
+import { useLinkNotice, usePlayingOn } from '@/stores/playerSessionStore';
 import { usePlayerStore } from '@/stores/playerStore';
 import { useUiStore } from '@/stores/uiStore';
 import { FALLBACK_ART } from './nav';
@@ -190,6 +190,27 @@ const PlayingOnStrip = ({ remote, offline, onPlayHere }) =>
     </div>
   );
 
+/** This browser can't reach your other devices well: music plays here, and syncs later. */
+const LinkStrip = ({ notice }) => {
+  const offline = notice.kind === 'offline';
+  const Icon = offline ? WifiOff : Hourglass;
+  return (
+    <output className='relative flex items-center gap-1.5 border-b border-border bg-muted/60 px-2.5 py-1.5 text-[11px] font-semibold text-muted-foreground'>
+      <Icon className='h-3.5 w-3.5 shrink-0' />
+      <span className='min-w-0 flex-1 truncate'>
+        {offline ? 'Offline' : 'Weak connection'}
+        <span className='font-normal'>
+          {offline
+            ? notice.lostRemote
+              ? ` · can't reach ${notice.lostRemote.name}`
+              : ' · playing here only'
+            : ' · syncing slowly'}
+        </span>
+      </span>
+    </output>
+  );
+};
+
 const PlayerCard = ({ collapsed }) => {
   const currentSong = usePlayerStore((s) => s.currentSong);
   const isPlaying = usePlayerStore((s) => s.isPlaying);
@@ -197,6 +218,7 @@ const PlayerCard = ({ collapsed }) => {
   const handleNextSong = usePlayerStore((s) => s.handleNextSong);
   const openSheet = useUiStore((s) => s.setPlayerSheetOpen);
   const { remote, offline, deviceId, deviceCount } = usePlayingOn();
+  const linkNotice = useLinkNotice();
 
   const art = getSongImage(currentSong, 'medium') || FALLBACK_ART;
   const title = he.decode(currentSong.name || '');
@@ -264,7 +286,11 @@ const PlayerCard = ({ collapsed }) => {
       )}
     >
       <ArtWash src={art} />
-      {remote && <PlayingOnStrip remote={remote} offline={offline} onPlayHere={playHere} />}
+      {remote ? (
+        <PlayingOnStrip remote={remote} offline={offline} onPlayHere={playHere} />
+      ) : (
+        linkNotice && <LinkStrip notice={linkNotice} />
+      )}
       <div className='relative flex items-center gap-2.5 p-2.5 pb-1'>
         <button
           type='button'
