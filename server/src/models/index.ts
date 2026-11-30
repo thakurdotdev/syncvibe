@@ -53,6 +53,7 @@ import StoryMusic from './story/story-music.model';
 // App Update
 import AppUpdate from './app-update.model';
 import AppCrashReport from './app-crash-report.model';
+import AdminAuditLog from './admin-audit-log.model';
 
 // ─── Conversation ↔ members, messages, reactions ───────────────────────────
 Conversation.hasMany(ConversationMember, { foreignKey: 'conversationId', as: 'members' });
@@ -145,6 +146,10 @@ UserEntitlement.belongsTo(Plan, { foreignKey: 'planid', as: 'plan' });
 Payment.hasOne(UserEntitlement, { foreignKey: 'paymentid', as: 'entitlement' });
 UserEntitlement.belongsTo(Payment, { foreignKey: 'paymentid', as: 'payment' });
 
+// ─── Admin portal ─────────────────────────────────────────────────────────
+AdminAuditLog.belongsTo(User, { foreignKey: 'actorId', targetKey: 'userid', as: 'actor' });
+AppCrashReport.belongsTo(User, { foreignKey: 'userId', targetKey: 'userid', as: 'user' });
+
 // ─── Re-exports ────────────────────────────────────────────────────────────
 export {
   User,
@@ -182,6 +187,7 @@ export {
   StoryMusic,
   AppUpdate,
   AppCrashReport,
+  AdminAuditLog,
 };
 
 export type { UserAttributes } from './auth/user.model';

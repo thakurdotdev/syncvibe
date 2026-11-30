@@ -1,6 +1,6 @@
 import { Router, type Request, type Response } from 'express';
 import { authMiddleware, optionalAuthMiddleware } from '@/middleware/auth.middleware';
-import { requireAdmin } from '@/middleware/admin.middleware';
+import { requirePermission } from '@/middleware/admin.middleware';
 import {
   createPlaylist,
   updatePlaylist,
@@ -64,8 +64,8 @@ import { getPlayNextSongs, rebuildAllPlayNext } from './services/play-next.servi
 
 export const musicRouter: Router = Router();
 
-// Filling and rebuilding the catalog is heavy and writes to what everyone hears: the owner only.
-musicRouter.use(['/sync', '/play-next/rebuild'], authMiddleware, requireAdmin);
+// Filling and rebuilding the catalog is heavy and writes to what everyone hears.
+musicRouter.use(['/sync', '/play-next/rebuild'], authMiddleware, requirePermission('music.manage'));
 
 // Playlists
 musicRouter.post('/playlist/create', authMiddleware, createPlaylist);

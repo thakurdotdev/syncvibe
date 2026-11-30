@@ -1,17 +1,13 @@
 import type { Request, Response, NextFunction } from 'express';
+import { hasPermission, type Permission } from '@/features/admin/admin.permissions';
 
-/** The owner's account. Only a verified address counts: anyone can sign up with any address. */
-export const isAdmin = (user: { email: string; verified: boolean } | undefined): boolean =>
-  user !== undefined &&
-  Boolean(process.env.ADMIN_EMAIL) &&
-  user.email === process.env.ADMIN_EMAIL &&
-  user.verified;
-
-/** After `authMiddleware`. */
-export const requireAdmin = (req: Request, res: Response, next: NextFunction): void => {
-  if (!isAdmin(req.user)) {
-    res.status(403).json({ success: false, message: 'Forbidden' });
-    return;
-  }
-  next();
-};
+/** After `authMiddleware`. Refuses the request unless the signed-in account holds `permission`. */
+export const requirePermission =
+  (permission: Permission) =>
+  (req: Request, res: Response, next: NextFunction): void => {
+    if (!hasPermission(req.user, permission)) {
+      res.status(403).json({ success: false, message: 'Forbidden' });
+      return;
+    }
+    next();
+  };

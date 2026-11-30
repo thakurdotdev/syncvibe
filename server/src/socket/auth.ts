@@ -1,7 +1,8 @@
 import type { Socket } from 'socket.io';
 import { auth } from '@/features/auth/auth';
 import { clientUrl } from '@/features/auth/auth.config';
-import { describeDevice } from '@/features/auth/sessions';
+import { describeDevice } from '@/features/auth/device';
+import { isSuspended } from '@/features/auth/suspension';
 
 export interface SocketIdentity {
   userId: number;
@@ -41,7 +42,7 @@ export const identifySocket = async (socket: Socket): Promise<SocketIdentity | n
   if (!cookie) return null;
 
   const session = await auth.api.getSession({ headers: new Headers({ cookie }) });
-  if (!session || session.user.isDeleted) return null;
+  if (!session || session.user.isDeleted || isSuspended(session.user)) return null;
 
   const userId = Number(session.user.id);
   if (!Number.isSafeInteger(userId)) return null;
