@@ -4,7 +4,7 @@ import { useTheme } from '@/context/ThemeContext';
 import { MIN_SEARCH_LENGTH, searchConversation } from '@/lib/chat';
 import { LIST_PRESS_DELAY, ROW_PRESS_SCALE } from '@/lib/motion';
 import { previewOf, type ChatMessage } from '@/stores/chatStore';
-import { Feather } from '@expo/vector-icons';
+import Feather from '@expo/vector-icons/Feather';
 import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Dimensions, StyleSheet, Text, TextInput, View } from 'react-native';
 

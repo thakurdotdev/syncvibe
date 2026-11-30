@@ -6,7 +6,7 @@ import { LIST_PRESS_DELAY, ROW_PRESS_SCALE } from '@/lib/motion';
 import { usePlaybackState } from '@/stores/playerStore';
 import type { Song } from '@/types/song';
 import { searchSongs } from '@/utils/api/getSongs';
-import { Feather } from '@expo/vector-icons';
+import Feather from '@expo/vector-icons/Feather';
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Dimensions, StyleSheet, Text, TextInput, View } from 'react-native';
 import { songArtists, songCoverOf } from '@/lib/chatSongs';

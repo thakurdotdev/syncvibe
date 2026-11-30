@@ -5,7 +5,7 @@ import { StackHeader } from '@/components/ui/AppHeader';
 import { useTheme } from '@/context/ThemeContext';
 import { useChatDraftStore } from '@/stores/chatDraftStore';
 import { isListed, useChatStore, type Conversation } from '@/stores/chatStore';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import React, { useCallback, useMemo, useState } from 'react';
 import { FlatList, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';

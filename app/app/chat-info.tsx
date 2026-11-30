@@ -33,7 +33,7 @@ import { LIST_PRESS_DELAY, ROW_PRESS_SCALE } from '@/lib/motion';
 import { selectConversation, useChatStore, type ChatMessage } from '@/stores/chatStore';
 import { useMediaStore } from '@/stores/mediaStore';
 import { getOptimizedImageUrl } from '@/utils/Cloudinary';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useCollection } from '@/components/music/detail/useCollection';
 import type { Song } from '@/types/song';

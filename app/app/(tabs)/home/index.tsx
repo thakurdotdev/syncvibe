@@ -20,7 +20,7 @@ import { buildStations, uniqueSongs, type Station } from '@/lib/stations';
 import { useHomePageMusic, useRecentMusic } from '@/queries/useMusic';
 import { useLanguageSync, useMoods, useShelves } from '@/queries/usePersonal';
 import { Song } from '@/types/song';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useIsRestoring } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';

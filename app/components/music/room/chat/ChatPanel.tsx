@@ -6,7 +6,8 @@ import { useTheme } from '@/context/ThemeContext';
 import { useGroupSessionStore } from '@/stores/groupMusic/groupSessionStore';
 import type { Message, ReplyRef } from '@/stores/groupMusic/types';
 import type { SoundEffectItem } from '@/utils/api/soundEffects';
-import { Feather, Ionicons } from '@expo/vector-icons';
+import Feather from '@expo/vector-icons/Feather';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   FlatList,

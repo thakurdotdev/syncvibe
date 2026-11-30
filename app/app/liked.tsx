@@ -14,7 +14,7 @@ import { useTheme } from '@/context/ThemeContext';
 import { useLikedSongs } from '@/queries/usePersonal';
 import { typography } from '@/theme/typography';
 import type { Song } from '@/types/song';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { memo, useCallback } from 'react';
 import { RefreshControl, StyleSheet, Text, View } from 'react-native';

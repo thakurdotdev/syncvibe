@@ -5,7 +5,7 @@ import { useTheme } from '@/context/ThemeContext';
 import { BUTTON_PRESS_SCALE } from '@/lib/motion';
 import { useGroupSessionStore } from '@/stores/groupMusic/groupSessionStore';
 import type { SongRequest } from '@/stores/groupMusic/types';
-import { Feather } from '@expo/vector-icons';
+import Feather from '@expo/vector-icons/Feather';
 import { memo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useRoomControl } from './useRoomControl';

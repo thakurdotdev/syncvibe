@@ -15,7 +15,7 @@ import type { Station } from '@/lib/stations';
 import { stationQuery, useStationSongs } from '@/queries/useMusic';
 import { fonts, typography } from '@/theme/typography';
 import type { Song } from '@/types/song';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useFocusEffect } from 'expo-router';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';

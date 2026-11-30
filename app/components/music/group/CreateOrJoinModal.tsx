@@ -2,7 +2,7 @@ import PressableScale from '@/components/ui/PressableScale';
 import { Segmented, type SegmentOption } from '@/components/ui/Segmented';
 import Toggle from '@/components/ui/Toggle';
 import { takeRoomSeed, useRoomSeedPreview, type RoomSeed } from '@/lib/roomSeed';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import React, { useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { CachedImage } from '@/components/ui/CachedImage';

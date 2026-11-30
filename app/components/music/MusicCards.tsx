@@ -11,7 +11,7 @@ import { usePlayerStore, useSongPlaybackState } from '@/stores/playerStore';
 import { Album, Artist, Playlist } from '@/types/music';
 import { Song } from '@/types/song';
 import { convertToHttps, ensureHttpsForSongUrls } from '@/utils/getHttpsUrls';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
 import { usePrefetchDetails } from '@/queries/useMusic';
 import { memo, default as React, useCallback, useEffect, useMemo, useState } from 'react';

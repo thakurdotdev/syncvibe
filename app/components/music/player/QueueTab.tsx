@@ -17,7 +17,7 @@ import {
   useSongPlaybackState,
 } from '@/stores/playerStore';
 import { Song } from '@/types/song';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { Sparkles, Trash2Icon } from '@/components/ui/icons';
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';

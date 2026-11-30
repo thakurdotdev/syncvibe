@@ -16,7 +16,8 @@ import {
 } from 'react-native';
 import { CachedImage } from '@/components/ui/CachedImage';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Feather, Ionicons } from '@expo/vector-icons';
+import Feather from '@expo/vector-icons/Feather';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import SwipeableModal from '@/components/SwipeableModal';
 import { useConfirmTap } from '@/hooks/useConfirmTap';
 import { Input } from '@/components/ui/input';

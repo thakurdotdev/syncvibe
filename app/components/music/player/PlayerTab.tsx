@@ -3,7 +3,7 @@ import { useTheme } from '@/context/ThemeContext';
 import { BUTTON_PRESS_SCALE, EASE_OUT, IMAGE_FADE_MS, ROW_PRESS_SCALE } from '@/lib/motion';
 import { fonts } from '@/theme/typography';
 import { Song } from '@/types/song';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { MicVocal } from '@/components/ui/icons';
 import { memo, useEffect, useState } from 'react';
 import { StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';

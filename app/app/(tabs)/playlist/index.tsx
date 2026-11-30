@@ -27,7 +27,7 @@ import {
   ROW_PRESS_SCALE,
   SHEET_CLOSE_WAIT_MS,
 } from '@/lib/motion';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 
 const linkOf = (item: unknown): string => {
   if (typeof item === 'string') return item;

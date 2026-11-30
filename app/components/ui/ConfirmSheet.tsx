@@ -2,7 +2,7 @@ import SwipeableModal from '@/components/SwipeableModal';
 import { SheetLayout } from '@/components/security/SheetLayout';
 import { Button } from '@/components/ui/button';
 import { SHEET_CLOSE_WAIT_MS } from '@/lib/motion';
-import type { Feather } from '@expo/vector-icons';
+import type Feather from '@expo/vector-icons/Feather';
 import { useEffect, useRef } from 'react';
 
 /**

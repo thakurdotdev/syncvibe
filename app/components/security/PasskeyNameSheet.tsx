@@ -2,7 +2,7 @@ import SwipeableModal from '@/components/SwipeableModal';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useTheme } from '@/context/ThemeContext';
-import { Feather } from '@expo/vector-icons';
+import Feather from '@expo/vector-icons/Feather';
 import { useState } from 'react';
 import { SheetLayout } from './SheetLayout';
 

@@ -8,7 +8,7 @@ import { LIST_PRESS_DELAY, ROW_PRESS_SCALE } from '@/lib/motion';
 import { useRecap } from '@/queries/usePersonal';
 import { fonts } from '@/theme/typography';
 import { convertToHttps } from '@/utils/getHttpsUrls';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { ActivityIndicator, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { useArrival } from '@/hooks/useArrival';

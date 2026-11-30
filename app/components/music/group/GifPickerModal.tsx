@@ -3,7 +3,7 @@ import { fetchTrendingMedia, searchMedia, type KlipyMediaItem, type MediaType } 
 import SwipeableModal, { SheetFlatList } from '@/components/SwipeableModal';
 import { Tabs, type TabItem } from '@/components/ui/tabs';
 import { useTheme } from '@/context/ThemeContext';
-import { Feather } from '@expo/vector-icons';
+import Feather from '@expo/vector-icons/Feather';
 import type { ImageLoadEventData } from 'expo-image';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Dimensions, StyleSheet, Text, TextInput, View } from 'react-native';

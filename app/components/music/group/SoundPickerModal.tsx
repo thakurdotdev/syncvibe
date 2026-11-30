@@ -12,7 +12,8 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { Feather, Ionicons } from '@expo/vector-icons';
+import Feather from '@expo/vector-icons/Feather';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useSharedValue } from 'react-native-reanimated';
 import SwipeableModal from '@/components/SwipeableModal';
 import { useTheme } from '@/context/ThemeContext';

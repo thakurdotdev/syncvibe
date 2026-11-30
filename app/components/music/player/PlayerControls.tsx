@@ -10,7 +10,7 @@ import {
   useRepeatMode,
   useShuffleMode,
 } from '@/stores/playerStore';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import TrackPlayer from '@rntp/player';
 import { Repeat, Repeat1, Shuffle } from '@/components/ui/icons';
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
