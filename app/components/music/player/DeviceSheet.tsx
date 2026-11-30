@@ -5,10 +5,13 @@ import { useTheme } from '@/context/ThemeContext';
 import { transferTo } from '@/lib/player';
 import { BUTTON_PRESS_SCALE, ROW_PRESS_SCALE } from '@/lib/motion';
 import {
+  useLinkNotice,
   usePlayerSessionStore,
   usePlayingOn,
+  type LinkNotice,
   type PlayerDevice,
 } from '@/stores/playerSessionStore';
+import { usePlayerStore } from '@/stores/playerStore';
 import { Feather, Ionicons } from '@expo/vector-icons';
 import { memo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
@@ -183,9 +186,36 @@ const DeviceSheet = ({ isVisible, onClose }: { isVisible: boolean; onClose: () =
   );
 };
 
+/** Offline: music plays on this phone on its own, and what that means for the one it was on. */
+const OfflineRow = ({ notice }: { notice: NonNullable<LinkNotice> }) => {
+  const { colors } = useTheme();
+  const detail = notice.lostRemote
+    ? `Can't reach ${notice.lostRemote.name}. Play starts here.`
+    : 'Playing on this phone until you’re back';
+  return (
+    <View
+      accessible
+      accessibilityRole='text'
+      accessibilityLiveRegion='polite'
+      accessibilityLabel={`You're offline. ${detail}`}
+      style={[
+        styles.remote,
+        styles.offline,
+        { backgroundColor: colors.muted, borderColor: colors.hairline },
+      ]}
+    >
+      <Feather name='wifi-off' size={15} color={colors.mutedForeground} />
+      <Text style={[styles.remoteLabel, { color: colors.foreground }]} numberOfLines={1}>
+        You’re offline
+        <Text style={{ color: colors.mutedForeground }}> · {detail}</Text>
+      </Text>
+    </View>
+  );
+};
+
 /**
- * Under the controls in the full player: which device plays, and the way to change it. Hidden
- * until the phone is connected to the shared player.
+ * Under the controls in the full player: which device plays, and the way to change it, or that
+ * the connection is offline or weak. Hidden until the phone has connected once.
  */
 export const PlayingOnRow = memo(function PlayingOnRow() {
   const { colors } = useTheme();
@@ -193,21 +223,26 @@ export const PlayingOnRow = memo(function PlayingOnRow() {
   const live = usePlayerSessionStore((s) => s.live);
   const deviceCount = usePlayerSessionStore((s) => s.devices.length);
   const { remote, offline, deviceId } = usePlayingOn();
-  if (!live) return null;
+  const linkNotice = useLinkNotice();
+  const hasSong = usePlayerStore((s) => Boolean(s.currentSong));
+  if (!live)
+    return linkNotice?.kind === 'offline' && hasSong ? <OfflineRow notice={linkNotice} /> : null;
 
   if (!remote) {
-    const label = deviceCount > 1 ? `This phone · ${deviceCount} devices` : 'This phone';
+    const weak = linkNotice?.kind === 'weak';
+    const devicesLabel = deviceCount > 1 ? `This phone · ${deviceCount} devices` : 'This phone';
+    const label = weak ? 'This phone · Weak connection' : devicesLabel;
     return (
       <>
         <PressableScale
           onPress={() => setOpen(true)}
           scaleTo={ROW_PRESS_SCALE}
           accessibilityRole='button'
-          accessibilityLabel={`Playing on this phone. Choose a device`}
+          accessibilityLabel={`Playing on this phone${weak ? '. Weak connection: changes sync when they can' : ''}. Choose a device`}
           style={styles.local}
           hitSlop={6}
         >
-          <Feather name='speaker' size={14} color={colors.mutedForeground} />
+          <Feather name={weak ? 'clock' : 'speaker'} size={14} color={colors.mutedForeground} />
           <Text style={[styles.localLabel, { color: colors.mutedForeground }]} numberOfLines={1}>
             {label}
           </Text>
@@ -351,6 +386,7 @@ const styles = StyleSheet.create({
     paddingRight: 5,
     paddingVertical: 5,
   },
+  offline: { paddingRight: 14, paddingVertical: 9 },
   remoteMain: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 9 },
   liveDot: { position: 'absolute', top: -3, right: -4, width: 6, height: 6, borderRadius: 3 },
   remoteLabel: { flex: 1, fontSize: 13, fontWeight: '600' },

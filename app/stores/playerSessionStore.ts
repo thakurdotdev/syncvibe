@@ -49,6 +49,14 @@ interface PlayerSessionState {
    * from connecting until the session arrives, then `synced`. `at` is when that attempt began.
    */
   sync: { state: 'idle' | 'syncing' | 'synced'; at: number };
+  /**
+   * How the connection to your other devices is: `online`, `weak` (answers are slow or missing:
+   * changes play here at once and catch up), `offline` (this phone plays on its own until it's
+   * back). Null before the first connection, when there is nothing to say.
+   */
+  link: 'online' | 'weak' | 'offline' | null;
+  /** The device that was playing when this phone went offline, if it wasn't this one. */
+  lostRemote: PlayerDevice | null;
 }
 
 export const usePlayerSessionStore = create<PlayerSessionState>(() => ({
@@ -59,6 +67,8 @@ export const usePlayerSessionStore = create<PlayerSessionState>(() => ({
   queueRev: 0,
   devices: [],
   sync: { state: 'idle', at: 0 },
+  link: null,
+  lostRemote: null,
 }));
 
 export const sessionState = () => usePlayerSessionStore.getState();
@@ -78,4 +88,18 @@ export const usePlayingOn = () => {
   const reachable = usePlayerSessionStore((s) => s.playback?.activeOnline !== false);
   const deviceId = usePlayerSessionStore((s) => s.deviceId);
   return { remote, offline: Boolean(remote && !reachable), deviceId };
+};
+
+export type LinkNotice = { kind: 'offline' | 'weak'; lostRemote: PlayerDevice | null } | null;
+
+/**
+ * What to say about the connection under the player, if anything: `offline` (with the device
+ * you were controlling, if any, which this phone can't reach now) or `weak`.
+ */
+export const useLinkNotice = (): LinkNotice => {
+  const link = usePlayerSessionStore((s) => s.link);
+  const lostRemote = usePlayerSessionStore((s) => s.lostRemote);
+  if (link === 'offline') return { kind: 'offline', lostRemote };
+  if (link === 'weak') return { kind: 'weak', lostRemote: null };
+  return null;
 };
