@@ -120,7 +120,10 @@
         "expo-build-properties",
         {
           "android": {
-            "useLegacyPackaging": true
+            "useLegacyPackaging": true,
+            "enableMinifyInReleaseBuilds": true,
+            "enableShrinkResourcesInReleaseBuilds": true,
+            "extraProguardRules": "-keep class com.doublesymmetry.trackplayer.** { *; }\n-keep class com.margelo.nitro.** { *; }"
           }
         }
       ]
