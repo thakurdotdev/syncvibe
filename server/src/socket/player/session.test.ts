@@ -15,6 +15,7 @@ import {
   play,
   positionNow,
   previous,
+  queueHash,
   remove,
   reorder,
   report,
@@ -273,4 +274,100 @@ test("the playing device's own reports aren't jumps, but seeks and transfers are
   assert.equal(session.jumps, jumps);
   transfer(session, WEB, T + 10000);
   assert.equal(session.jumps, jumps + 1);
+});
+
+test('a report naming another queued song moves the session there, if nothing changed since', () => {
+  const session = loaded('a', 'b', 'c');
+  transfer(session, PHONE, T);
+  commit(session, { playback: true });
+  const rev = session.revs.playback;
+  const jumps = session.jumps;
+  const c = session.items[2]!.id;
+
+  // The phone skipped twice on a weak connection and neither skip got through.
+  report(session, PHONE.deviceId, { rev, itemId: c, positionMs: 4000, playing: true }, T + 9000);
+  assert.equal(current(session), 'c');
+  assert.equal(positionNow(session, T + 10000), 5000);
+  // It is already there: nothing for it to jump to.
+  assert.equal(session.jumps, jumps);
+  commit(session, { playback: true });
+
+  assert.equal(
+    report(session, PHONE.deviceId, { rev, itemId: 'gone', positionMs: 0, playing: true }, T),
+    'stale'
+  );
+  commit(session, { playback: true });
+  assert.equal(
+    report(
+      session,
+      PHONE.deviceId,
+      { rev: session.revs.playback, itemId: 'gone', positionMs: 0, playing: true },
+      T
+    ),
+    'not-found'
+  );
+});
+
+test('a device coming back with a song the queue lacks is told so', () => {
+  const session = loaded('a');
+  transfer(session, PHONE, T);
+  commit(session, { playback: true });
+  const rev = session.revs.playback;
+  assert.equal(
+    resume(session, PHONE, { rev, songId: 'x', positionMs: 1000, playing: true }, T + 5000),
+    'not-found'
+  );
+  // Something changed meanwhile: the session wins, whatever the device played.
+  pause(session, T + 6000);
+  commit(session, { playback: true });
+  assert.deepEqual(
+    resume(session, PHONE, { rev, songId: 'x', positionMs: 1000, playing: true }, T + 7000),
+    {}
+  );
+});
+
+test('the queue fingerprint follows its items and their order', () => {
+  const session = loaded('a', 'b');
+  const before = queueHash(session.items);
+  assert.equal(queueHash([...session.items]), before);
+  assert.notEqual(queueHash([...session.items].reverse()), before);
+  assert.notEqual(queueHash(session.items.slice(1)), before);
+  assert.equal(
+    queueHash([{ id: 'ab' }, { id: 'c' }]) === queueHash([{ id: 'a' }, { id: 'bc' }]),
+    false
+  );
+});
+
+test('a late report counts from when it was measured', () => {
+  const session = loaded('a');
+  transfer(session, PHONE, T);
+  commit(session, { playback: true });
+  const itemId = currentItem(session)!.id;
+  const rev = session.revs.playback;
+  // Measured at 10 s in, 3 s before it arrived: the song is at 13 s by then.
+  report(
+    session,
+    PHONE.deviceId,
+    { rev, itemId, positionMs: 10000, playing: true, at: T + 20000 },
+    T + 23000
+  );
+  assert.equal(positionNow(session, T + 23000), 13000);
+  // A time from the future counts as now; one from long ago is ignored.
+  commit(session, { playback: true });
+  const rev2 = session.revs.playback;
+  report(
+    session,
+    PHONE.deviceId,
+    { rev: rev2, itemId, positionMs: 30000, playing: true, at: T + 99000 },
+    T + 30000
+  );
+  assert.equal(positionNow(session, T + 30000), 30000);
+  commit(session, { playback: true });
+  report(
+    session,
+    PHONE.deviceId,
+    { rev: session.revs.playback, itemId, positionMs: 50000, playing: true, at: T },
+    T + 60000
+  );
+  assert.equal(positionNow(session, T + 60000), 50000);
 });

@@ -10,6 +10,7 @@ import {
   snapshotOf,
   getSession,
   type CommandResult,
+  type KnownQueue,
   type PlayerCommand,
 } from './hub';
 import type { DeviceInfo, Resume } from './session';
@@ -18,10 +19,13 @@ import type { DeviceInfo, Resume } from './session';
  * Your own listening across your devices. Only signed-in sockets take part: who you are comes from
  * the session, and which device from the id it says hello with.
  *
- *   player:hello { deviceId, resume? } → { playback, queue, devices }, or { error }
+ *   player:hello { deviceId, resume?, queue? } → { playback, queue, devices, resumed? }, or { error }
  *       Start following. `resume` is where this device's player is, if it was the one playing
- *       before its connection dropped (see `resume` in session.ts).
- *   player:sync  → { playback, queue, devices }: everything again, after missing an update
+ *       before its connection dropped (see `resume` in session.ts); `resumed` says what came of
+ *       it (see `ResumeOutcome` in hub.ts). `queue` { rev, hash } is the queue the device still
+ *       holds: if it's current, the reply's queue is { rev, unchanged: true } without the songs.
+ *   player:sync  { queue? } → { playback, queue, devices }: everything again, after missing an
+ *       update. `queue` as for hello.
  *   player:ping  { } → { serverTime, revs }: clock sync, and revisions to spot a missed update
  *   player:cmd   { type, ... } → { ok, ... }: every change (see `runCommand` in hub.ts)
  */
@@ -44,6 +48,13 @@ const resumeOf = (value: unknown): Resume | undefined => {
   };
 };
 
+const knownQueueOf = (value: unknown): KnownQueue | undefined => {
+  const data = value as Partial<KnownQueue> | undefined;
+  if (!data || typeof data.hash !== 'string' || !Number.isFinite(Number(data.rev)))
+    return undefined;
+  return { rev: Number(data.rev), hash: data.hash };
+};
+
 export const setupPlayerHandlers = (io: Server, socket: Socket): void => {
   const identity = (): SocketIdentity | undefined => socket.data.identity;
   const deviceOf = (): DeviceInfo | null => {
@@ -55,7 +66,10 @@ export const setupPlayerHandlers = (io: Server, socket: Socket): void => {
 
   socket.on(
     'player:hello',
-    async (data: { deviceId?: unknown; resume?: unknown }, ack: Ack<Record<string, unknown>>) => {
+    async (
+      data: { deviceId?: unknown; resume?: unknown; queue?: unknown },
+      ack: Ack<Record<string, unknown>>
+    ) => {
       const who = identity();
       if (!who) return reply(ack, { error: 'unauthenticated' });
       const deviceId = typeof data?.deviceId === 'string' ? data.deviceId : '';
@@ -68,6 +82,7 @@ export const setupPlayerHandlers = (io: Server, socket: Socket): void => {
           device: { deviceId, name: who.device.name, mobile: who.device.mobile },
           socketId: socket.id,
           resume: resumeOf(data?.resume),
+          queue: knownQueueOf(data?.queue),
         });
         reply(ack, snapshot);
       } catch (error) {
@@ -77,11 +92,14 @@ export const setupPlayerHandlers = (io: Server, socket: Socket): void => {
     }
   );
 
-  socket.on('player:sync', async (_data: unknown, ack: Ack<Record<string, unknown>>) => {
-    const who = identity();
-    if (!who || !socket.data.playerDeviceId) return reply(ack, { error: 'no-hello' });
-    reply(ack, snapshotOf(await getSession(String(who.userId))));
-  });
+  socket.on(
+    'player:sync',
+    async (data: { queue?: unknown } | undefined, ack: Ack<Record<string, unknown>>) => {
+      const who = identity();
+      if (!who || !socket.data.playerDeviceId) return reply(ack, { error: 'no-hello' });
+      reply(ack, snapshotOf(await getSession(String(who.userId)), knownQueueOf(data?.queue)));
+    }
+  );
 
   socket.on('player:ping', async (_data: unknown, ack: Ack<Record<string, unknown>>) => {
     const who = identity();

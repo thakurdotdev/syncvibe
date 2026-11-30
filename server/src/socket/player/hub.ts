@@ -13,6 +13,7 @@ import {
   next,
   pause,
   play,
+  queueHash,
   playItem,
   previous,
   remove,
@@ -58,11 +59,13 @@ const devices = new Map<string, Map<string, ConnectedDevice>>();
 const lostTimers = new Map<string, NodeJS.Timeout>();
 const evictTimers = new Map<string, NodeJS.Timeout>();
 /**
- * Playback paused because the device playing it dropped off, by user: which device, and the
- * revision that pause made. That pause shouldn't count as "something changed elsewhere" when the
- * same device comes back with what it played meanwhile.
+ * What the server did by itself because the device playing dropped off (paused, then after the
+ * grace period let it go), by user: which device, the playback revision it last had before that,
+ * and the revision those changes left. They aren't "something changed elsewhere" when the same
+ * device comes back, however long it was gone, with what it played meanwhile: a phone that lost
+ * signal for a minute keeps playing instead of being stopped as it reconnects.
  */
-const lossPauses = new Map<string, { deviceId: string; rev: number }>();
+const lossChanges = new Map<string, { deviceId: string; heardRev: number; rev: number }>();
 
 /** Every device of one user that follows their session. */
 export const playerRoom = (userId: string) => `player:${userId}`;
@@ -134,9 +137,19 @@ export const devicesListOf = (userId: string) => ({
   devices: [...devicesOf(userId).values()].map(deviceInfo),
 });
 
-export const snapshotOf = (session: PlayerSession) => ({
+/** The queue a device says it holds, from its last connection. */
+export interface KnownQueue {
+  rev: number;
+  hash: string;
+}
+
+/** Everything for a device to start from. A queue it already holds isn't sent again. */
+export const snapshotOf = (session: PlayerSession, known?: KnownQueue) => ({
   playback: playbackOf(session),
-  queue: queueOf(session),
+  queue:
+    known?.rev === session.revs.queue && known.hash === queueHash(session.items)
+      ? { rev: session.revs.queue, unchanged: true }
+      : queueOf(session),
   ...devicesListOf(session.userId),
 });
 
@@ -180,7 +193,14 @@ export interface Hello {
   device: DeviceInfo;
   socketId: string;
   resume?: Resume;
+  queue?: KnownQueue;
 }
+
+/**
+ * What became of a device's `resume`: `taken` (it plays on from there), `missing` (it plays a
+ * song the queue doesn't have, and should bring its list), `ignored` (the session wins).
+ */
+export type ResumeOutcome = 'taken' | 'missing' | 'ignored';
 
 /** A device starts following the session. Returns the whole session for it to start from. */
 export const deviceHello = async (io: Server, userId: string, hello: Hello) => {
@@ -192,24 +212,30 @@ export const deviceHello = async (io: Server, userId: string, hello: Hello) => {
 
   const session = await getSession(userId);
   if (session.active?.deviceId === device.deviceId) cancelTimer(lostTimers, userId);
-  const lossPause = lossPauses.get(userId);
-  if (lossPause?.deviceId === device.deviceId) lossPauses.delete(userId);
+  const loss = lossChanges.get(userId);
+  if (loss?.deviceId === device.deviceId) lossChanges.delete(userId);
+  let resumed: ResumeOutcome | undefined;
   if (hello.resume) {
     let heard = hello.resume;
     if (
-      lossPause?.deviceId === device.deviceId &&
-      lossPause.rev === session.revs.playback &&
-      heard.rev === lossPause.rev - 1
+      loss?.deviceId === device.deviceId &&
+      loss.rev === session.revs.playback &&
+      heard.rev === loss.heardRev
     ) {
       heard = { ...heard, rev: session.revs.playback };
     }
-    apply(io, session, resume(session, deviceInfo(device), heard, Date.now()));
+    const result = resume(session, deviceInfo(device), heard, Date.now());
+    if (result === 'not-found') resumed = 'missing';
+    else {
+      resumed = changed(result) ? 'taken' : 'ignored';
+      apply(io, session, result);
+    }
   }
 
   tellDevices(io, userId, session);
   // Gone again while the session was loading, when there was nothing yet to evict.
   scheduleEvict(userId);
-  return snapshotOf(session);
+  return { ...snapshotOf(session, hello.queue), ...(resumed ? { resumed } : {}) };
 };
 
 /** A device's connection closed. Only the socket that registered it can take it away. */
@@ -225,11 +251,9 @@ export const deviceGone = (io: Server, userId: string, deviceId: string, socketI
   if (session.active?.deviceId === deviceId) {
     // Nobody can hear it now, so the other devices shouldn't show it moving on. The device stays
     // the one playing for a while, so that coming back with what it played offline still works.
-    const paused = pause(session, Date.now());
-    if (changed(paused)) {
-      apply(io, session, paused);
-      lossPauses.set(userId, { deviceId, rev: session.revs.playback });
-    }
+    const heardRev = session.revs.playback;
+    apply(io, session, pause(session, Date.now()));
+    lossChanges.set(userId, { deviceId, heardRev, rev: session.revs.playback });
   }
   tellDevices(io, userId, session);
 
@@ -238,8 +262,11 @@ export const deviceGone = (io: Server, userId: string, deviceId: string, socketI
     const timer = setTimeout(() => {
       lostTimers.delete(userId);
       if (isOnline(userId, deviceId)) return;
-      lossPauses.delete(userId);
+      const loss = lossChanges.get(userId);
+      const untouched = loss?.deviceId === deviceId && loss.rev === session.revs.playback;
       apply(io, session, deviceLost(session, deviceId, Date.now()));
+      if (untouched) loss.rev = session.revs.playback;
+      else lossChanges.delete(userId);
       scheduleEvict(userId);
     }, LOST_GRACE_MS);
     timer.unref?.();
@@ -259,6 +286,7 @@ const scheduleEvict = (userId: string) => {
     // Saved first, so the next load reads what was in memory.
     if (session) sessionStore.touch(session, 'core', 'queue');
     void sessionStore.flush().then(() => {
+      // `lossChanges` stays: the revisions are stored with the session, so it still holds.
       if (!devices.has(userId)) sessions.delete(userId);
     });
   }, IDLE_EVICT_MS);
@@ -287,6 +315,8 @@ export interface PlayerCommand {
   here?: boolean;
   deviceId?: string;
   rev?: number;
+  /** For reports: when it was measured, by the device's estimate of the server's clock. */
+  at?: number;
 }
 
 export type CommandResult =
@@ -472,6 +502,7 @@ export const runCommand = async (
           itemId: String(command.itemId ?? ''),
           positionMs: Number(command.positionMs),
           playing: command.playing === true,
+          at: command.at === undefined ? undefined : Number(command.at),
         },
         now
       );
@@ -497,7 +528,7 @@ export const resetHub = (): void => {
     timers.clear();
   }
   sessions.clear();
-  lossPauses.clear();
+  lossChanges.clear();
   loading.clear();
   devices.clear();
 };
