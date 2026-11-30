@@ -2,7 +2,7 @@ import type { Request, Response } from 'express';
 import { setGroupedMessagePushes } from '@/socket/notification';
 import * as Yup from 'yup';
 import { AuthError } from './auth.errors';
-import { isAdmin } from '@/middleware/admin.middleware';
+import { permissionsOf } from '@/features/admin/admin.permissions';
 import {
   getUserDetailsService,
   updateProfilePicService,
@@ -240,7 +240,7 @@ export const getUserProfile = async (req: Request, res: Response): Promise<void>
   try {
     const user = await getUserProfileService(req.user!.userid);
     res.status(200).json({
-      user: { ...user, isAdmin: isAdmin(user) },
+      user: { ...user, adminPermissions: permissionsOf(user) },
     });
   } catch (error) {
     if (error instanceof AuthError) {

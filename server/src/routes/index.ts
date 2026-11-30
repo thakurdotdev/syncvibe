@@ -10,6 +10,7 @@ import { appUpdateRouter, appUpdateWebhookRouter } from '@/features/app-update/a
 import { gifRouter } from '@/features/gif/gif.routes';
 import { roomsRouter } from '@/features/rooms/rooms.routes';
 import { diagnosticsRouter } from '@/features/diagnostics/diagnostics.routes';
+import { adminRouter } from '@/features/admin/admin.routes';
 
 export const webhookRouter: Router = Router();
 webhookRouter.use(paymentWebhookRouter);
@@ -27,4 +28,5 @@ export const apiRouters: Router[] = [
   gifRouter,
   roomsRouter,
   diagnosticsRouter,
+  adminRouter,
 ];

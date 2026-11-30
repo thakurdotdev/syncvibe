@@ -1,6 +1,7 @@
 import type { Request, Response, NextFunction } from 'express';
 import { fromNodeHeaders } from 'better-auth/node';
 import { auth, type AuthSession } from '@/features/auth/auth';
+import { isSuspended } from '@/features/auth/suspension';
 
 const toRequestUser = (user: AuthSession['user']): Express.User => ({
   userid: Number(user.id),
@@ -28,7 +29,8 @@ const resolveUser = async (
   const cookies = headers.getSetCookie();
   if (cookies.length > 0) res.append('Set-Cookie', cookies);
 
-  if (!response || response.user.isDeleted) return null;
+  // Suspending deletes the sessions; this also covers a request already on its way.
+  if (!response || response.user.isDeleted || isSuspended(response.user)) return null;
   return { user: toRequestUser(response.user), sessionId: String(response.session.id) };
 };
 

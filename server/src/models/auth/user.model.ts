@@ -20,6 +20,9 @@ export interface UserAttributes {
   lastLogin: Date | null;
   lastLogout: Date | null;
   twoFactorEnabled: boolean;
+  suspendedAt: Date | null;
+  suspendedUntil: Date | null;
+  suspendReason: string | null;
   createdAt: Date | null;
   updatedAt: Date | null;
 }
@@ -37,6 +40,11 @@ class User extends Model<InferAttributes<User>, InferCreationAttributes<User>> {
   declare lastLogin: Date | null;
   declare lastLogout: Date | null;
   declare twoFactorEnabled: CreationOptional<boolean>;
+  /** Set while the account is suspended (src/features/auth/suspension.ts). */
+  declare suspendedAt: CreationOptional<Date | null>;
+  /** Null while suspended: until someone lifts it. */
+  declare suspendedUntil: CreationOptional<Date | null>;
+  declare suspendReason: CreationOptional<string | null>;
   declare createdAt: CreationOptional<Date | null>;
   declare updatedAt: CreationOptional<Date | null>;
 }
@@ -95,6 +103,9 @@ User.init(
       allowNull: false,
       defaultValue: false,
     },
+    suspendedAt: { type: DataTypes.DATE, allowNull: true },
+    suspendedUntil: { type: DataTypes.DATE, allowNull: true },
+    suspendReason: { type: DataTypes.TEXT, allowNull: true },
     createdAt: {
       type: DataTypes.DATE,
       allowNull: true,

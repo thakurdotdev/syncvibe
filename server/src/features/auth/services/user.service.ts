@@ -147,14 +147,20 @@ export const deleteUserAccountService = async (
   }
 
   const userEmail = user.email;
+  await removeUserAccount(user);
+  await accountDeletedMailSender(userEmail);
+};
 
+/**
+ * Deletes an account and everything that is only theirs, from Delete account or from the admin
+ * portal. Most tables follow through ON DELETE CASCADE; conversations are shared, so they go here.
+ */
+export const removeUserAccount = async (user: User): Promise<void> => {
+  const userid = user.userid;
   await sequelize.transaction(async (transaction) => {
     await deleteConversationsOf(userid, transaction);
-
     await user.destroy({ transaction });
   });
-
-  await accountDeletedMailSender(userEmail);
 };
 
 export const searchUsersService = async (name: string) => {

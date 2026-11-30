@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import express from 'express';
 import { authMiddleware } from '@/middleware/auth.middleware';
-import { requireAdmin } from '@/middleware/admin.middleware';
+import { requirePermission } from '@/middleware/admin.middleware';
 import {
   getLatestUpdate,
   getAllUpdates,
@@ -23,5 +23,15 @@ export const appUpdateRouter: Router = Router();
 appUpdateRouter.get('/app-update/latest', getLatestUpdate);
 appUpdateRouter.get('/app-update/all', getAllUpdates);
 appUpdateRouter.get('/app-update/download', downloadLatestUpdate);
-appUpdateRouter.get('/app-update/presigned-url', authMiddleware, requireAdmin, getPresignedUrl);
-appUpdateRouter.post('/app-update', authMiddleware, requireAdmin, createUpdate);
+appUpdateRouter.get(
+  '/app-update/presigned-url',
+  authMiddleware,
+  requirePermission('app.releases'),
+  getPresignedUrl
+);
+appUpdateRouter.post(
+  '/app-update',
+  authMiddleware,
+  requirePermission('app.releases'),
+  createUpdate
+);

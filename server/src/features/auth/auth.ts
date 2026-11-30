@@ -24,12 +24,18 @@ import { createRedisRateLimitStorage } from './rate-limit-storage';
 import { hashPassword, verifyPassword } from './password';
 import { signUpPolicy } from './sign-up-policy';
 import { generateUniqueUsername } from './username';
+import { isSuspended, suspensionMessage } from './suspension';
 
 // A user created in the same sign-up transaction is not visible to Sequelize yet, and is active.
 const assertAccountIsActive = async (userId: string | number): Promise<void> => {
-  const user = await User.findByPk(userId, { attributes: ['isDeleted'] });
+  const user = await User.findByPk(userId, {
+    attributes: ['isDeleted', 'suspendedAt', 'suspendedUntil'],
+  });
   if (user?.isDeleted) {
-    throw new APIError('FORBIDDEN', { message: 'This account has been deleted or banned' });
+    throw new APIError('FORBIDDEN', { message: 'This account has been deleted' });
+  }
+  if (user && isSuspended(user)) {
+    throw new APIError('FORBIDDEN', { message: suspensionMessage(user) });
   }
 };
 
@@ -51,6 +57,9 @@ export const auth = betterAuth({
       username: { type: 'string', required: false, input: false },
       bio: { type: 'string', required: false, input: false },
       isDeleted: { type: 'boolean', required: false, input: false, defaultValue: false },
+      // Set from the admin portal (src/migrations/025_admin_portal.ts). Read with every session.
+      suspendedAt: { type: 'date', required: false, input: false },
+      suspendedUntil: { type: 'date', required: false, input: false },
     },
   },
   session: {
