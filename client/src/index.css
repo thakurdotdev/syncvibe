@@ -582,8 +582,59 @@
 
 /*
  * The phone deck (components/shell/MobileDeck.jsx), as in the app: the song capsule grows out
- * of the orb and closes like a magnet, gathering speed into it; the orb ripples as it lands.
+ * of the orb and closes like a magnet, gathering speed into it; the orb dips as it lands.
  */
+/* The glass catches light on its upper half. */
+.deck-glass {
+  background-image: linear-gradient(180deg, hsl(0 0% 100% / 0.32), transparent 55%);
+}
+.dark .deck-glass {
+  background-image: linear-gradient(180deg, hsl(0 0% 100% / 0.03), transparent 55%);
+}
+/* Nothing playing: the search orb in the filled buttons' colours, lit from the upper left. */
+.deck-idle {
+  background-image:
+    linear-gradient(135deg, hsl(0 0% 100% / 0.38), transparent 45%),
+    linear-gradient(145deg, hsl(var(--btn-top)), hsl(var(--btn-bottom)));
+}
+/* A room playing: the cover pumps like a speaker cone, a quick push and a slower return. */
+.deck-woofer {
+  animation: deck-woofer 650ms cubic-bezier(0.23, 1, 0.32, 1) infinite;
+}
+@keyframes deck-woofer {
+  14% {
+    transform: scale(1.08);
+  }
+}
+/* One comet of light round the orb or the capsule, then gone. */
+.deck-sweep {
+  box-shadow: 0 0 18px hsl(var(--primary) / 0.6);
+  animation: deck-sweep-fade 900ms linear both;
+}
+.deck-sweep-comet {
+  stroke: hsl(var(--primary));
+  animation: deck-sweep 900ms cubic-bezier(0.42, 0, 0.58, 1) both;
+}
+@keyframes deck-sweep {
+  from {
+    stroke-dashoffset: 0;
+  }
+  to {
+    stroke-dashoffset: var(--deck-sweep-p);
+  }
+}
+@keyframes deck-sweep-fade {
+  0% {
+    opacity: 0;
+  }
+  10%,
+  71% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
 .deck-capsule-open {
   width: var(--deck-width);
   opacity: 1;
@@ -597,25 +648,6 @@
   transition:
     width 170ms cubic-bezier(0.6, 0, 0.9, 0.4),
     opacity 60ms linear 140ms;
-}
-.deck-ripple {
-  position: absolute;
-  inset: 0;
-  border-radius: 9999px;
-  border: 2px solid hsl(var(--primary));
-  background: hsl(var(--primary) / 0.12);
-  pointer-events: none;
-  animation: deck-ripple 420ms cubic-bezier(0.23, 1, 0.32, 1) forwards;
-}
-@keyframes deck-ripple {
-  from {
-    transform: scale(1);
-    opacity: 0.55;
-  }
-  to {
-    transform: scale(1.55);
-    opacity: 0;
-  }
 }
 /* Joining a room: one ripple of the live colour, a beat after the room's cover opens. */
 .deck-ripple-live {
@@ -706,16 +738,6 @@
     opacity: 1;
   }
 }
-/* Badges grow in from a little smaller, without overshoot. */
-.deck-badge {
-  animation: deck-badge 220ms cubic-bezier(0.33, 1, 0.68, 1) 120ms both;
-}
-@keyframes deck-badge {
-  from {
-    opacity: 0;
-    transform: scale(0.6);
-  }
-}
 /* Opening the site: the tabs rise into place, the orb a beat later. Backwards fill only, so they
    never hold an opacity the capsule needs to change. */
 .deck-rise {
@@ -737,16 +759,16 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .deck-ripple,
   .deck-ripple-live,
-  .deck-charge {
+  .deck-charge,
+  .deck-sweep {
     display: none;
   }
   .deck-cover-next,
   .deck-cover-prev,
   .deck-cover-open,
   .deck-lap,
-  .deck-badge,
+  .deck-woofer,
   .deck-rise,
   .deck-pop {
     animation: none;

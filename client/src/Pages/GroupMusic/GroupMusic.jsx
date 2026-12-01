@@ -12,6 +12,7 @@ import { useMyRooms } from './hooks/useMyRooms';
 import { useRoomUi } from './hooks/useRoomUi';
 import ArtworkBackdrop from './player/ArtworkBackdrop';
 import QRCodeDialog from './QRCodeDialog';
+import QRScanner from './QRScanner';
 import ReconnectingView from './room/ReconnectingView';
 import RoomView from './room/RoomView';
 import { getSongImage } from './utils/song';
@@ -61,6 +62,9 @@ const GroupMusic = () => {
   const openInvite = useRoomUi((s) => s.requestInviteFocus);
   const openQrCode = useCallback(() => setIsQrCodeOpen(true), []);
   const closeQrCode = useCallback(() => setIsQrCodeOpen(false), []);
+  const [isScanning, setIsScanning] = useState(false);
+  const openScanner = useCallback(() => setIsScanning(true), []);
+  const closeScanner = useCallback(() => setIsScanning(false), []);
 
   const view = currentGroup ? 'room' : isRejoining ? 'reconnecting' : 'welcome';
 
@@ -80,6 +84,7 @@ const GroupMusic = () => {
                 <WelcomeView
                   onOpenModal={openGroupModal}
                   onStartFromMusic={openStartFromMusic}
+                  onScan={openScanner}
                   myRooms={myRooms.rooms}
                   onJoinRoom={joinGroup}
                   onAskRoom={myRooms.ask}
@@ -106,6 +111,8 @@ const GroupMusic = () => {
       {isQrCodeOpen && (
         <QRCodeDialog isOpen={isQrCodeOpen} onClose={closeQrCode} group={currentGroup} />
       )}
+
+      {isScanning && <QRScanner isOpen onClose={closeScanner} onScan={joinGroup} />}
 
       <GlobalSoundAnimation currentUserId={user?.userid} />
     </div>
