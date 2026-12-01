@@ -1,33 +1,123 @@
 import he from 'he';
 import { memo } from 'react';
-import { Button } from '@/components/ui/button';
-import { Users, Radio, MessageCircle, Plus, LogIn, ChevronRight } from 'lucide-react';
-import { motion } from 'framer-motion';
+import { ChevronRight, Plus, QrCode } from 'lucide-react';
+import { motion, useReducedMotion } from 'framer-motion';
+import { useProfile } from '@/Context/Context';
 import { EASE_OUT } from '@/lib/motion';
 import { useRoomSeedPreview } from '@/lib/roomSeed';
+import { cn } from '@/lib/utils';
 import Equalizer from './components/Equalizer';
 import MyRooms from './MyRooms';
 import SavedRooms from './SavedRooms';
-import { getSongImage } from './utils/song';
+import { getInitial, getSongImage } from './utils/song';
 
-const FEATURE_CARDS = [
-  { icon: Users, title: 'Listen', subtitle: 'Together' },
-  { icon: Radio, title: 'Perfect', subtitle: 'Sync' },
-  { icon: MessageCircle, title: 'Group', subtitle: 'Chat' },
-];
+/*
+ * The Rooms tab before you're in a room, the web twin of the app's
+ * (app/components/music/room/RoomsWelcome.tsx): ways back into your rooms, a preview of a room,
+ * and the ways in. Everything plays once as the screen appears, then holds still.
+ */
 
-/** What you're listening to, one tap from being a room's first song. */
+/** Every line stops at the same point: that's the whole idea of a room. */
+const PLAYHEAD = 0.62;
+/** You, then two open seats. */
+const SEATS = [0, 1, 2];
+
+const enter = (reduced, delay, from) =>
+  reduced
+    ? {}
+    : {
+        initial: from,
+        animate: { opacity: 1, y: 0, scale: 1 },
+        transition: { duration: 0.42, delay, ease: EASE_OUT },
+      };
+const RISE = { opacity: 0, y: 10 };
+
+/**
+ * You and two open seats, each with a line of music, all meeting on one playhead. Abstract on
+ * purpose: your own photo is the only person shown, with no made-up names or numbers.
+ */
+const RoomPreview = memo(() => {
+  const { user } = useProfile();
+  const reduced = useReducedMotion();
+  const pic = user?.profilepic;
+
+  return (
+    <div className='bezel' aria-hidden='true'>
+      <div className='bezel-inner px-[18px] pb-3.5 pt-[18px]'>
+        <div className='relative space-y-3'>
+          {SEATS.map((i) => (
+            <div key={i} className='flex items-center gap-3'>
+              <motion.span
+                {...enter(reduced, 0.08 * i, { opacity: 0, scale: 0.8 })}
+                className={cn(
+                  'grid h-[30px] w-[30px] shrink-0 place-items-center overflow-hidden rounded-full',
+                  i === 0
+                    ? 'bg-raised'
+                    : 'border-[1.5px] border-dashed border-foreground/25 text-muted-foreground'
+                )}
+              >
+                {i > 0 ? (
+                  <Plus className='h-3.5 w-3.5' />
+                ) : pic ? (
+                  <img src={pic} alt='' className='h-full w-full object-cover' />
+                ) : (
+                  <span className='text-[13px] font-bold'>{getInitial(user?.name)}</span>
+                )}
+              </motion.span>
+              <span className='h-1.5 flex-1 overflow-hidden rounded-full bg-raised'>
+                <motion.span
+                  className={cn(
+                    'block h-full origin-left rounded-full',
+                    i === 0 ? 'bg-foreground' : 'bg-foreground/45'
+                  )}
+                  style={{ width: `${PLAYHEAD * 100}%` }}
+                  initial={reduced ? false : { scaleX: 0.05 }}
+                  animate={{ scaleX: 1 }}
+                  transition={{ duration: 0.62 + i * 0.11, delay: 0.16, ease: EASE_OUT }}
+                />
+              </span>
+            </div>
+          ))}
+
+          {/* Spans the tracks only, so the playhead's position is a share of their width. */}
+          <span className='pointer-events-none absolute -bottom-1.5 -top-1.5 left-[42px] right-0'>
+            <motion.span
+              className='absolute bottom-0 top-0 -ml-px w-0.5 rounded-full bg-foreground'
+              style={{ left: `${PLAYHEAD * 100}%` }}
+              initial={reduced ? false : { opacity: 0, scaleY: 0.6 }}
+              animate={{ opacity: 1, scaleY: 1 }}
+              transition={{ duration: 0.24, delay: 0.8, ease: EASE_OUT }}
+            />
+          </span>
+        </div>
+
+        <div className='mt-4 flex items-center justify-between border-t border-foreground/10 pt-3 text-[12.5px] font-semibold'>
+          <span className='text-muted-foreground'>You + friends</span>
+          <span className='flex items-center gap-1.5'>
+            <span className='h-1.5 w-1.5 rounded-full bg-live' />
+            In sync
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+});
+RoomPreview.displayName = 'RoomPreview';
+
+/** What you're listening to, one tap from being a new room's first song. */
 const StartFromMusic = ({ onStart }) => {
   const { song, upNext, playing } = useRoomSeedPreview();
   if (!song) return null;
   const image = getSongImage(song, 'small');
+  const name = he.decode(song.name || '');
   return (
     <button
       type='button'
       onClick={onStart}
-      className='group mb-6 flex w-full max-w-sm cursor-pointer items-center gap-3 rounded-2xl border border-border bg-muted/20 p-2.5 text-left transition-colors duration-200 hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
+      aria-label={`Start a room with ${name}`}
+      className='btn-surface group flex w-full cursor-pointer items-center gap-3 rounded-[17px] p-2.5 text-left transition-[transform,background-image,border-color] duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
     >
-      <span className='relative h-11 w-11 shrink-0 overflow-hidden rounded-lg bg-muted'>
+      <span className='relative h-10 w-10 shrink-0 overflow-hidden rounded-[10px] bg-raised'>
         {image && <img src={image} alt='' className='h-full w-full object-cover' />}
         {playing && (
           <span className='absolute inset-0 flex items-center justify-center bg-scrim/40'>
@@ -38,97 +128,88 @@ const StartFromMusic = ({ onStart }) => {
       <span className='min-w-0 flex-1'>
         <span className='block text-sm font-semibold'>Start a room with this</span>
         <span className='block truncate text-xs text-muted-foreground'>
-          {he.decode(song.name || '')}
+          {name}
           {upNext > 0 && ` · ${upNext} up next`}
         </span>
       </span>
-      <ChevronRight className='h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200 group-hover:translate-x-0.5' />
+      <ChevronRight className='h-[18px] w-[18px] shrink-0 text-muted-foreground transition-transform duration-200 group-hover:translate-x-0.5' />
     </button>
   );
 };
 
+const press =
+  'cursor-pointer transition-[transform,filter,background-image,border-color] duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background';
+
 const WelcomeView = ({
   onOpenModal,
   onStartFromMusic,
+  onScan,
   myRooms = [],
   onJoinRoom,
   onAskRoom,
   onDismissRoom,
   onOpenSavedRoom,
 }) => {
+  const reduced = useReducedMotion();
+
   return (
-    <motion.div
-      key='welcome'
-      initial={{ opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: -10 }}
-      transition={{ duration: 0.25, ease: EASE_OUT }}
-      className='flex flex-col items-center justify-center min-h-full py-8 px-4'
-    >
-      <div className='max-w-lg w-full flex flex-col items-center text-center'>
-        <MyRooms rooms={myRooms} onJoin={onJoinRoom} onAsk={onAskRoom} onDismiss={onDismissRoom} />
-        <SavedRooms onOpen={onOpenSavedRoom} />
+    <div className='mx-auto flex min-h-full w-full max-w-lg flex-col px-3 pb-4 pt-2 sm:px-4 sm:py-8 md:justify-center'>
+      <MyRooms rooms={myRooms} onJoin={onJoinRoom} onAsk={onAskRoom} onDismiss={onDismissRoom} />
+      <SavedRooms onOpen={onOpenSavedRoom} />
 
-        <div className='relative mb-8'>
-          <div className='h-24 w-24 sm:h-28 sm:w-28 rounded-full bg-primary/10 flex items-center justify-center'>
-            <Users className='h-10 w-10 sm:h-12 sm:w-12 text-primary animate-rainbow' />
-          </div>
-        </div>
-
-        <h2 className='text-2xl sm:text-3xl font-bold mb-3'>Group Music Session</h2>
-        <p className='text-muted-foreground text-sm sm:text-base mb-10 max-w-sm leading-relaxed'>
-          Create or join a group to listen together, perfectly synchronized across all devices.
-        </p>
-
-        <StartFromMusic onStart={onStartFromMusic} />
-
-        <div className='flex flex-col sm:flex-row items-center gap-3 mb-12 w-full sm:w-auto'>
-          <motion.div whileTap={{ scale: 0.97 }} className='w-full sm:w-auto'>
-            <Button
-              onClick={() => onOpenModal('create')}
-              size='lg'
-              className='rounded-full px-8 gap-2 w-full sm:w-auto text-sm'
-            >
-              <Plus className='h-4 w-4' />
-              Create Group
-            </Button>
-          </motion.div>
-          <motion.div whileTap={{ scale: 0.97 }} className='w-full sm:w-auto'>
-            <Button
-              onClick={() => onOpenModal('join')}
-              variant='outline'
-              size='lg'
-              className='rounded-full px-8 gap-2 w-full sm:w-auto text-sm'
-            >
-              <LogIn className='h-4 w-4' />
-              Join Group
-            </Button>
-          </motion.div>
-        </div>
-
-        <div className='grid grid-cols-3 gap-6 sm:gap-10 w-full max-w-sm'>
-          {FEATURE_CARDS.map((card, i) => (
-            <motion.div
-              key={card.title}
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.2, delay: i * 0.06 }}
-              className='flex flex-col items-center gap-2.5'
-            >
-              <div className='h-12 w-12 sm:h-14 sm:w-14 rounded-2xl bg-muted/30 border border-border/20 flex items-center justify-center'>
-                <card.icon className='h-5 w-5 sm:h-6 sm:w-6 text-muted-foreground' />
-              </div>
-              <div>
-                <p className='text-xs sm:text-sm font-medium'>{card.title}</p>
-                <p className='text-[10px] sm:text-xs text-muted-foreground mt-0.5'>
-                  {card.subtitle}
-                </p>
-              </div>
-            </motion.div>
-          ))}
-        </div>
+      {/* On a phone the hero takes the free space and the actions stay at thumb height; wider,
+          the whole column sits in the middle. */}
+      <div className='flex flex-1 flex-col justify-center gap-[22px] py-5 md:flex-none'>
+        <RoomPreview />
+        <motion.div {...enter(reduced, 0.12, RISE)}>
+          <h2 className='font-display text-[38px] font-extrabold leading-[40px] tracking-[-1.3px]'>
+            Same song.
+            <br />
+            Same second.
+          </h2>
+          <p className='mt-2.5 text-[15px] leading-[21px] text-muted-foreground'>
+            Start a room and everyone hears the same moment, wherever they are.
+          </p>
+        </motion.div>
       </div>
-    </motion.div>
+
+      <motion.div {...enter(reduced, 0.3, RISE)} className='flex flex-col gap-2.5 pt-2'>
+        <StartFromMusic onStart={onStartFromMusic} />
+        <button
+          type='button'
+          onClick={() => onOpenModal('create')}
+          className={cn(
+            'btn-primary h-[54px] rounded-[17px] text-base font-bold text-primary-foreground hover:brightness-110',
+            press
+          )}
+        >
+          Start a room
+        </button>
+        <div className='flex gap-2.5'>
+          <button
+            type='button'
+            onClick={() => onOpenModal('join')}
+            className={cn(
+              'btn-surface h-[50px] flex-1 rounded-[17px] text-[15px] font-semibold',
+              press
+            )}
+          >
+            Join with code
+          </button>
+          <button
+            type='button'
+            onClick={onScan}
+            aria-label='Scan a room QR code'
+            className={cn(
+              'btn-surface grid h-[50px] w-[50px] shrink-0 place-items-center rounded-[17px]',
+              press
+            )}
+          >
+            <QrCode className='h-[19px] w-[19px]' />
+          </button>
+        </div>
+      </motion.div>
+    </div>
   );
 };
 

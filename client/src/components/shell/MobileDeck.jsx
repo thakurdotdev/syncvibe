@@ -1,5 +1,5 @@
 import he from 'he';
-import { Radio, WifiOff } from 'lucide-react';
+import { WifiOff } from 'lucide-react';
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useReducedMotion } from 'framer-motion';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -20,14 +20,15 @@ import { useChatSummary } from './useShellData';
  * The phone layout's bottom deck, the web twin of the app's (app/components/music/
  * UnifiedBottomDeck.tsx): an orb holding what's playing, and a glass pill of tabs.
  *
- * - The orb shows the song's artwork inside its progress ring. Tap opens the player, swipe
- *   sideways skips, hold shows the song. With nothing playing it's the search orb; in a room it
- *   holds the room's song, turning with the room, its ring showing the room's position and the
- *   Rooms badge saying it's the room. Tap takes you back there.
+ * - The orb shows the song's artwork inside its progress ring. Tap plays or pauses, swipe up
+ *   opens the player, swipe sideways skips, hold shows the song. With nothing playing it's the
+ *   search orb; in a room it holds the room's song, turning and pumping with the room, its ring
+ *   in the live colour showing the room's position. Tap takes you back there.
  * - The capsule grows out of the orb over the tabs when the song changes (and on hold): title,
- *   play/pause, next. It closes like a magnet, back into the orb, which ripples as it lands.
- * - When another of your devices plays, the orb wears its icon and the capsule names it. If that
- *   device drops off, the artwork dims and play moves playback here.
+ *   play/pause, next, with one sweep of light. It closes like a magnet, back into the orb, which
+ *   dips as it lands.
+ * - When another of your devices plays, the orb's ring is dashed and the capsule names the device.
+ *   If that device drops off, the ring greys, the artwork dims and play moves playback here.
  */
 
 const PILL = 58;
@@ -38,9 +39,10 @@ const RING_C = 2 * Math.PI * RING_R;
 const SHOW_SONG_MS = 2500;
 const HOLD_SONG_MS = 3000;
 const HOLD_MS = 420;
-const SKIP_DISTANCE = 36;
-/** Matches the close below: the ripple starts as the capsule lands. */
+/** Matches the close below: the orb dips as the capsule lands. */
 const CLOSE_MS = 170;
+/** Opening the site with nothing playing, the orb catches the light once it has risen. */
+const LAUNCH_SWEEP_MS = 460;
 
 const titleOf = (song) => (song?.name ? he.decode(song.name) : '');
 const artistOf = (song) =>
@@ -54,7 +56,7 @@ const artOf = (song) => song?.image?.[1]?.link || song?.image?.[2]?.link || song
 
 /*
  * The ring round the orb: progress of your song (accent) or the room's (live colour; in Mono the
- * two are the same, so the Rooms badge is what says "a room"). Each change picks its own move:
+ * two are the same, so the pumping cover is what says "a room"). Each change picks its own move:
  * a tick glides, a skip or seek moves there quickly (unwinding to the start on a new song), a
  * song that played to the end lets its finished lap fade while the next starts from the top, and
  * a ring that has just appeared draws round from 12 o'clock.
@@ -66,8 +68,10 @@ const RING_MOVE = {
   cut: 'none',
 };
 const LAP_DONE = 0.97;
+/** Another of your devices plays: the track is dashed, as if the sound came from elsewhere. */
+const REMOTE_DASH = '2.2 4.6';
 
-const Ring = memo(({ fraction, duration, tone, drawIn, drawDelay }) => {
+const Ring = memo(({ fraction, duration, tone, drawIn, drawDelay, remote, muted }) => {
   const reduceMotion = useReducedMotion();
   const [drawn, setDrawn] = useState(!drawIn);
   useEffect(() => {
@@ -91,7 +95,11 @@ const Ring = memo(({ fraction, duration, tone, drawIn, drawDelay }) => {
     setLast({ shown, drawn });
   }
 
-  const stroke = tone === 'room' ? 'stroke-live' : 'stroke-primary';
+  const stroke = muted
+    ? 'stroke-muted-foreground'
+    : tone === 'room'
+      ? 'stroke-live'
+      : 'stroke-primary';
   return (
     <svg
       aria-hidden='true'
@@ -101,14 +109,28 @@ const Ring = memo(({ fraction, duration, tone, drawIn, drawDelay }) => {
       height={PILL}
       viewBox={`0 0 ${PILL} ${PILL}`}
     >
-      <circle
-        cx={PILL / 2}
-        cy={PILL / 2}
-        r={RING_R}
-        fill='none'
-        strokeWidth={2.5}
-        className='stroke-border'
-      />
+      {remote ? (
+        <circle
+          cx={PILL / 2}
+          cy={PILL / 2}
+          r={RING_R}
+          fill='none'
+          strokeWidth={2.5}
+          strokeLinecap='round'
+          strokeDasharray={REMOTE_DASH}
+          strokeOpacity={0.55}
+          className={stroke}
+        />
+      ) : (
+        <circle
+          cx={PILL / 2}
+          cy={PILL / 2}
+          r={RING_R}
+          fill='none'
+          strokeWidth={2.5}
+          className='stroke-border'
+        />
+      )}
       {lap > 0 && (
         <circle
           key={lap}
@@ -210,8 +232,50 @@ const useRecordTurn = (ref, spinning, cover) => {
   useEffect(() => () => turn.current?.cancel(), []);
 };
 
+/** The floating bar's surface: blur, a theme tint, a faint sheen on the upper half, a hairline. */
 const glass =
-  'border border-border/60 bg-card/75 shadow-[0_8px_24px_hsl(var(--foreground)/0.12)] backdrop-blur-xl';
+  'deck-glass border border-border/60 bg-card/75 shadow-[0_8px_24px_hsl(var(--foreground)/0.12)] backdrop-blur-xl';
+
+/**
+ * A comet of light that runs once round a rounded shape, then fades: the "something just
+ * happened" moment for the orb and the capsule. One sweep per bump of `play`, never a loop; it
+ * stays mounted, faded out, until the next.
+ */
+const GlowSweep = memo(({ width, height, play, delay = 0 }) => {
+  if (!play || width <= 0) return null;
+  const stroke = 2;
+  const w = width - stroke;
+  const h = height - stroke;
+  const r = h / 2;
+  const perimeter = 2 * (w + h) - (8 - 2 * Math.PI) * r;
+  const comet = Math.min(perimeter * 0.45, 260);
+  return (
+    <span
+      key={play}
+      aria-hidden='true'
+      className='deck-sweep pointer-events-none absolute inset-0 rounded-full'
+      style={{ animationDelay: `${delay}ms`, '--deck-sweep-p': -perimeter }}
+    >
+      <svg width={width} height={height} className='absolute inset-0 overflow-visible'>
+        <rect
+          x={stroke / 2}
+          y={stroke / 2}
+          width={w}
+          height={h}
+          rx={r}
+          ry={r}
+          fill='none'
+          strokeWidth={stroke}
+          strokeLinecap='round'
+          strokeDasharray={`${comet} ${perimeter}`}
+          className='deck-sweep-comet'
+          style={{ animationDelay: `${delay}ms` }}
+        />
+      </svg>
+    </span>
+  );
+});
+GlowSweep.displayName = 'GlowSweep';
 
 /** While you hold, a hairline fills round the orb (after a beat, so a tap shows nothing). */
 const CHARGE_R = PILL / 2 - 0.7;
@@ -219,7 +283,51 @@ const CHARGE_C = 2 * Math.PI * CHARGE_R;
 /** Back to full size as the music starts, with a little lift; settling on pause, no lift. */
 const PLAY_LIFT = 'scale 360ms cubic-bezier(0.34, 1.45, 0.64, 1), opacity 280ms ease-out';
 const PAUSE_SETTLE = 'scale 280ms cubic-bezier(0.23, 1, 0.32, 1), opacity 280ms ease-out';
+/**
+ * A song lands in the orb: it dips a little and springs back. Nothing leaves the orb, so it never
+ * reads as a tap on something else.
+ */
+const DIP = [
+  { transform: 'scale(1)' },
+  { transform: 'scale(0.96)', offset: 0.17, easing: 'cubic-bezier(0.34, 1.4, 0.64, 1)' },
+  { transform: 'scale(1)' },
+];
+const DIP_MS = 360;
 
+/**
+ * Gestures, as in the app: sideways skips (a short drag, or a shorter flick), up opens the player,
+ * and moving back fast at release means you changed your mind.
+ */
+const SKIP_DISTANCE = 24;
+const FLICK_DISTANCE = 10;
+const FLICK_SPEED = 0.45;
+const OPEN_DISTANCE = 28;
+const OPEN_FLICK_DISTANCE = 12;
+const OPEN_FLICK_SPEED = 0.5;
+const REVERSE_SPEED = 0.3;
+/** How far the orb follows your finger up before it opens, as a hint of where it's going. */
+const LIFT_MAX = 14;
+
+const isOpen = (dy, vy) =>
+  vy <= REVERSE_SPEED &&
+  (dy <= -OPEN_DISTANCE || (dy <= -OPEN_FLICK_DISTANCE && vy <= -OPEN_FLICK_SPEED));
+const isSkip = (dx, vx) => {
+  const speedOut = dx < 0 ? -vx : vx;
+  if (speedOut < -REVERSE_SPEED) return false;
+  const distance = Math.abs(dx);
+  return distance >= SKIP_DISTANCE || (distance >= FLICK_DISTANCE && speedOut >= FLICK_SPEED);
+};
+
+/**
+ * The round button left of the tabs: what's playing (your song or the room's), or Search when
+ * nothing is. With your song, tap plays or pauses and a swipe up opens the full player; the
+ * room's orb and Search open on either. Hold shows the capsule; swipe sideways to skip.
+ *
+ * What it's doing besides playing here shows in the ring, with no badge on it: playing on another
+ * device dashes the ring's track, and that device gone offline greys it with the cover paused. A
+ * room's ring is the live colour, and while it plays the cover pumps like a speaker cone (in Mono
+ * the live colour is the accent, so the pumping is what tells a room from your own song).
+ */
 const Orb = memo(
   ({
     kind,
@@ -232,20 +340,27 @@ const Orb = memo(
     expanded,
     entering,
     onTap,
+    onOpen,
     onHold,
     onSkip,
-    ripple,
+    dip,
+    sweep,
   }) => {
     const press = useRef(null);
     const record = useRef(null);
+    const dipRef = useRef(null);
     const sheetOpen = useUiStore((s) => s.playerSheetOpen);
     const reduceMotion = useReducedMotion();
     const roomPlaying = useGroupPlaybackStore((s) => s.isPlaying);
     const isPlaying = kind === 'room' ? roomPlaying : kind === 'song' && playing;
-    const paused = kind !== 'idle' && !isPlaying;
+    const offline = kind === 'song' && where?.offline;
+    const paused = kind !== 'idle' && (!isPlaying || offline);
     // Only while it's in view: the open player covers the orb.
-    useRecordTurn(record, kind !== 'idle' && isPlaying && !sheetOpen, `${kind}:${coverId}`);
+    const spinning = kind !== 'idle' && isPlaying && !sheetOpen;
+    useRecordTurn(record, spinning, `${kind}:${coverId}`);
+    const woofing = spinning && kind === 'room' && !reduceMotion;
     const [offset, setOffset] = useState(0);
+    const [lift, setLift] = useState(0);
     const [charging, setCharging] = useState(false);
 
     // How the next cover comes in: the orb holding something new (music starts, a room, back to
@@ -264,180 +379,227 @@ const Orb = memo(
       setSeen({ kind, coverId });
     }
 
+    // The capsule lands back in the orb, or a new song lands in it while the capsule stays shut.
+    const playDip = useCallback(() => {
+      if (!reduceMotion) dipRef.current?.animate(DIP, { duration: DIP_MS });
+    }, [reduceMotion]);
+    useEffect(() => {
+      if (dip) playDip();
+    }, [dip, playDip]);
+    const dippedFor = useRef(coverId);
+    useEffect(() => {
+      if (kind !== 'song' || coverId === dippedFor.current) return;
+      if (dippedFor.current !== undefined && !expanded) playDip();
+      dippedFor.current = coverId;
+    }, [kind, coverId, expanded, playDip]);
+
     const stopCharge = () => setCharging(false);
-    const end = () => {
-      const current = press.current;
+    const reset = () => {
+      if (press.current) clearTimeout(press.current.timer);
       press.current = null;
       setOffset(0);
+      setLift(0);
       stopCharge();
-      if (!current) return;
-      clearTimeout(current.timer);
-      if (current.held) return;
-      if (kind === 'song' && Math.abs(current.dx) >= SKIP_DISTANCE) {
-        onSkip(current.dx < 0 ? 'next' : 'prev');
-        return;
-      }
-      if (Math.abs(current.dx) < 8) onTap();
+    };
+    const end = (e) => {
+      const current = press.current;
+      reset();
+      if (!current || current.held) return;
+      const dx = e.clientX - current.x;
+      const dy = e.clientY - current.y;
+      const dt = Math.max(1, e.timeStamp - current.lastT);
+      const vx = (e.clientX - current.lastX) / dt;
+      const vy = (e.clientY - current.lastY) / dt;
+      if (current.axis === 'y') {
+        if (isOpen(dy, vy)) onOpen();
+      } else if (current.axis === 'x') {
+        if (isSkip(dx, vx)) onSkip(dx < 0 ? 'next' : 'prev');
+      } else onTap();
     };
 
-    const label =
+    const action =
       kind === 'idle'
         ? 'Search music'
         : kind === 'room'
           ? 'Back to the room'
-          : `Open player: ${title}${where?.label ? `. ${where.label}` : ''}`;
+          : isPlaying
+            ? 'Pause'
+            : 'Play';
+    const label = [
+      kind === 'song' ? `${offline ? 'Play here' : action}: ${title}` : action,
+      kind === 'room' ? 'In a live room' : where?.label,
+    ]
+      .filter(Boolean)
+      .join('. ');
     const drawIn = entering || kindChanged;
 
     return (
       <button
         type='button'
         aria-label={label}
-        className='relative shrink-0 touch-pan-y select-none rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-95 transition-transform duration-150'
+        aria-keyshortcuts={kind === 'song' ? 'ArrowUp ArrowLeft ArrowRight' : undefined}
+        className='relative shrink-0 touch-none select-none rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-95 transition-transform duration-150'
         style={{ width: PILL, height: PILL, WebkitTouchCallout: 'none' }}
         onContextMenu={(e) => e.preventDefault()}
+        // Enter and Space: pointer presses are handled on pointer up.
+        onClick={(e) => {
+          if (e.detail === 0) onTap();
+        }}
         onPointerDown={(e) => {
+          e.currentTarget.setPointerCapture?.(e.pointerId);
           const timer =
             kind === 'song'
               ? setTimeout(() => {
-                  if (press.current) {
+                  if (press.current && !press.current.axis) {
                     press.current.held = true;
                     stopCharge();
                     onHold();
                   }
                 }, HOLD_MS)
               : null;
-          press.current = { x: e.clientX, dx: 0, held: false, timer };
+          press.current = {
+            x: e.clientX,
+            y: e.clientY,
+            lastX: e.clientX,
+            lastY: e.clientY,
+            lastT: e.timeStamp,
+            axis: null,
+            held: false,
+            timer,
+          };
           if (kind === 'song' && !expanded) setCharging(true);
         }}
         onPointerMove={(e) => {
           const current = press.current;
-          if (!current) return;
-          current.dx = e.clientX - current.x;
-          if (Math.abs(current.dx) > 8) {
+          if (!current || current.held) return;
+          const dx = e.clientX - current.x;
+          const dy = e.clientY - current.y;
+          if (!current.axis && Math.max(Math.abs(dx), Math.abs(dy)) > 8) {
+            // Which way this drag goes, fixed by its first clear movement. Down is left alone.
+            current.axis = kind === 'song' && Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
             clearTimeout(current.timer);
             stopCharge();
           }
-          if (kind === 'song') setOffset(current.dx * 0.5);
+          // Kept for the release's speed: the last move before it.
+          current.lastX = e.clientX;
+          current.lastY = e.clientY;
+          current.lastT = e.timeStamp;
+          if (current.axis === 'x') setOffset(dx * 0.5);
+          else if (current.axis === 'y') setLift(Math.max(-LIFT_MAX, Math.min(0, dy * 0.4)));
         }}
         onPointerUp={end}
-        onPointerCancel={() => {
-          if (press.current) clearTimeout(press.current.timer);
-          press.current = null;
-          setOffset(0);
-          stopCharge();
-        }}
+        onPointerCancel={reset}
         onKeyDown={(e) => {
           if (kind !== 'song') return;
+          if (e.key === 'ArrowUp') onOpen();
           if (e.key === 'ArrowRight') onSkip('next');
           if (e.key === 'ArrowLeft') onSkip('prev');
         }}
       >
-        {/* Behind the orb, so they only show as they spread past the edge. */}
-        {ripple > 0 && <span key={`land${ripple}`} aria-hidden='true' className='deck-ripple' />}
+        {/* Behind the orb, so it only shows as it spreads past the edge. */}
         {liveRipple > 0 && (
           <span key={`live${liveRipple}`} aria-hidden='true' className='deck-ripple-live' />
         )}
-        <span className={cn('absolute inset-0 grid place-items-center rounded-full', glass)}>
-          {kind === 'idle' ? (
-            <span
-              key='idle'
-              className={cn(
-                'grid h-full w-full place-items-center rounded-full bg-primary text-primary-foreground',
-                kindChanged && 'deck-cover-open'
-              )}
-            >
-              <SearchMusicIcon size={25} />
-            </span>
-          ) : (
-            <>
-              {kind === 'song' ? (
-                <SongRing key='song' drawIn={drawIn} drawDelay={kindChanged ? 120 : 380} />
-              ) : (
-                <RoomRing key='room' drawIn={drawIn} drawDelay={kindChanged ? 120 : 380} />
-              )}
-              {charging && (
-                <svg
-                  aria-hidden='true'
-                  className='pointer-events-none absolute inset-0 -rotate-90'
-                  width={PILL}
-                  height={PILL}
-                  viewBox={`0 0 ${PILL} ${PILL}`}
-                >
-                  <circle
-                    cx={PILL / 2}
-                    cy={PILL / 2}
-                    r={CHARGE_R}
-                    fill='none'
-                    strokeWidth={1.4}
-                    strokeLinecap='round'
-                    strokeDasharray={CHARGE_C}
-                    className='deck-charge stroke-primary'
-                    style={{ '--deck-charge-c': CHARGE_C }}
-                  />
-                </svg>
-              )}
-              <span
-                className={cn(
-                  'overflow-hidden rounded-full bg-raised',
-                  paused && 'scale-90 opacity-60'
-                )}
-                style={{
-                  width: ART,
-                  height: ART,
-                  transition: reduceMotion ? 'none' : paused ? PAUSE_SETTLE : PLAY_LIFT,
-                }}
-              >
+        <span
+          className='absolute inset-0'
+          style={{
+            transform: lift ? `translateY(${lift}px)` : undefined,
+            transition: lift ? 'none' : 'transform 200ms cubic-bezier(0.34, 1.3, 0.64, 1)',
+          }}
+        >
+          <span ref={dipRef} className='absolute inset-0'>
+            <span className={cn('absolute inset-0 grid place-items-center rounded-full', glass)}>
+              {kind === 'idle' ? (
+                // Nothing playing: an orb that invites you to find something, the bar's one spot
+                // of colour. A soft highlight on the upper left gives it some depth.
                 <span
-                  key={`${kind}:${coverId}`}
-                  className={cn('block h-full w-full', enter && `deck-cover-${enter}`)}
+                  key='idle'
+                  className={cn(
+                    'deck-idle relative grid h-[46px] w-[46px] place-items-center overflow-hidden rounded-full text-primary-foreground',
+                    kindChanged && 'deck-cover-open'
+                  )}
                 >
-                  <span ref={record} className='block h-full w-full'>
-                    {art && (
-                      <img
-                        src={art}
-                        alt=''
-                        draggable={false}
-                        className={cn(
-                          'h-full w-full object-cover',
-                          where?.offline && 'brightness-75 grayscale'
-                        )}
-                        style={{
-                          transform: offset ? `translateX(${offset}px)` : undefined,
-                          opacity: offset ? Math.max(0.3, 1 - Math.abs(offset) / 40) : 1,
-                          transition: offset ? 'none' : 'transform 150ms ease-out, opacity 150ms',
-                        }}
-                      />
-                    )}
-                  </span>
+                  <SearchMusicIcon size={24} className='relative' />
                 </span>
-              </span>
-            </>
-          )}
+              ) : (
+                <>
+                  {kind === 'song' ? (
+                    <SongRing
+                      key='song'
+                      drawIn={drawIn}
+                      drawDelay={kindChanged ? 120 : 380}
+                      remote={Boolean(where?.remote)}
+                      muted={offline}
+                    />
+                  ) : (
+                    <RoomRing key='room' drawIn={drawIn} drawDelay={kindChanged ? 120 : 380} />
+                  )}
+                  {charging && (
+                    <svg
+                      aria-hidden='true'
+                      className='pointer-events-none absolute inset-0 -rotate-90'
+                      width={PILL}
+                      height={PILL}
+                      viewBox={`0 0 ${PILL} ${PILL}`}
+                    >
+                      <circle
+                        cx={PILL / 2}
+                        cy={PILL / 2}
+                        r={CHARGE_R}
+                        fill='none'
+                        strokeWidth={1.4}
+                        strokeLinecap='round'
+                        strokeDasharray={CHARGE_C}
+                        className='deck-charge stroke-primary'
+                        style={{ '--deck-charge-c': CHARGE_C }}
+                      />
+                    </svg>
+                  )}
+                  <span className={cn('block rounded-full', woofing && 'deck-woofer')}>
+                    <span
+                      className={cn(
+                        'block overflow-hidden rounded-full bg-raised',
+                        paused && 'scale-90 opacity-60'
+                      )}
+                      style={{
+                        width: ART,
+                        height: ART,
+                        transition: reduceMotion ? 'none' : paused ? PAUSE_SETTLE : PLAY_LIFT,
+                      }}
+                    >
+                      <span
+                        key={`${kind}:${coverId}`}
+                        className={cn('block h-full w-full', enter && `deck-cover-${enter}`)}
+                      >
+                        <span ref={record} className='block h-full w-full'>
+                          {art && (
+                            <img
+                              src={art}
+                              alt=''
+                              draggable={false}
+                              className={cn(
+                                'h-full w-full object-cover',
+                                offline && 'brightness-75 grayscale'
+                              )}
+                              style={{
+                                transform: offset ? `translateX(${offset}px)` : undefined,
+                                opacity: offset ? Math.max(0, 1 - Math.abs(offset) / 40) : 1,
+                                transition: offset
+                                  ? 'none'
+                                  : 'transform 150ms ease-out, opacity 150ms',
+                              }}
+                            />
+                          )}
+                        </span>
+                      </span>
+                    </span>
+                  </span>
+                </>
+              )}
+            </span>
+            <GlowSweep width={PILL} height={PILL} play={sweep} />
+          </span>
         </span>
-        {kind === 'song' && where?.remote && (
-          <span
-            aria-hidden='true'
-            className={cn(
-              'deck-badge absolute -bottom-0.5 -right-0.5 grid h-5 w-5 place-items-center rounded-full border-2 border-background',
-              where.offline ? 'bg-muted text-muted-foreground' : 'bg-foreground text-background'
-            )}
-          >
-            {where.offline ? (
-              <WifiOff className='h-2.5 w-2.5' />
-            ) : (
-              <DeviceIcon device={where.remote} className='h-2.5 w-2.5' />
-            )}
-          </span>
-        )}
-        {kind === 'room' && (
-          // The room's badge: the Rooms icon in the theme's live colour.
-          <span
-            aria-hidden='true'
-            className='deck-badge absolute -bottom-0.5 -right-0.5 grid h-5 w-5 place-items-center rounded-full border-2 border-background bg-live text-live-foreground'
-          >
-            <Radio className='h-2.5 w-2.5' strokeWidth={2.75} />
-          </span>
-        )}
       </button>
     );
   }
@@ -637,7 +799,11 @@ export const MobileDeck = memo(() => {
   }
 
   const [expanded, setExpanded] = useState(false);
-  const [ripple, setRipple] = useState(0);
+  const [dip, setDip] = useState(0);
+  // One sweep of light: round the capsule for a new song, round the orb when it turns to Search.
+  const [capsuleSweep, setCapsuleSweep] = useState(0);
+  const [orbSweep, setOrbSweep] = useState(0);
+  const [deckWidth, setDeckWidth] = useState(0);
   const timer = useRef(null);
   const deckRef = useRef(null);
 
@@ -647,8 +813,8 @@ export const MobileDeck = memo(() => {
     if (!expandedRef.current) return;
     expandedRef.current = false;
     setExpanded(false);
-    // The capsule lands back in the orb: a ripple as it arrives.
-    setTimeout(() => setRipple((n) => n + 1), CLOSE_MS - 20);
+    // The capsule lands back in the orb: it dips as it arrives.
+    setTimeout(() => setDip((n) => n + 1), CLOSE_MS - 20);
   }, []);
   const expand = useCallback(
     (ms) => {
@@ -665,7 +831,10 @@ export const MobileDeck = memo(() => {
   useLayoutEffect(() => {
     const deck = deckRef.current;
     if (!deck) return undefined;
-    const update = () => deck.style.setProperty('--deck-width', `${deck.offsetWidth}px`);
+    const update = () => {
+      deck.style.setProperty('--deck-width', `${deck.offsetWidth}px`);
+      setDeckWidth(deck.offsetWidth);
+    };
     update();
     const observer = new ResizeObserver(update);
     observer.observe(deck);
@@ -678,8 +847,23 @@ export const MobileDeck = memo(() => {
     if (kind !== 'song' || song?.id === shownSong.current) return;
     const first = shownSong.current === undefined;
     shownSong.current = song?.id;
-    if (!first && !sheetOpen) expand(SHOW_SONG_MS);
+    if (!first && !sheetOpen) {
+      expand(SHOW_SONG_MS);
+      setCapsuleSweep((n) => n + 1);
+    }
   }, [kind, song?.id, sheetOpen, expand]);
+
+  // Nothing playing: the search orb catches the light once as it appears, on opening the site
+  // (once the deck has risen) or when the music stops.
+  const sweptKind = useRef(entering ? null : kind);
+  useEffect(() => {
+    if (sweptKind.current === kind) return undefined;
+    const first = sweptKind.current === null;
+    sweptKind.current = kind;
+    if (kind !== 'idle') return undefined;
+    const t = setTimeout(() => setOrbSweep((n) => n + 1), first ? LAUNCH_SWEEP_MS : 0);
+    return () => clearTimeout(t);
+  }, [kind]);
 
   // The device playing dropped off: say so, since the music just stopped.
   const wasOffline = useRef(offline);
@@ -694,12 +878,29 @@ export const MobileDeck = memo(() => {
     collapse();
   }, [pathname, sheetOpen, kind, collapse]);
 
-  const onTap = useCallback(() => {
-    if (expanded) collapse();
-    else if (kind === 'song') setSheetOpen(true);
-    else if (kind === 'room') navigate(paths.rooms);
+  // With the playing device gone, play moves playback here, inside the tap so sound can start.
+  const playPause = useCallback(() => {
+    if (offline) void transferTo(deviceId);
+    else usePlayerStore.getState().handlePlayPause();
+  }, [offline, deviceId]);
+
+  // Your song: tap plays or pauses, a swipe up opens the full player. The room's orb takes you
+  // to the room either way (pausing it would pause everyone), and with nothing on it's Search.
+  const onOpen = useCallback(() => {
+    if (kind === 'song') {
+      collapse();
+      setSheetOpen(true);
+    } else if (kind === 'room') navigate(paths.rooms);
     else setSearchOpen(true);
-  }, [expanded, collapse, kind, setSheetOpen, navigate, setSearchOpen]);
+  }, [kind, collapse, setSheetOpen, navigate, setSearchOpen]);
+  const onTap = useCallback(() => {
+    if (kind !== 'song') {
+      onOpen();
+      return;
+    }
+    playPause();
+    if (expandedRef.current) expand(SHOW_SONG_MS);
+  }, [kind, onOpen, playPause, expand]);
 
   const onSkip = useCallback((dir) => {
     const player = usePlayerStore.getState();
@@ -725,9 +926,11 @@ export const MobileDeck = memo(() => {
           where={kind === 'song' ? where : null}
           playing={isPlaying}
           onTap={onTap}
+          onOpen={onOpen}
           onHold={() => expand(HOLD_SONG_MS)}
           onSkip={onSkip}
-          ripple={ripple}
+          dip={dip}
+          sweep={orbSweep}
         />
       </div>
       <Tabs hidden={expanded} entering={entering} />
@@ -742,9 +945,7 @@ export const MobileDeck = memo(() => {
             setSheetOpen(true);
           }}
           onPlayPause={() => {
-            // With the playing device gone, the transfer starts sound here inside the tap.
-            if (offline) void transferTo(deviceId);
-            else usePlayerStore.getState().handlePlayPause();
+            playPause();
             expand(SHOW_SONG_MS);
           }}
           onNext={() => {
@@ -753,6 +954,13 @@ export const MobileDeck = memo(() => {
           }}
         />
       )}
+      {/* Always mounted, so it plays only when bumped, never again on remount. */}
+      <span
+        className='pointer-events-none absolute bottom-0 left-0 z-[3]'
+        style={{ width: deckWidth, height: PILL }}
+      >
+        <GlowSweep width={deckWidth} height={PILL} play={capsuleSweep} delay={120} />
+      </span>
     </div>
   );
 });
