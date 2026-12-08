@@ -80,21 +80,26 @@ interface GroupMusicContextType {
 }
 
 const FLOATING_REACTION_MS = 1000;
+const MAX_FLOATING_REACTIONS = 20;
 /** Pings come quickly at first so the clock is accurate early, then settle to a steady pace. */
 const PING_BURST_MS = 1000;
 const PING_BURST_COUNT = 5;
 const PING_STEADY_MS = 5000;
 
-/** Floats an emoji over the player, for just as long as its animation runs. */
-const showFloatingReaction = (emoji: string, userName: string) => {
+/** Limit simultaneous animations even if several listeners react at once. */
+const showFloatingReaction = (emoji: string) => {
   const id = `${Date.now()}-${Math.random()}`;
   useGroupSessionStore.setState((state) => ({
-    floatingReactions: [...state.floatingReactions, { id, emoji, userName }],
+    floatingReactions: [
+      ...state.floatingReactions.slice(-(MAX_FLOATING_REACTIONS - 1)),
+      { id, emoji },
+    ],
   }));
   setTimeout(() => {
-    useGroupSessionStore.setState((state) => ({
-      floatingReactions: state.floatingReactions.filter((r) => r.id !== id),
-    }));
+    useGroupSessionStore.setState((state) => {
+      if (!state.floatingReactions.some((r) => r.id === id)) return state;
+      return { floatingReactions: state.floatingReactions.filter((r) => r.id !== id) };
+    });
   }, FLOATING_REACTION_MS);
 };
 
@@ -498,8 +503,8 @@ export function GroupMusicProvider({ children }: { children: ReactNode }) {
       }
     );
 
-    socket.on('song-reaction', (data: { emoji: string; userName: string }) => {
-      showFloatingReaction(data.emoji, data.userName);
+    socket.on('song-reaction', (data: { groupId: string; emoji: string }) => {
+      if (inThisRoom(data)) showFloatingReaction(data.emoji);
     });
 
     socket.on('user-typing', (data: { userId: string; userName: string; isTyping: boolean }) => {
@@ -706,10 +711,10 @@ export function GroupMusicProvider({ children }: { children: ReactNode }) {
 
   const sendReaction = useCallback(
     (emoji: string) => {
-      if (!groupId || !user) return;
+      if (!groupId || !user || !socket?.connected) return;
       // The server sends reactions to everyone else in the room, so yours shows from here.
-      showFloatingReaction(emoji, '');
-      socket?.emit('song-reaction', {
+      showFloatingReaction(emoji);
+      socket.emit('song-reaction', {
         groupId,
         emoji,
         userId: user.userid,

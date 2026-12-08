@@ -8,6 +8,8 @@ import type { SongRequest } from '@/stores/groupMusic/types';
 import Feather from '@expo/vector-icons/Feather';
 import { memo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
+import Animated from 'react-native-reanimated';
+import { ROOM_NOTICE_ENTER } from './roomMotion';
 import { useRoomControl } from './useRoomControl';
 
 /** More than this many waiting fold away behind "Show all". */
@@ -111,7 +113,7 @@ export const SongRequests = memo(function SongRequests() {
   const visible = expanded ? shown : shown.slice(0, FOLDED);
 
   return (
-    <View style={styles.root}>
+    <Animated.View entering={ROOM_NOTICE_ENTER} style={styles.root}>
       <View style={styles.header}>
         <Feather name='clock' size={13} color={colors.mutedForeground} />
         <Text style={[styles.title, { color: colors.mutedForeground }]}>
@@ -145,7 +147,7 @@ export const SongRequests = memo(function SongRequests() {
           </PressableScale>
         ) : null}
       </View>
-    </View>
+    </Animated.View>
   );
 });
 

@@ -10,11 +10,15 @@ import Feather from '@expo/vector-icons/Feather';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, StyleSheet, Text, TextInput, View } from 'react-native';
+import Animated from 'react-native-reanimated';
+import { ROOM_STATE_TIMING } from './roomMotion';
 import { CachedImage } from '@/components/ui/CachedImage';
 import { sameUser } from './chat/chatUtils';
 import MemberActionsSheet, { type MemberRole } from './MemberActionsSheet';
 import { type InviteUser, useInviteSearch } from './useInviteSearch';
 import { useRoomControl } from './useRoomControl';
+
+const PRESENCE_TRANSITION = { ...ROOM_STATE_TIMING, transitionProperty: 'opacity' } as const;
 
 const NO_INVITES: PendingInvite[] = [];
 const SUGGESTION_COUNT = 8;
@@ -246,53 +250,55 @@ export const PeoplePanel = memo(function PeoplePanel({
       const muted = mutedIds.includes(String(item.userId));
       const actionable = canModerate(item);
       return (
-        <PressableScale
-          onPress={actionable ? () => open(item) : undefined}
-          disabled={!actionable}
-          accessibilityRole={actionable ? 'button' : undefined}
-          accessibilityHint={actionable ? 'Shows what you can do' : undefined}
-          style={[styles.row, away && styles.away]}
-        >
-          <CachedImage
-            source={{ uri: getProfileCloudinaryUrl(item.profilePic) }}
-            style={[styles.avatar, { backgroundColor: colors.muted }]}
-          />
-          <View style={styles.text}>
-            <Text style={[styles.name, { color: colors.foreground }]} numberOfLines={1}>
-              {item.userName}
-              {you ? <Text style={{ color: colors.mutedForeground }}> (you)</Text> : null}
-            </Text>
-            <Text
-              style={[styles.sub, { color: isTyping ? colors.primary : colors.mutedForeground }]}
-            >
-              {away
-                ? 'Reconnecting…'
-                : isTyping
-                  ? 'typing…'
-                  : role === 'host'
-                    ? 'Hosting this room'
-                    : role === 'cohost'
-                      ? 'Co-hosting'
-                      : 'Listening'}
-              {muted ? ' · muted' : ''}
-            </Text>
-          </View>
-          {role === 'host' && (
-            <View style={[styles.chip, { backgroundColor: `${colors.live}22` }]}>
-              <Ionicons name='star' size={11} color={colors.live} />
-              <Text style={[styles.chipText, { color: colors.live }]}>Host</Text>
+        <Animated.View style={[PRESENCE_TRANSITION, { opacity: away ? 0.5 : 1 }]}>
+          <PressableScale
+            onPress={actionable ? () => open(item) : undefined}
+            disabled={!actionable}
+            accessibilityRole={actionable ? 'button' : undefined}
+            accessibilityHint={actionable ? 'Shows what you can do' : undefined}
+            style={styles.row}
+          >
+            <CachedImage
+              source={{ uri: getProfileCloudinaryUrl(item.profilePic) }}
+              style={[styles.avatar, { backgroundColor: colors.muted }]}
+            />
+            <View style={styles.text}>
+              <Text style={[styles.name, { color: colors.foreground }]} numberOfLines={1}>
+                {item.userName}
+                {you ? <Text style={{ color: colors.mutedForeground }}> (you)</Text> : null}
+              </Text>
+              <Text
+                style={[styles.sub, { color: isTyping ? colors.primary : colors.mutedForeground }]}
+              >
+                {away
+                  ? 'Reconnecting…'
+                  : isTyping
+                    ? 'typing…'
+                    : role === 'host'
+                      ? 'Hosting this room'
+                      : role === 'cohost'
+                        ? 'Co-hosting'
+                        : 'Listening'}
+                {muted ? ' · muted' : ''}
+              </Text>
             </View>
-          )}
-          {role === 'cohost' && (
-            <View style={[styles.chip, { backgroundColor: colors.raised }]}>
-              <Ionicons name='shield-half' size={11} color={colors.foreground} />
-              <Text style={[styles.chipText, { color: colors.foreground }]}>Co-host</Text>
-            </View>
-          )}
-          {actionable && (
-            <Ionicons name='ellipsis-horizontal' size={18} color={colors.mutedForeground} />
-          )}
-        </PressableScale>
+            {role === 'host' && (
+              <View style={[styles.chip, { backgroundColor: `${colors.live}22` }]}>
+                <Ionicons name='star' size={11} color={colors.live} />
+                <Text style={[styles.chipText, { color: colors.live }]}>Host</Text>
+              </View>
+            )}
+            {role === 'cohost' && (
+              <View style={[styles.chip, { backgroundColor: colors.raised }]}>
+                <Ionicons name='shield-half' size={11} color={colors.foreground} />
+                <Text style={[styles.chipText, { color: colors.foreground }]}>Co-host</Text>
+              </View>
+            )}
+            {actionable && (
+              <Ionicons name='ellipsis-horizontal' size={18} color={colors.mutedForeground} />
+            )}
+          </PressableScale>
+        </Animated.View>
       );
     },
     [colors, user?.userid, typing, roleOf, mutedIds, canModerate, open]
@@ -535,7 +541,6 @@ const styles = StyleSheet.create({
     paddingTop: 14,
     paddingBottom: 4,
   },
-  away: { opacity: 0.5 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8 },
   avatar: { width: 40, height: 40, borderRadius: 20 },
   onlineDot: {

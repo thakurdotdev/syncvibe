@@ -34,7 +34,8 @@ import { QueueItem } from '@/stores/groupMusic/types';
 import { Song } from '@/types/song';
 import { searchSongs } from '@/utils/api/getSongs';
 import { ensureHttpsForSongUrls } from '@/utils/getHttpsUrls';
-import { useSharedValue } from 'react-native-reanimated';
+import Animated, { useSharedValue } from 'react-native-reanimated';
+import { ROOM_STATE_TIMING } from '@/components/music/room/roomMotion';
 import {
   fetchSongRecommendations,
   getGroupHistory,
@@ -43,6 +44,8 @@ import {
 } from '@/api/music';
 
 type TabKey = 'queue' | 'playlists' | 'recommended';
+
+const ACTION_COLOR_TRANSITION = { ...ROOM_STATE_TIMING, transitionProperty: 'color' } as const;
 
 const QUEUE_ROW_HEIGHT = 64;
 const RECOMMENDATIONS_SHOWN = 10;
@@ -708,14 +711,15 @@ export const QueueSheet: React.FC<{ inline?: boolean; embedded?: boolean }> = ({
               size={14}
               color={autoPlay ? colors.foreground : colors.mutedForeground}
             />
-            <Text
+            <Animated.Text
               style={[
                 styles.textActionLabel,
+                ACTION_COLOR_TRANSITION,
                 { color: autoPlay ? colors.foreground : colors.mutedForeground },
               ]}
             >
               Autoplay {autoPlay ? 'on' : 'off'}
-            </Text>
+            </Animated.Text>
           </PressableScale>
           {canControl && upcomingQueue.length > 0 && (
             <View style={styles.listActions}>
@@ -742,14 +746,15 @@ export const QueueSheet: React.FC<{ inline?: boolean; embedded?: boolean }> = ({
                 hitSlop={10}
                 style={styles.textAction}
               >
-                <Text
+                <Animated.Text
                   style={[
                     styles.textActionLabel,
+                    ACTION_COLOR_TRANSITION,
                     { color: clearArmed ? colors.destructive : colors.mutedForeground },
                   ]}
                 >
                   {clearArmed ? 'Clear all?' : 'Clear'}
-                </Text>
+                </Animated.Text>
               </PressableScale>
             </View>
           )}

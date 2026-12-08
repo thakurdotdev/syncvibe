@@ -4,19 +4,58 @@ import { Gloss } from '@/components/ui/Finish';
 import PressableScale from '@/components/ui/PressableScale';
 import { useGroupMusic } from '@/context/GroupMusicContext';
 import { useTheme } from '@/context/ThemeContext';
-import { BUTTON_PRESS_SCALE } from '@/lib/motion';
+import { BUTTON_PRESS_SCALE, EASE_OUT } from '@/lib/motion';
 import { useGroupPlaybackStore } from '@/stores/groupMusic/groupPlaybackStore';
 import { useGroupSessionStore } from '@/stores/groupMusic/groupSessionStore';
 import { fonts } from '@/theme/typography';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { memo, useCallback, useRef } from 'react';
+import { memo } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import Animated, {
+  FadeIn,
+  LayoutAnimationConfig,
+  ReduceMotion,
+  cubicBezier,
+  useReducedMotion,
+} from 'react-native-reanimated';
 import { ART_SWAP, CachedImage } from '@/components/ui/CachedImage';
 import { useRoomControl } from './useRoomControl';
 
-const REACTIONS = ['🔥', '❤️', '👏', '😍', '🎵'] as const;
-const REACTION_COOLDOWN_MS = 300;
-const REACTION_HIT_SLOP = { top: 4, bottom: 8 };
+const PLAYBACK_FADE = {
+  transitionProperty: 'opacity',
+  transitionDuration: 120,
+  transitionTimingFunction: cubicBezier(0.23, 1, 0.32, 1),
+} as const;
+const STATE_ENTER = FadeIn.duration(140)
+  .easing(EASE_OUT)
+  .withInitialValues({ opacity: 0.35 })
+  .reduceMotion(ReduceMotion.System);
+
+function PlaybackIcon({
+  playing,
+  loading,
+  color,
+  reduceMotion,
+}: {
+  playing: boolean;
+  loading: boolean;
+  color: string;
+  reduceMotion: boolean;
+}) {
+  const transition = reduceMotion ? undefined : PLAYBACK_FADE;
+
+  return (
+    <View style={styles.playbackIcon} pointerEvents='none' importantForAccessibility='no'>
+      <Animated.View style={[styles.glyph, transition, { opacity: !loading && !playing ? 1 : 0 }]}>
+        <Ionicons name='play' size={20} color={color} style={styles.playGlyph} />
+      </Animated.View>
+      <Animated.View style={[styles.glyph, transition, { opacity: !loading && playing ? 1 : 0 }]}>
+        <Ionicons name='pause' size={20} color={color} />
+      </Animated.View>
+      {loading && <ActivityIndicator size='small' color={color} />}
+    </View>
+  );
+}
 
 /** Progress subscribes to time on its own, so the card around it doesn't re-render per tick. */
 const Progress = memo(function Progress({
@@ -55,47 +94,14 @@ const Progress = memo(function Progress({
   );
 });
 
-const Reactions = memo(function Reactions() {
-  const { colors } = useTheme();
-  const { sendReaction } = useGroupMusic();
-  const last = useRef(0);
-
-  const react = useCallback(
-    (emoji: string) => {
-      const now = Date.now();
-      if (now - last.current < REACTION_COOLDOWN_MS) return;
-      last.current = now;
-      sendReaction(emoji);
-    },
-    [sendReaction]
-  );
-
-  return (
-    <View style={styles.reactions}>
-      {REACTIONS.map((e) => (
-        <PressableScale
-          key={e}
-          onPress={() => react(e)}
-          scaleTo={BUTTON_PRESS_SCALE}
-          hitSlop={REACTION_HIT_SLOP}
-          accessibilityRole='button'
-          accessibilityLabel={`React ${e}`}
-          style={[styles.reaction, { backgroundColor: colors.gradients.surface[0] }]}
-        >
-          <Text style={styles.reactionText}>{e}</Text>
-        </PressableScale>
-      ))}
-    </View>
-  );
-});
-
 /**
  * Shared player for the room. One row says what's playing and holds the controls, so the title
- * gets the width; progress and quick reactions run the full card below. The artwork also tints
+ * gets the width; progress runs the full card below. The artwork also tints
  * the card, so every song gives the room its own colour.
  */
 export const RoomPlayer = memo(function RoomPlayer({ onChooseSong }: { onChooseSong: () => void }) {
   const { colors, theme } = useTheme();
+  const reduceMotion = useReducedMotion();
   const { handlePlayPause, handleSeek, skipSong, voteSkip } = useGroupMusic();
   const { canControl, skipVote } = useRoomControl();
 
@@ -135,12 +141,13 @@ export const RoomPlayer = memo(function RoomPlayer({ onChooseSong }: { onChooseS
   }
 
   const art = song.image?.[2]?.link || song.image?.[1]?.link;
+  const artTransition = reduceMotion ? undefined : ART_SWAP;
   const artist = song.artist_map?.primary_artists?.[0]?.name || song.subtitle || 'Unknown artist';
 
   return (
     <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.hairline }]}>
       {art ? (
-        <CachedImage {...blurredArt(art, 45)} transition={ART_SWAP} style={styles.tint} />
+        <CachedImage {...blurredArt(art, 45)} transition={artTransition} style={styles.tint} />
       ) : null}
       <View
         style={[
@@ -153,29 +160,34 @@ export const RoomPlayer = memo(function RoomPlayer({ onChooseSong }: { onChooseS
         <View style={styles.top}>
           <CachedImage
             source={{ uri: art }}
-            transition={ART_SWAP}
+            transition={artTransition}
             style={[styles.art, { backgroundColor: colors.raised }]}
           />
-          <View style={styles.meta}>
-            <Text style={[styles.title, { color: colors.foreground }]} numberOfLines={1}>
-              {song.name}
-            </Text>
-            <Text style={[styles.artist, { color: colors.mutedForeground }]} numberOfLines={1}>
-              {artist}
-            </Text>
-            {!canControl ? (
-              <View style={styles.note}>
-                <Ionicons name='lock-closed' size={10} color={colors.mutedForeground} />
-                <Text style={[styles.noteText, { color: colors.mutedForeground }]}>
-                  Hosts control playback
-                </Text>
-              </View>
-            ) : addedBy ? (
-              <Text style={[styles.noteText, { color: colors.mutedForeground }]} numberOfLines={1}>
-                Added by <Text style={{ color: colors.foreground }}>{addedBy}</Text>
+          <LayoutAnimationConfig skipEntering>
+            <Animated.View key={song.id} entering={STATE_ENTER} style={styles.meta}>
+              <Text style={[styles.title, { color: colors.foreground }]} numberOfLines={1}>
+                {song.name}
               </Text>
-            ) : null}
-          </View>
+              <Text style={[styles.artist, { color: colors.mutedForeground }]} numberOfLines={1}>
+                {artist}
+              </Text>
+              {!canControl ? (
+                <View style={styles.note}>
+                  <Ionicons name='lock-closed' size={10} color={colors.mutedForeground} />
+                  <Text style={[styles.noteText, { color: colors.mutedForeground }]}>
+                    Hosts control playback
+                  </Text>
+                </View>
+              ) : addedBy ? (
+                <Text
+                  style={[styles.noteText, { color: colors.mutedForeground }]}
+                  numberOfLines={1}
+                >
+                  Added by <Text style={{ color: colors.foreground }}>{addedBy}</Text>
+                </Text>
+              ) : null}
+            </Animated.View>
+          </LayoutAnimationConfig>
           <PressableScale
             onPress={() => handlePlayPause()}
             disabled={!canControl}
@@ -186,16 +198,12 @@ export const RoomPlayer = memo(function RoomPlayer({ onChooseSong }: { onChooseS
             style={[styles.play, { backgroundColor: colors.primary }, !canControl && styles.locked]}
           >
             <Gloss />
-            {isLoading ? (
-              <ActivityIndicator size='small' color={colors.primaryForeground} />
-            ) : (
-              <Ionicons
-                name={isPlaying ? 'pause' : 'play'}
-                size={20}
-                color={colors.primaryForeground}
-                style={{ marginLeft: isPlaying ? 0 : 2 }}
-              />
-            )}
+            <PlaybackIcon
+              playing={isPlaying}
+              loading={isLoading}
+              color={colors.primaryForeground}
+              reduceMotion={reduceMotion}
+            />
           </PressableScale>
           {/* Without control, skipping becomes a vote the room settles. */}
           <PressableScale
@@ -224,18 +232,20 @@ export const RoomPlayer = memo(function RoomPlayer({ onChooseSong }: { onChooseS
               color={!canControl && !skipVote.voted ? colors.mutedForeground : colors.foreground}
             />
             {!canControl && skipVote.count > 0 ? (
-              <View style={[styles.voteBadge, { backgroundColor: colors.foreground }]}>
+              <Animated.View
+                entering={STATE_ENTER}
+                style={[styles.voteBadge, { backgroundColor: colors.foreground }]}
+              >
                 <Text style={[styles.voteText, { color: colors.background }]}>
                   {skipVote.count}
                   {skipVote.needed ? `/${skipVote.needed}` : ''}
                 </Text>
-              </View>
+              </Animated.View>
             ) : null}
           </PressableScale>
         </View>
 
         <Progress onSeek={handleSeek} locked={!canControl} />
-        <Reactions />
       </View>
     </View>
   );
@@ -261,6 +271,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     overflow: 'hidden',
   },
+  playbackIcon: { width: 24, height: 24, alignItems: 'center', justifyContent: 'center' },
+  glyph: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },
+  playGlyph: { marginLeft: 2 },
   skip: {
     width: 36,
     height: 44,
@@ -284,16 +297,6 @@ const styles = StyleSheet.create({
   slider: { marginVertical: -11 },
   times: { flexDirection: 'row', justifyContent: 'space-between' },
   time: { fontSize: 10.5, fontVariant: ['tabular-nums'] },
-  reactions: { flexDirection: 'row', gap: 6 },
-  reaction: {
-    flex: 1,
-    height: 30,
-    borderRadius: 15,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  reactionText: { fontSize: 15 },
-
   empty: {
     flexDirection: 'row',
     alignItems: 'center',

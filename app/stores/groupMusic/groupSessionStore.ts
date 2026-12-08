@@ -43,7 +43,7 @@ interface GroupSessionState {
   connectionState: 'connected' | 'disconnected' | 'reconnecting';
 
   typingUsers: Record<string, string>;
-  floatingReactions: Array<{ id: string; emoji: string; userName: string }>;
+  floatingReactions: Array<{ id: string; emoji: string }>;
   activeSoundEffect: ActiveSoundEffect | null;
   quickPickRecs: Song[];
 
