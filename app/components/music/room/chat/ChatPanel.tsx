@@ -1,3 +1,4 @@
+import { FloatingReactions } from '@/components/music/group/FloatingReactions';
 import { GifPickerModal } from '@/components/music/group/GifPickerModal';
 import { SoundPickerModal } from '@/components/music/group/SoundPickerModal';
 import PressableScale from '@/components/ui/PressableScale';
@@ -22,6 +23,7 @@ import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 import { ActivityRow } from './ActivityRow';
 import { isActivity, sameUser, startsGroup, toReplyRef } from './chatUtils';
 import { Composer } from './Composer';
+import { LiveReactionPicker } from './LiveReactionPicker';
 import { MessageActions, type AnchorRect } from './MessageActions';
 import { MessageBubble } from './MessageBubble';
 import { TypingIndicator } from './TypingIndicator';
@@ -35,10 +37,17 @@ const HIGHLIGHT_MS = 1400;
  * The list is inverted so the newest message is at the bottom without measuring, and
  * appending a message never re-lays out the history.
  */
-export const ChatPanel = memo(function ChatPanel({ bottomInset = 0 }: { bottomInset?: number }) {
+export const ChatPanel = memo(function ChatPanel({
+  active,
+  bottomInset = 0,
+}: {
+  active: boolean;
+  bottomInset?: number;
+}) {
   const { colors } = useTheme();
   const { isMuted } = useRoomControl();
-  const { sendMessage, reactToMessage, startTyping, stopTyping, user } = useGroupMusic();
+  const { sendMessage, sendReaction, reactToMessage, startTyping, stopTyping, user } =
+    useGroupMusic();
   const messages = useGroupSessionStore((s) => s.messages);
 
   const [replyTo, setReplyTo] = useState<ReplyRef | null>(null);
@@ -165,7 +174,7 @@ export const ChatPanel = memo(function ChatPanel({ bottomInset = 0 }: { bottomIn
           scrollEventThrottle={64}
           keyboardShouldPersistTaps='handled'
           keyboardDismissMode='interactive'
-          contentContainerStyle={styles.listContent}
+          contentContainerStyle={[styles.listContent, !isMuted && styles.listWithReactions]}
           onScrollToIndexFailed={({ index }) =>
             listRef.current?.scrollToOffset({ offset: index * 60, animated: true })
           }
@@ -208,6 +217,13 @@ export const ChatPanel = memo(function ChatPanel({ bottomInset = 0 }: { bottomIn
               </Text>
             </PressableScale>
           </Animated.View>
+        )}
+
+        {active && (
+          <>
+            <FloatingReactions />
+            {!isMuted && <LiveReactionPicker onReact={sendReaction} />}
+          </>
         )}
       </View>
 
@@ -265,6 +281,8 @@ const styles = StyleSheet.create({
   mutedText: { fontSize: 13, fontWeight: '500' },
   listWrap: { flex: 1, minHeight: 0 },
   listContent: { paddingVertical: 8 },
+  // Inverted chat puts the top padding next to the composer. Leave the latest message clear.
+  listWithReactions: { paddingTop: 60 },
   empty: {
     ...StyleSheet.absoluteFill,
     alignItems: 'center',

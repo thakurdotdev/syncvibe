@@ -1,4 +1,3 @@
-import { FloatingReactions } from '@/components/music/group/FloatingReactions';
 import { QueueSheet } from '@/components/music/group/QueueSheet';
 import { DECK_NAV_HEIGHT } from '@/components/music/UnifiedBottomDeck';
 import { useUser } from '@/context/UserContext';
@@ -120,7 +119,6 @@ export const RoomScreen = memo(function RoomScreen({
         <View style={styles.player}>
           <RoomPlayer onChooseSong={showQueue} />
           <RoomLyrics />
-          <FloatingReactions />
         </View>
       )}
 
@@ -130,7 +128,7 @@ export const RoomScreen = memo(function RoomScreen({
 
       <View style={styles.panels}>
         <View style={[styles.panel, tab !== 'chat' && styles.hidden]}>
-          <ChatPanel bottomInset={deckInset} />
+          <ChatPanel active={tab === 'chat'} bottomInset={deckInset} />
         </View>
         <View
           style={[styles.panel, tab !== 'queue' && styles.hidden, { paddingBottom: deckInset }]}

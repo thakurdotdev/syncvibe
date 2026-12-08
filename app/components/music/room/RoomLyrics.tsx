@@ -1,22 +1,14 @@
-import { EASE_OUT } from '@/lib/motion';
 import { prefetchLyrics, useLyrics } from '@/queries/useLyrics';
 import { useGroupPlaybackStore } from '@/stores/groupMusic/groupPlaybackStore';
 import { useLyricsPrefs } from '@/stores/lyricsPrefsStore';
 import { useQueryClient } from '@tanstack/react-query';
 import { memo, useEffect, useState } from 'react';
 import { StyleSheet } from 'react-native';
-import Animated, {
-  ReduceMotion,
-  useAnimatedStyle,
-  useSharedValue,
-  withTiming,
-} from 'react-native-reanimated';
-import { glanceHeight, LyricsGlance, PlainLyricsLink } from '../lyrics/LyricsGlance';
+import Animated from 'react-native-reanimated';
+import { LyricsGlance, PlainLyricsLink } from '../lyrics/LyricsGlance';
 import { LyricsSheet } from '../lyrics/LyricsSheet';
 import { heardPosition, useLyricsPlayback } from '../lyrics/useLyricsPlayback';
-
-const SPACE = glanceHeight('room') + 12;
-const OPEN = { duration: 360, easing: EASE_OUT, reduceMotion: ReduceMotion.System } as const;
+import { ROOM_NOTICE_ENTER } from './roomMotion';
 
 /**
  * The room's song, two lines at a time, under the room's player; everyone's on the same line.
@@ -35,27 +27,23 @@ export const RoomLyrics = memo(function RoomLyrics() {
     if (showLyrics) prefetchLyrics(client, lyrics.nextSongId);
   }, [client, lyrics.nextSongId, showLyrics]);
 
-  const space = useSharedValue(glance ? SPACE : 0);
-  useEffect(() => {
-    space.set(withTiming(glance ? SPACE : 0, OPEN));
-  }, [glance, space]);
-  const style = useAnimatedStyle(() => ({ height: space.get(), opacity: space.get() / SPACE }));
-
   return (
     <>
-      <Animated.View style={[styles.root, style]}>
-        {glance?.kind === 'synced' ? (
-          <LyricsGlance
-            lines={glance.lines}
-            getPosition={heardPosition}
-            active
-            size='room'
-            onOpen={() => setOpen(true)}
-          />
-        ) : glance?.kind === 'plain' ? (
-          <PlainLyricsLink lyrics={glance} onOpen={() => setOpen(true)} />
-        ) : null}
-      </Animated.View>
+      {glance && (
+        <Animated.View entering={ROOM_NOTICE_ENTER} style={styles.root}>
+          {glance.kind === 'synced' ? (
+            <LyricsGlance
+              lines={glance.lines}
+              getPosition={heardPosition}
+              active
+              size='room'
+              onOpen={() => setOpen(true)}
+            />
+          ) : (
+            <PlainLyricsLink lyrics={glance} onOpen={() => setOpen(true)} />
+          )}
+        </Animated.View>
+      )}
       <LyricsSheet
         isVisible={open}
         onClose={() => setOpen(false)}

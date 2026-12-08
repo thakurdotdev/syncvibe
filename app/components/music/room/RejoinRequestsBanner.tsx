@@ -7,6 +7,8 @@ import type { RejoinRequest } from '@/stores/groupMusic/types';
 import { getProfileCloudinaryUrl } from '@/utils/Cloudinary';
 import { memo, useMemo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
+import Animated from 'react-native-reanimated';
+import { ROOM_NOTICE_ENTER } from './roomMotion';
 import { CachedImage } from '@/components/ui/CachedImage';
 import { useRoomControl } from './useRoomControl';
 
@@ -36,7 +38,9 @@ export const RejoinRequestsBanner = memo(function RejoinRequestsBanner() {
   const more = requests.length - 1;
 
   return (
-    <View
+    <Animated.View
+      key={request.userId}
+      entering={ROOM_NOTICE_ENTER}
       style={[styles.banner, { backgroundColor: colors.card, borderColor: colors.hairline }]}
       accessibilityRole='alert'
     >
@@ -70,7 +74,7 @@ export const RejoinRequestsBanner = memo(function RejoinRequestsBanner() {
         <Gloss />
         <Text style={[styles.buttonText, { color: colors.primaryForeground }]}>Let in</Text>
       </PressableScale>
-    </View>
+    </Animated.View>
   );
 });
 
