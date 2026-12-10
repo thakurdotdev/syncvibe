@@ -30,7 +30,7 @@ import {
 
 const FILTERS: { value: UserFilter; label: string }[] = [
   { value: 'all', label: 'All' },
-  { value: 'active', label: 'Active · last 7 days' },
+  { value: 'active', label: 'Active this week' },
   { value: 'new', label: 'New this week' },
   { value: 'suspended', label: 'Suspended' },
   { value: 'unverified', label: 'Unverified' },
@@ -38,9 +38,9 @@ const FILTERS: { value: UserFilter; label: string }[] = [
 ];
 
 const PLATFORMS = [
-  { value: null, label: 'Any platform' },
+  { value: null, label: 'Any' },
   { value: 'web', label: 'Web' },
-  { value: 'app', label: 'Android app' },
+  { value: 'app', label: 'Android' },
 ] as const;
 
 const SEARCH_DELAY_MS = 300;
@@ -131,34 +131,34 @@ export default function AdminUsersScreen() {
       </View>
 
       <View style={styles.platforms}>
-        <Text style={[styles.chipText, { color: colors.mutedForeground }]}>Last active on</Text>
-        <View style={styles.platformOptions}>
-          {PLATFORMS.map((option) => {
-            const selected = option.value === platform;
-            return (
-              <PressableScale
-                key={option.label}
-                onPress={() => setPlatform(option.value)}
-                scaleTo={BUTTON_PRESS_SCALE}
-                accessibilityRole='button'
-                accessibilityState={{ selected }}
+        <Text style={[styles.platformLabel, { color: colors.mutedForeground }]}>
+          Last active on
+        </Text>
+        {PLATFORMS.map((option) => {
+          const selected = option.value === platform;
+          return (
+            <PressableScale
+              key={option.label}
+              onPress={() => setPlatform(option.value)}
+              scaleTo={BUTTON_PRESS_SCALE}
+              accessibilityRole='button'
+              accessibilityState={{ selected }}
+              accessibilityLabel={
+                option.value === null ? 'Any activity platform' : `Last active on ${option.label}`
+              }
+              style={[styles.chip, { backgroundColor: selected ? colors.primary : colors.raised }]}
+            >
+              <Text
                 style={[
-                  styles.chip,
-                  { backgroundColor: selected ? colors.primary : colors.raised },
+                  styles.chipText,
+                  { color: selected ? colors.primaryForeground : colors.foreground },
                 ]}
               >
-                <Text
-                  style={[
-                    styles.chipText,
-                    { color: selected ? colors.primaryForeground : colors.foreground },
-                  ]}
-                >
-                  {option.label}
-                </Text>
-              </PressableScale>
-            );
-          })}
-        </View>
+                {option.label}
+              </Text>
+            </PressableScale>
+          );
+        })}
       </View>
 
       <FlatList
@@ -210,8 +210,15 @@ const styles = StyleSheet.create({
   root: { flex: 1 },
   search: { paddingHorizontal: 16, paddingTop: 8 },
   filters: { gap: 8, paddingHorizontal: 16, paddingVertical: 12 },
-  platforms: { paddingHorizontal: 16, paddingBottom: 12, gap: 6 },
-  platformOptions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  platforms: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingBottom: 10,
+    gap: 6,
+  },
+  platformLabel: { fontSize: 12, marginRight: 2 },
   chip: { minHeight: 34, paddingHorizontal: 14, borderRadius: 17, justifyContent: 'center' },
   chipText: { fontSize: 13.5, fontWeight: '500' },
   count: { fontSize: 12.5, paddingHorizontal: 20, paddingBottom: 4 },

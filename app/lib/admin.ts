@@ -367,8 +367,12 @@ const LOGIN_METHODS: Record<string, string> = {
 export const platformName = (platform?: ActivityPlatform | null) =>
   platform === 'app' ? 'Android app' : platform === 'web' ? 'Web' : 'Unknown platform';
 
-export const signupLabel = (user: AdminUserSummary) =>
-  `${user.signupMethod ? `Joined via ${user.signupMethod === 'google' ? 'Google' : 'email'}` : 'Signup method unknown'} · ${platformName(user.signupPlatform)}`;
+export const signupLabel = ({ signupMethod, signupPlatform }: AdminUserSummary) => {
+  if (!signupMethod && !signupPlatform) return 'Signup details unavailable';
+  const method =
+    signupMethod === 'google' ? 'Google' : signupMethod === 'email' ? 'Email' : 'Unknown method';
+  return `${method} · ${platformName(signupPlatform)}`;
+};
 
 export const loginMethodName = (method: string | null | undefined) =>
   (method && LOGIN_METHODS[method]) || method || null;
