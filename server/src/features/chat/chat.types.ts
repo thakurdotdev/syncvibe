@@ -100,6 +100,7 @@ export interface PeerDto {
   username: string;
   profilepic: string | null;
   online: boolean;
+  lastSeenAt: string | null;
 }
 
 export interface ConversationDto {

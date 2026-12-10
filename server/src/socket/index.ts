@@ -52,7 +52,8 @@ export const socketManager = (io: Server): void => {
     userSockets.set(userId, socket);
     socket.join([userId, userRoom(identity.userId), sessionRoom(identity.sessionId)]);
     setupGroupMusicHandlers(io, socket, userId, userSockets);
-    presenceConnected(identity.userId);
+    socket.data.active = socket.handshake.auth?.active !== false;
+    if (socket.data.active) presenceConnected(identity.userId);
     // Whatever was sent while this user had no device online has now reached one.
     markAllDelivered(identity.userId).catch((error) =>
       console.error('Marking messages delivered failed:', error)
@@ -68,7 +69,8 @@ export const socketManager = (io: Server): void => {
 
     // Apps from 1.7.2 say when they go to the background, so "online" means the app is open.
     socket.on('presence:active', (payload?: { active?: unknown }) => {
-      presenceActive(io, socket, identity.userId, payload?.active !== false);
+      if (typeof payload?.active === 'boolean')
+        presenceActive(io, socket, identity.userId, payload.active);
     });
 
     socket.on('disconnect', (reason) => {

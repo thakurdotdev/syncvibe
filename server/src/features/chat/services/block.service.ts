@@ -1,5 +1,6 @@
 import { Op, type Transaction } from 'sequelize';
 import { ChatBlock, ConversationMember } from '@/models/index';
+import { hidePresenceBetween, refreshPresenceBetween } from '@/socket/presence';
 import { ChatError, invalid } from '../chat.errors';
 import { emitToUsers } from '../chat.realtime';
 import { parseId } from '../chat.validation';
@@ -79,8 +80,12 @@ export const setBlocked = async (
       where: { blockerId: userId, blockedId: peerId },
       defaults: { blockerId: userId, blockedId: peerId },
     });
+    hidePresenceBetween(userId, peerId);
   } else {
     await ChatBlock.destroy({ where: { blockerId: userId, blockedId: peerId } });
+    void refreshPresenceBetween(userId, peerId).catch((error) =>
+      console.error('Refreshing chat presence failed:', error)
+    );
   }
   emitToUsers([userId], 'chat:settings', { conversationId, blocked });
   return { conversationId, blocked };

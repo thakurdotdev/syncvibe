@@ -18,6 +18,7 @@ import Message from './chat/message.model';
 import MessageReaction from './chat/message-reaction.model';
 import ChatAttachment from './chat/attachment.model';
 import ChatBlock from './chat/block.model';
+import ChatPresence from './chat/presence.model';
 import ChatStar from './chat/star.model';
 
 // Music
@@ -162,6 +163,7 @@ export {
   MessageReaction,
   ChatAttachment,
   ChatBlock,
+  ChatPresence,
   ChatStar,
   Song,
   HistorySong,
