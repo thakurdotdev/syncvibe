@@ -1,4 +1,5 @@
 import type { Request, Response } from 'express';
+import { activityPlatform } from '@/features/auth/device';
 import { ChatError } from './chat.errors';
 import { asObject, parseId } from './chat.validation';
 import { cancelUpload, createUpload, getAttachment } from './services/attachment.service';
@@ -63,7 +64,7 @@ export const postMessage = respond(async (req) => ({
   message: await sendMessage(
     req.user!.userid,
     { ...asObject(req.body), conversationId: req.params.conversationId },
-    { read: false }
+    { read: false, platform: activityPlatform(req.sessionUserAgent) }
   ),
 }));
 

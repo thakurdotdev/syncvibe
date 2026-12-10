@@ -1,3 +1,4 @@
+import type { ActivityPlatform } from '@/features/auth/device';
 import { randomUUID } from 'node:crypto';
 import { v2 as Cloudinary } from 'cloudinary';
 import { Op, QueryTypes, type Transaction } from 'sequelize';
@@ -114,6 +115,7 @@ const announceMessage = (message: MessageDto, members: number[]): void => {
 };
 
 interface NewMessage {
+  platform?: ActivityPlatform | null;
   conversationId: number;
   senderId: number;
   clientId: string;
@@ -199,12 +201,13 @@ const sharedSong = async (named: unknown): Promise<Song> => {
 export interface SendOptions {
   /** False for a reply from a notification, which doesn't mean the conversation was read. */
   read?: boolean;
+  platform?: ActivityPlatform | null;
 }
 
 export const sendMessage = async (
   senderId: number,
   input: Record<string, unknown>,
-  { read = true }: SendOptions = {}
+  { read = true, platform }: SendOptions = {}
 ): Promise<MessageDto> => {
   const conversationId = parseId(input.conversationId, 'conversationId');
   const clientId = parseClientId(input.clientId);
@@ -247,6 +250,7 @@ export const sendMessage = async (
     {
       conversationId,
       senderId,
+      platform,
       clientId,
       type,
       body,
@@ -297,7 +301,8 @@ const storeAndAnnounce = async (
  */
 export const forwardMessage = async (
   userId: number,
-  input: Record<string, unknown>
+  input: Record<string, unknown>,
+  platform?: ActivityPlatform | null
 ): Promise<MessageDto> => {
   const messageId = parseId(input.messageId, 'messageId');
   const conversationId = parseId(input.conversationId, 'conversationId');
@@ -331,6 +336,7 @@ export const forwardMessage = async (
     {
       conversationId,
       senderId: userId,
+      platform,
       clientId,
       type: source.type,
       body: source.body,

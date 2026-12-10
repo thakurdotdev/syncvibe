@@ -9,7 +9,14 @@ const MAX_QUERY = 100;
 const MIN_SUSPENSION_MS = 60 * 1000;
 const MAX_SUSPENSION_MS = 5 * 365 * 24 * 60 * 60 * 1000;
 
-export const USER_FILTERS = ['all', 'suspended', 'unverified', 'two_factor', 'new'] as const;
+export const USER_FILTERS = [
+  'all',
+  'active',
+  'suspended',
+  'unverified',
+  'two_factor',
+  'new',
+] as const;
 export type UserFilter = (typeof USER_FILTERS)[number];
 
 export const PROFILE_FIELDS = ['name', 'username', 'bio', 'picture'] as const;
@@ -64,9 +71,11 @@ export const parseProfileFields = (value: unknown): ProfileField[] => {
 export const parseUserListQuery = (query: Record<string, unknown>) => {
   const q = typeof query.q === 'string' ? query.q.trim().slice(0, MAX_QUERY) : '';
   const filter: UserFilter = isOneOf(USER_FILTERS, query.filter) ? query.filter : 'all';
-  const page = Math.max(1, Math.floor(Number(query.page)) || 1);
+  const pageNumber = Math.floor(Number(query.page));
+  const page = Number.isSafeInteger(pageNumber) ? Math.max(1, pageNumber) : 1;
   const limit = Math.min(50, Math.max(1, Math.floor(Number(query.limit)) || 30));
-  return { q, filter, page, limit };
+  const platform = isOneOf(['app', 'web'] as const, query.platform) ? query.platform : null;
+  return { q, filter, platform, page, limit };
 };
 
 /** A cursor for lists that go back in time. */

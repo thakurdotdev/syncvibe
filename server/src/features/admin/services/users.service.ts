@@ -1,4 +1,4 @@
-import { Op, type WhereOptions } from 'sequelize';
+import { Op, literal, where, type Order, type WhereOptions } from 'sequelize';
 import {
   ConversationMember,
   Follower,
@@ -15,6 +15,13 @@ import { getUserEntitlement } from '@/services/entitlement.service';
 import { likeContains } from '@/utils/helpers';
 import { AdminError } from '../admin.errors';
 import { isProtectedTarget, roleOf, type AdminRole } from '../admin.permissions';
+import type { ActivityPlatform } from '@/features/auth/device';
+import {
+  activityAt,
+  activityAttribute,
+  activityPlatformFilter,
+  type UserActivity,
+} from './user-activity.query';
 import type { UserFilter } from '../admin.validation';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -45,9 +52,19 @@ export interface AdminUserSummary {
   twoFactorEnabled: boolean;
   createdAt: Date | null;
   lastLogin: Date | null;
+  signupMethod: 'email' | 'google' | null;
+  signupPlatform: ActivityPlatform | null;
+  lastActiveAt: string | null;
+  lastActivePlatform: ActivityPlatform | null;
   suspended: boolean;
   role: AdminRole | null;
 }
+
+const ANALYTICS_ATTRIBUTES = [
+  [literal('"User"."signupMethod"'), 'signupMethod'],
+  [literal('"User"."signupPlatform"'), 'signupPlatform'],
+  [activityAttribute, 'activity'],
+] satisfies [ReturnType<typeof literal>, string][];
 
 const toSummary = (user: User, includePrivate: boolean): AdminUserSummary => ({
   userid: user.userid,
@@ -59,12 +76,18 @@ const toSummary = (user: User, includePrivate: boolean): AdminUserSummary => ({
   twoFactorEnabled: user.twoFactorEnabled,
   createdAt: user.createdAt,
   lastLogin: user.lastLogin,
+  signupMethod: user.get('signupMethod') as AdminUserSummary['signupMethod'],
+  signupPlatform: user.get('signupPlatform') as ActivityPlatform | null,
+  lastActiveAt: (user.get('activity') as UserActivity | null)?.at ?? null,
+  lastActivePlatform: (user.get('activity') as UserActivity | null)?.platform ?? null,
   suspended: isSuspended(user),
   role: roleOf(user),
 });
 
 const filterWhere = (filter: UserFilter, now: Date): WhereOptions => {
   switch (filter) {
+    case 'active':
+      return where(activityAt, Op.gte, new Date(now.getTime() - 7 * DAY_MS));
     case 'suspended':
       return {
         suspendedAt: { [Op.ne]: null },
@@ -85,12 +108,14 @@ const filterWhere = (filter: UserFilter, now: Date): WhereOptions => {
 export const listUsers = async ({
   q,
   filter,
+  platform,
   page,
   limit,
   includePrivate,
 }: {
   q: string;
   filter: UserFilter;
+  platform: ActivityPlatform | null;
   page: number;
   limit: number;
   includePrivate: boolean;
@@ -105,19 +130,23 @@ export const listUsers = async ({
       ]
     : [];
 
+  const order: Order = [
+    ['createdAt', 'DESC NULLS LAST'],
+    ['userid', 'DESC'],
+  ];
+  if (filter === 'active' || platform) order.unshift([activityAt, 'DESC NULLS LAST']);
+
   const { rows, count } = await User.findAndCountAll({
-    attributes: [...LIST_ATTRIBUTES],
+    attributes: [...LIST_ATTRIBUTES, ...ANALYTICS_ATTRIBUTES],
     where: {
       [Op.and]: [
         { isDeleted: false },
         filterWhere(filter, new Date()),
+        ...(platform ? [where(activityPlatformFilter, platform)] : []),
         ...(search.length ? [{ [Op.or]: search }] : []),
       ],
     },
-    order: [
-      ['createdAt', 'DESC NULLS LAST'],
-      ['userid', 'DESC'],
-    ],
+    order,
     limit,
     offset: (page - 1) * limit,
   });
@@ -208,7 +237,11 @@ export const getUserDetail = async (
   userid: number,
   includePrivate: boolean
 ) => {
-  const user = await findTargetUser(userid);
+  const user = await User.findOne({
+    where: { userid, isDeleted: false },
+    attributes: [...LIST_ATTRIBUTES, 'bio', ...ANALYTICS_ATTRIBUTES],
+  });
+  if (!user) throw new AdminError('That account no longer exists', 404);
   const [stats, plan, signIn, sessions] = await Promise.all([
     statsOf(userid),
     planOf(userid),

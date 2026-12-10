@@ -22,7 +22,13 @@ export interface PlayEventInput {
   durationMs: number | null;
   endReason: (typeof END_REASONS)[number];
   platform: (typeof PLATFORMS)[number];
+  appVersion: string | null;
 }
+
+export const parseAppVersion = (version: unknown): string | null =>
+  typeof version === 'string' && version.length <= 20 && /^\d+\.\d+\.\d+$/.test(version)
+    ? version
+    : null;
 
 const oneOf = <T extends string>(allowed: readonly T[], value: unknown): T | null =>
   allowed.includes(value as T) ? (value as T) : null;
@@ -73,6 +79,7 @@ export const parsePlayEvent = (raw: unknown, now = Date.now()): PlayEventInput |
     durationMs: toWholeNumber(event.durationMs),
     endReason,
     platform,
+    appVersion: platform === 'app' ? parseAppVersion(event.appVersion) : null,
   };
 };
 

@@ -29,6 +29,16 @@ describe('parsePlayEvent', () => {
     assert.equal(event?.position, 3);
   });
 
+  it('keeps the version only on Android events with a valid version', () => {
+    assert.equal(parsePlayEvent({ ...valid, appVersion: '1.40.0' }, NOW)?.appVersion, '1.40.0');
+    assert.equal(
+      parsePlayEvent({ ...valid, appVersion: '1.40.0', platform: 'web' }, NOW)?.appVersion,
+      null
+    );
+    assert.equal(parsePlayEvent({ ...valid, appVersion: 'unknown' }, NOW)?.appVersion, null);
+    assert.equal(parsePlayEvent(valid, NOW)?.appVersion, null);
+  });
+
   it('rejects anything it cannot trust', () => {
     const invalid: Array<Record<string, unknown>> = [
       { eventId: 'not-a-uuid' },

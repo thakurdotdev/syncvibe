@@ -2,6 +2,7 @@ import type { Server } from 'socket.io';
 import { tellMembersRooms } from './devices';
 import { pendingRequestsOf } from './former';
 import { pendingInvitesOf } from './invites';
+import { effects } from './effects';
 import { touchRoom } from './room-store';
 import {
   legacyRoomOf,
@@ -141,6 +142,7 @@ export const broadcastPlayback = (
   by?: Actor
 ): void => {
   touchRoom(group, 'core');
+  effects.recordRoomListening(io, group);
   const now = Date.now();
   io.to(syncRoomOf(group.id)).emit('room:playback', {
     groupId: group.id,

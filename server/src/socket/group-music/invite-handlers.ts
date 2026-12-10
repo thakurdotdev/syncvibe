@@ -204,6 +204,7 @@ export const setupInviteHandlers = (io: Server, socket: Socket, userId?: string 
       const seeded = seed ? { count: seedRoom(group, seed, group.members[0]!) } : undefined;
 
       musicGroups.set(groupId, group);
+      effects.recordRoomCreated(group);
       touchRoom(group, 'core', 'queue');
       enterRoom(socket, groupId, data.protocol);
       trackUserGroup(data.createdBy, groupId);

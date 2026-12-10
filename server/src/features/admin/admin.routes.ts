@@ -24,6 +24,11 @@ import {
  */
 export const adminRouter: Router = Router();
 
+adminRouter.use('/admin', (_req, res, next) => {
+  res.set('Cache-Control', 'private, no-store');
+  next();
+});
+
 adminRouter.get('/admin/me', authMiddleware, getAdminMe);
 adminRouter.get(
   '/admin/dashboard',

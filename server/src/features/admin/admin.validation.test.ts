@@ -84,13 +84,26 @@ describe('parseProfileFields', () => {
 
 describe('parseUserListQuery', () => {
   it('has defaults', () => {
-    assert.deepEqual(parseUserListQuery({}), { q: '', filter: 'all', page: 1, limit: 30 });
+    assert.deepEqual(parseUserListQuery({}), {
+      q: '',
+      filter: 'all',
+      platform: null,
+      page: 1,
+      limit: 30,
+    });
+  });
+
+  it('accepts recent activity and a known platform', () => {
+    const query = parseUserListQuery({ filter: 'active', platform: 'app' });
+    assert.equal(query.filter, 'active');
+    assert.equal(query.platform, 'app');
+    assert.equal(parseUserListQuery({ platform: ['app'] }).platform, null);
   });
 
   it('keeps what it knows and bounds the rest', () => {
     assert.deepEqual(
       parseUserListQuery({ q: '  ana ', filter: 'suspended', page: '3', limit: '500' }),
-      { q: 'ana', filter: 'suspended', page: 3, limit: 50 }
+      { q: 'ana', filter: 'suspended', platform: null, page: 3, limit: 50 }
     );
     assert.equal(parseUserListQuery({ filter: 'admins' }).filter, 'all');
     assert.equal(parseUserListQuery({ page: '-2' }).page, 1);

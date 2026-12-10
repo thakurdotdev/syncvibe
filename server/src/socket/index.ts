@@ -9,12 +9,16 @@ import { setupChatHandlers } from './chat';
 import { presenceActive, presenceConnected, presenceDisconnected } from './presence';
 import { setupCallHandlers } from './call';
 import { setupPlayerHandlers } from './player/handlers';
+import { sampleRooms } from '@/features/admin/services/room-analytics.service';
 import { containListenerErrors } from './guard';
 
 export const socketManager = (io: Server): void => {
   const userSockets = new Map<string, Socket>();
 
   setSocketIO(io, userSockets);
+  const roomSampler = setInterval(() => sampleRooms(io), 60_000);
+  roomSampler.unref();
+  io.httpServer?.once('close', () => clearInterval(roomSampler));
 
   // Every connection is someone signed in; there is no other way to say who you are.
   io.use((socket, next) => {

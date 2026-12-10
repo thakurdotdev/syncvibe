@@ -1,3 +1,4 @@
+import type { Server } from 'socket.io';
 import type { MusicGroup, QueueItem } from './state';
 
 /**
@@ -5,6 +6,8 @@ import type { MusicGroup, QueueItem } from './state';
  * tested without a database; the real ones are set in `effects.live.ts`.
  */
 export const effects = {
+  recordRoomCreated: (_group: MusicGroup): void => {},
+  recordRoomListening: (_io: Server, _group: MusicGroup): void => {},
   recommend: async (_options: {
     baseSongId: string;
     limit: number;

@@ -28,6 +28,14 @@ const APP_AGENT = /^SyncVibe\/(\S+) \(([^;)]+);\s*([^)]+)\)/;
 // App sessions from before the app sent its own User-Agent carry the HTTP library's.
 const OLD_APP_AGENT = /okhttp|Dalvik|CFNetwork|Expo/i;
 
+export type ActivityPlatform = 'app' | 'web';
+
+export const activityPlatform = (agent: string | null | undefined): ActivityPlatform | null => {
+  if (!agent) return null;
+  if (APP_AGENT.test(agent) || OLD_APP_AGENT.test(agent)) return 'app';
+  return new UAParser(agent).getBrowser().name ? 'web' : null;
+};
+
 export const describeDevice = (userAgent: string | null | undefined) => {
   if (!userAgent)
     return { kind: 'unknown' as const, name: 'Unknown device', detail: null, mobile: false };
