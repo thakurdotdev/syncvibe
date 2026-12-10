@@ -8,6 +8,7 @@ import {
   adminApi,
   adminKeys,
   useAdminAccess,
+  type ActivityPlatform,
   type AdminUserSummary,
   type UserFilter,
 } from '@/lib/admin';
@@ -28,12 +29,19 @@ import {
 } from 'react-native';
 
 const FILTERS: { value: UserFilter; label: string }[] = [
-  { value: 'all', label: 'Everyone' },
+  { value: 'all', label: 'All' },
+  { value: 'active', label: 'Active · last 7 days' },
   { value: 'new', label: 'New this week' },
   { value: 'suspended', label: 'Suspended' },
   { value: 'unverified', label: 'Unverified' },
   { value: 'two_factor', label: '2FA on' },
 ];
+
+const PLATFORMS = [
+  { value: null, label: 'Any platform' },
+  { value: 'web', label: 'Web' },
+  { value: 'app', label: 'Android app' },
+] as const;
 
 const SEARCH_DELAY_MS = 300;
 
@@ -46,6 +54,7 @@ export default function AdminUsersScreen() {
   const { can } = useAdminAccess();
   const [text, setText] = useState('');
   const [q, setQ] = useState('');
+  const [platform, setPlatform] = useState<ActivityPlatform | null>(null);
   const [filter, setFilter] = useState<UserFilter>('all');
 
   useEffect(() => {
@@ -54,8 +63,8 @@ export default function AdminUsersScreen() {
   }, [text]);
 
   const users = useInfiniteQuery({
-    queryKey: adminKeys.users(q, filter),
-    queryFn: ({ pageParam }) => adminApi.users(api, { q, filter, page: pageParam }),
+    queryKey: adminKeys.users(q, filter, platform),
+    queryFn: ({ pageParam }) => adminApi.users(api, { q, filter, platform, page: pageParam }),
     initialPageParam: 1,
     getNextPageParam: (last) => (last.hasMore ? last.page + 1 : undefined),
     enabled: can('users.view'),
@@ -121,6 +130,37 @@ export default function AdminUsersScreen() {
         </ScrollView>
       </View>
 
+      <View style={styles.platforms}>
+        <Text style={[styles.chipText, { color: colors.mutedForeground }]}>Last active on</Text>
+        <View style={styles.platformOptions}>
+          {PLATFORMS.map((option) => {
+            const selected = option.value === platform;
+            return (
+              <PressableScale
+                key={option.label}
+                onPress={() => setPlatform(option.value)}
+                scaleTo={BUTTON_PRESS_SCALE}
+                accessibilityRole='button'
+                accessibilityState={{ selected }}
+                style={[
+                  styles.chip,
+                  { backgroundColor: selected ? colors.primary : colors.raised },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.chipText,
+                    { color: selected ? colors.primaryForeground : colors.foreground },
+                  ]}
+                >
+                  {option.label}
+                </Text>
+              </PressableScale>
+            );
+          })}
+        </View>
+      </View>
+
       <FlatList
         data={list}
         keyExtractor={(user) => String(user.userid)}
@@ -170,7 +210,9 @@ const styles = StyleSheet.create({
   root: { flex: 1 },
   search: { paddingHorizontal: 16, paddingTop: 8 },
   filters: { gap: 8, paddingHorizontal: 16, paddingVertical: 12 },
-  chip: { height: 34, paddingHorizontal: 14, borderRadius: 17, justifyContent: 'center' },
+  platforms: { paddingHorizontal: 16, paddingBottom: 12, gap: 6 },
+  platformOptions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  chip: { minHeight: 34, paddingHorizontal: 14, borderRadius: 17, justifyContent: 'center' },
   chipText: { fontSize: 13.5, fontWeight: '500' },
   count: { fontSize: 12.5, paddingHorizontal: 20, paddingBottom: 4 },
   loader: { paddingVertical: 24 },

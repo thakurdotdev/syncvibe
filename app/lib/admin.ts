@@ -40,6 +40,43 @@ export interface DayCount {
   count: number;
 }
 
+export type AnalyticsRange = 7 | 30;
+
+export interface ListeningBreakdown {
+  platform: ActivityPlatform;
+  source: 'direct' | 'queue' | 'recommendation' | 'resume' | null;
+  plays: number;
+  listeners: number;
+  medianMinutes: number;
+  quickSkips: number;
+  errors: number;
+}
+
+export interface ReleaseHealth {
+  version: string;
+  start: string;
+  end: string;
+  reports: number;
+  affected: number;
+  listeners: number;
+  affectedListeners: number;
+  versionedListeners: number;
+  groups: {
+    signature: string;
+    kind: string;
+    reason: string | null;
+    reports: number;
+    affected: number;
+  }[];
+}
+
+export interface CrashFilter {
+  version?: string;
+  signature?: string;
+  start?: string;
+  end?: string;
+}
+
 export interface AdminDashboard {
   users: {
     total: number;
@@ -59,9 +96,16 @@ export interface AdminDashboard {
   onlineNow: number;
   signupsByDay: DayCount[];
   listenersByDay: DayCount[];
+  analytics?: {
+    activation: { signups: number; activated: number; eligibleToReturn: number; returned: number };
+    listeningQuality: ListeningBreakdown[];
+    rooms: { created: number; shared: number; repeatingGroups: number; live: number };
+    releases: ReleaseHealth[] | null;
+  };
 }
 
-export type UserFilter = 'all' | 'suspended' | 'unverified' | 'two_factor' | 'new';
+export type ActivityPlatform = 'app' | 'web';
+export type UserFilter = 'all' | 'active' | 'suspended' | 'unverified' | 'two_factor' | 'new';
 
 export interface AdminUserSummary {
   userid: number;
@@ -74,6 +118,10 @@ export interface AdminUserSummary {
   twoFactorEnabled: boolean;
   createdAt: string | null;
   lastLogin: string | null;
+  signupMethod?: 'email' | 'google' | null;
+  signupPlatform?: ActivityPlatform | null;
+  lastActiveAt?: string | null;
+  lastActivePlatform?: ActivityPlatform | null;
   suspended: boolean;
   role: 'owner' | null;
 }
@@ -210,11 +258,16 @@ const run = async <T>(request: Promise<{ data: T }>, fallback: string): Promise<
 const userPath = (userid: number) => `/api/admin/users/${userid}`;
 
 export const adminApi = {
-  dashboard: (api: AxiosInstance) =>
-    run(api.get<AdminDashboard>('/api/admin/dashboard'), 'Couldn’t load the dashboard'),
+  dashboard: (api: AxiosInstance, days: AnalyticsRange) =>
+    run(
+      api.get<AdminDashboard>('/api/admin/dashboard', { params: { days } }),
+      'Couldn’t load the dashboard'
+    ),
 
-  users: (api: AxiosInstance, params: { q: string; filter: UserFilter; page: number }) =>
-    run(api.get<AdminUsersPage>('/api/admin/users', { params }), 'Couldn’t load users'),
+  users: (
+    api: AxiosInstance,
+    params: { q: string; filter: UserFilter; platform: ActivityPlatform | null; page: number }
+  ) => run(api.get<AdminUsersPage>('/api/admin/users', { params }), 'Couldn’t load users'),
 
   user: (api: AxiosInstance, userid: number) =>
     run(api.get<AdminUserDetail>(userPath(userid)), 'Couldn’t load this account'),
@@ -235,10 +288,10 @@ export const adminApi = {
       'Couldn’t load the audit log'
     ),
 
-  crashes: (api: AxiosInstance, params: { before: number | null; userId?: number }) =>
+  crashes: (api: AxiosInstance, params: CrashFilter & { before: number | null; userId?: number }) =>
     run(
       api.get<CrashPage>('/api/admin/crashes', {
-        params: { before: params.before ?? undefined, userId: params.userId },
+        params,
       }),
       'Couldn’t load crash reports'
     ),
@@ -279,12 +332,14 @@ export const adminApi = {
 /** Query keys, so a change can refresh what it affects. */
 export const adminKeys = {
   all: ['admin'] as const,
-  dashboard: ['admin', 'dashboard'] as const,
-  users: (q: string, filter: UserFilter) => ['admin', 'users', q, filter] as const,
+  dashboard: (days: AnalyticsRange) => ['admin', 'dashboard', days] as const,
+  users: (q: string, filter: UserFilter, platform: ActivityPlatform | null) =>
+    ['admin', 'users', q, filter, platform] as const,
   user: (userid: number) => ['admin', 'user', userid] as const,
   activity: (userid: number) => ['admin', 'activity', userid] as const,
   audit: (userId?: number) => ['admin', 'audit', userId ?? 'all'] as const,
-  crashes: (userId?: number) => ['admin', 'crashes', userId ?? 'all'] as const,
+  crashes: (userId?: number, filters?: CrashFilter) =>
+    ['admin', 'crashes', userId ?? 'all', filters] as const,
   crash: (id: number) => ['admin', 'crash', id] as const,
 };
 
@@ -308,6 +363,12 @@ const LOGIN_METHODS: Record<string, string> = {
   passkey: 'passkey',
   'email-code': 'email code',
 };
+
+export const platformName = (platform?: ActivityPlatform | null) =>
+  platform === 'app' ? 'Android app' : platform === 'web' ? 'Web' : 'Unknown platform';
+
+export const signupLabel = (user: AdminUserSummary) =>
+  `${user.signupMethod ? `Joined via ${user.signupMethod === 'google' ? 'Google' : 'email'}` : 'Signup method unknown'} · ${platformName(user.signupPlatform)}`;
 
 export const loginMethodName = (method: string | null | undefined) =>
   (method && LOGIN_METHODS[method]) || method || null;

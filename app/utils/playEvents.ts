@@ -3,6 +3,7 @@ import { getAuthHeaders } from '@/lib/auth-client';
 import { Song } from '@/types/song';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import axios from 'axios';
+import Constants from 'expo-constants';
 import * as Crypto from 'expo-crypto';
 
 /** Why a song stopped playing. */
@@ -21,6 +22,7 @@ interface PlayEvent {
   durationMs: number | null;
   endReason: PlayEndReason;
   platform: 'app';
+  appVersion?: string;
 }
 
 interface ActivePlay extends Omit<PlayEvent, 'endReason'> {
@@ -178,6 +180,7 @@ const begin = (song: Song, source: PlaySource, positionSeconds = 0) => {
     durationMs: song.duration ? Number(song.duration) * 1000 : null,
     lastPositionSeconds: positionSeconds,
     platform: 'app',
+    appVersion: Constants.expoConfig?.version,
   };
   pendingEndReason = null;
   saveActive();

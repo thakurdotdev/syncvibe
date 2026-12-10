@@ -2,7 +2,14 @@ import { InfiniteList } from '@/components/admin/InfiniteList';
 import { startsDay, TimelineRow } from '@/components/admin/TimelineRow';
 import { StackHeader } from '@/components/ui/AppHeader';
 import { useTheme } from '@/context/ThemeContext';
-import { adminApi, adminKeys, crashTitle, useAdminAccess, type CrashSummary } from '@/lib/admin';
+import {
+  adminApi,
+  adminKeys,
+  crashTitle,
+  useAdminAccess,
+  type CrashFilter,
+  type CrashSummary,
+} from '@/lib/admin';
 import useApi from '@/utils/hooks/useApi';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
@@ -13,12 +20,20 @@ export default function AdminCrashesScreen() {
   const { colors } = useTheme();
   const api = useApi();
   const { can } = useAdminAccess();
-  const { userId } = useLocalSearchParams<{ userId?: string }>();
+  const { userId, version, signature, start, end } = useLocalSearchParams<{
+    userId?: string;
+    version?: string;
+    signature?: string;
+    start?: string;
+    end?: string;
+  }>();
+  const filters: CrashFilter = { version, signature, start, end };
   const forUser = userId ? Number(userId) : undefined;
 
   const crashes = useInfiniteQuery({
-    queryKey: adminKeys.crashes(forUser),
-    queryFn: ({ pageParam }) => adminApi.crashes(api, { before: pageParam, userId: forUser }),
+    queryKey: adminKeys.crashes(forUser, filters),
+    queryFn: ({ pageParam }) =>
+      adminApi.crashes(api, { before: pageParam, userId: forUser, ...filters }),
     initialPageParam: null as number | null,
     getNextPageParam: (last) => last.nextBefore ?? undefined,
     enabled: can('app.crashes'),
@@ -30,7 +45,7 @@ export default function AdminCrashesScreen() {
 
   return (
     <View style={[styles.root, { backgroundColor: colors.background }]}>
-      <StackHeader title='Crash reports' />
+      <StackHeader title={version ? `Crash reports · v${version}` : 'Crash reports'} />
       <InfiniteList<CrashSummary>
         query={crashes}
         items={items}
