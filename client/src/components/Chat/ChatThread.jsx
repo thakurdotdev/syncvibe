@@ -101,7 +101,12 @@ const OpenThread = ({ conversation }) => {
   const meId = useChatStore((s) => s.meId);
   const setActive = useChatStore((s) => s.setActive);
   const thread = useChatStore(selectThread(activeId));
-  const online = useChatStore((s) => Boolean(s.presence[conversation.peer.userid]));
+  const online = useChatStore(
+    (s) => !conversation.blocked && Boolean(s.presence[conversation.peer.userid]?.online)
+  );
+  const lastSeenAt = useChatStore((s) =>
+    conversation.blocked ? null : s.presence[conversation.peer.userid]?.lastSeenAt
+  );
   const typing = useChatStore((s) => Boolean(s.typing[activeId]));
   const pins = useChatStore(selectPins(activeId));
 
@@ -381,6 +386,7 @@ const OpenThread = ({ conversation }) => {
         <ChatHeader
           peer={peer}
           online={online}
+          lastSeenAt={lastSeenAt}
           typing={typing}
           listening={listening}
           onBack={isMobile ? () => setActive(null) : null}

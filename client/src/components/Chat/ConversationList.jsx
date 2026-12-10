@@ -29,7 +29,7 @@ import {
 } from '@/lib/chat';
 import { cn } from '@/lib/utils';
 import { useChatDraftStore } from '@/stores/chatDraftStore';
-import { isListed, previewOf, unreadOf, useChatStore } from '@/stores/chatStore';
+import { isListed, messageStatus, previewOf, unreadOf, useChatStore } from '@/stores/chatStore';
 import { Avatar, AvatarFallback, AvatarImage } from '../ui/avatar';
 import { Badge } from '../ui/badge';
 import PresenceDot from '../ui/presence-dot';
@@ -55,6 +55,7 @@ import {
   DropdownMenuTrigger,
 } from '../ui/dropdown-menu';
 import { formatListTime } from './ChatDateUtils';
+import { MessageReceipt } from './MessageReceipt';
 import StarredDialog from './StarredDialog';
 
 const SEARCH_DELAY_MS = 400;
@@ -83,6 +84,7 @@ const Row = ({
   onSelect,
   title,
   subtitle,
+  receipt,
   time,
   unread,
   muted,
@@ -147,7 +149,10 @@ const Row = ({
           </span>
         </div>
         <div className='flex items-center justify-between gap-1.5'>
-          <div className='min-w-0 flex-1 truncate text-xs text-muted-foreground'>{subtitle}</div>
+          <div className='flex min-w-0 flex-1 items-center gap-1 text-xs text-muted-foreground'>
+            {receipt && <MessageReceipt status={receipt} />}
+            <span className='min-w-0 truncate'>{subtitle}</span>
+          </div>
           {pinned && (
             <Pin
               className='h-3.5 w-3.5 shrink-0 rotate-45 text-muted-foreground'
@@ -523,7 +528,7 @@ const ConversationList = () => {
         muted: c.muted,
         pinned: Boolean(c.pinnedAt),
         markedUnread: c.id !== activeId && c.markedUnread,
-        online: Boolean(presence[c.peer.userid]),
+        online: !c.blocked && Boolean(presence[c.peer.userid]?.online),
         title: c.peer.name,
         subtitle: typing[c.id] ? (
           <span className='font-medium text-foreground'>typing…</span>
@@ -535,6 +540,14 @@ const ConversationList = () => {
         ) : (
           previewOf(c.lastMessage, meId) || 'No messages yet'
         ),
+        receipt:
+          !typing[c.id] &&
+          (!drafts[c.id] || c.id === activeId) &&
+          c.lastMessage &&
+          c.lastMessage.senderId === meId &&
+          c.lastMessage.type !== 'call'
+            ? messageStatus(c.lastMessage, c)
+            : null,
         time: c.lastMessageAt ? formatListTime(c.lastMessageAt) : null,
         unread: c.id === activeId ? 0 : c.unreadCount,
         onSelect: () => setActive(c.id),
