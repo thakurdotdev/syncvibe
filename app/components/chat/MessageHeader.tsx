@@ -4,6 +4,7 @@ import PressableScale from '@/components/ui/PressableScale';
 import { BUTTON_PRESS_SCALE, ROW_PRESS_SCALE } from '@/lib/motion';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useTheme } from '@/context/ThemeContext';
+import { formatLastSeen } from '@/utils/formatLastSeen';
 import Avatar from './Avatar';
 
 interface MessageHeaderProps {
@@ -23,6 +24,7 @@ interface MessageHeaderProps {
     | undefined;
   isOnline: boolean;
   isTyping: boolean | undefined;
+  lastSeenAt?: string | null;
   /** What they're playing now, if they share it: shown in place of "Online". */
   listening?: string | null;
 }
@@ -35,9 +37,11 @@ const MessageHeader: React.FC<MessageHeaderProps> = ({
   user,
   isOnline,
   isTyping,
+  lastSeenAt,
   listening,
 }) => {
   const { colors } = useTheme();
+  const presenceLabel = isOnline ? 'Online' : formatLastSeen(lastSeenAt);
 
   return (
     <View style={[styles.header, { borderBottomColor: colors.border }]}>
@@ -82,8 +86,10 @@ const MessageHeader: React.FC<MessageHeaderProps> = ({
                 {listening}
               </Text>
             </View>
-          ) : isOnline ? (
-            <Text style={[styles.status, { color: colors.mutedForeground }]}>Online</Text>
+          ) : presenceLabel ? (
+            <Text numberOfLines={1} style={[styles.status, { color: colors.mutedForeground }]}>
+              {presenceLabel}
+            </Text>
           ) : null}
         </View>
       </PressableScale>

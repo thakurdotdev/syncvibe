@@ -1,3 +1,4 @@
+import { MessageReceipt } from './MessageReceipt';
 import { SwipeToReply } from '@/components/music/room/chat/SwipeToReply';
 import PressableScale from '@/components/ui/PressableScale';
 import { useTheme } from '@/context/ThemeContext';
@@ -67,14 +68,6 @@ const HEART = '❤️';
 /** Links open in the in-app browser, so the chat is one swipe back. */
 const openLink = (url: string) => {
   WebBrowser.openBrowserAsync(url).catch(() => {});
-};
-
-const STATUS_ICON: Record<MessageStatus, { name: any; label: string }> = {
-  sending: { name: 'clock-outline', label: 'Sending' },
-  failed: { name: 'alert-circle', label: 'Not sent' },
-  sent: { name: 'check', label: 'Sent' },
-  delivered: { name: 'check-all', label: 'Delivered' },
-  read: { name: 'check-all', label: 'Read' },
 };
 
 const callLabel = (message: ChatMessage, isOwn: boolean) => {
@@ -350,14 +343,7 @@ const MessageBubble: React.FC<MessageBubbleProps> = ({
               <Text style={[styles.time, { color: colors.mutedForeground }]}>
                 {formatTime(message.createdAt)}
               </Text>
-              {isOwn && status ? (
-                <MaterialCommunityIcons
-                  name={STATUS_ICON[status].name}
-                  size={16}
-                  color={status === 'read' ? colors.receipt : colors.mutedForeground}
-                  accessibilityLabel={STATUS_ICON[status].label}
-                />
-              ) : null}
+              {isOwn && status ? <MessageReceipt status={status} /> : null}
             </View>
           ) : null}
 

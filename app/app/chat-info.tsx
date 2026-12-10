@@ -98,7 +98,7 @@ export default function ChatInfoScreen() {
   const conversation = useChatStore(selectConversation(conversationId));
   const meId = useChatStore((s) => s.meId);
   const isOnline = useChatStore((s) =>
-    Boolean(conversation && s.presence[conversation.peer.userid])
+    Boolean(conversation && !conversation.blocked && s.presence[conversation.peer.userid]?.online)
   );
   const listenTogether = useListenTogether();
   const activity = useListeningNow(conversation?.peer.userid, isOnline && !conversation?.blocked);

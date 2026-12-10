@@ -108,7 +108,9 @@ export const ChatProvider = ({ children }: { children: ReactNode }) => {
       // Asked again on every reconnect, so a session that was refreshed meanwhile is the one sent.
       auth: (send) => {
         getAuthHeaders()
-          .then((headers) => send({ cookie: headers.Cookie }))
+          .then((headers) =>
+            send({ cookie: headers.Cookie, active: AppState.currentState === 'active' })
+          )
           .catch(() => send({}));
       },
       reconnection: true,

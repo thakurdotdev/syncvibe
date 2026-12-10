@@ -59,26 +59,32 @@ const command = async <T extends object>(event: string, payload: object): Promis
 
 // ── Conversations ───────────────────────────────────────────────────────────
 
-let conversationsRequest: Promise<void> | null = null;
+let conversationsRequest: { meId: number | null; promise: Promise<void> } | null = null;
 
 /** One request at a time: a second caller waits for the one already on its way. */
 export const refreshConversations = (): Promise<void> => {
-  conversationsRequest ??= api
+  const { meId, presence } = store();
+  if (conversationsRequest?.meId === meId) return conversationsRequest.promise;
+  const promise = api
     .get<{ conversations: Conversation[] }>('/api/chat/conversations')
-    .then(({ data }) => store().setConversations(data.conversations))
+    .then(({ data }) => {
+      if (store().meId === meId) store().setConversations(data.conversations, presence);
+    })
     .catch((error) => console.error('Loading conversations failed:', error))
     .finally(() => {
-      conversationsRequest = null;
+      if (conversationsRequest?.promise === promise) conversationsRequest = null;
     });
-  return conversationsRequest;
+  conversationsRequest = { meId, promise };
+  return promise;
 };
 
 /** The conversation with a person, created on the server if it is the first time. */
 export const openConversationWith = async (userId: number | string): Promise<Conversation> => {
+  const { presence } = store();
   const { data } = await api.post<{ conversation: Conversation }>('/api/chat/conversations', {
     userId: Number(userId),
   });
-  store().upsertConversation(data.conversation);
+  store().upsertConversation(data.conversation, presence);
   return data.conversation;
 };
 
@@ -910,8 +916,12 @@ export const bindChatSocket = (
       store().setPins(payload.conversationId, payload.messages);
     }
   };
-  const onPresence = (payload?: { userId: number; online: boolean }) => {
-    if (payload) store().setPresence(payload.userId, payload.online);
+  const onPresence = (payload?: {
+    userId: number;
+    online: boolean;
+    lastSeenAt?: string | null;
+  }) => {
+    if (payload) store().setPresence(payload.userId, payload.online, payload.lastSeenAt);
   };
 
   const onTyping = (payload?: { conversationId?: number; typing?: boolean }) => {

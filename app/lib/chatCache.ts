@@ -46,7 +46,10 @@ const keepable = (thread: Thread): CachedThread | null => {
 const snapshot = (userId: number): string | null => {
   const { conversations, threads } = store();
   if (conversations.length === 0) return null;
-  const kept = conversations.slice(0, MAX_CONVERSATIONS);
+  const kept = conversations.slice(0, MAX_CONVERSATIONS).map((conversation) => ({
+    ...conversation,
+    peer: { ...conversation.peer, online: false, lastSeenAt: undefined },
+  }));
 
   const cachedThreads: [number, CachedThread][] = [];
   for (const conversation of kept) {
