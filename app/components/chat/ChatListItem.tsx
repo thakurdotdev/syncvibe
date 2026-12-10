@@ -6,7 +6,9 @@ import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '@/context/ThemeContext';
 import { TimeAgo } from '@/utils/TimeAgo';
+import type { MessageStatus } from '@/stores/chatStore';
 import Avatar from './Avatar';
+import { MessageReceipt } from './MessageReceipt';
 
 interface ChatListItemProps {
   user: {
@@ -15,6 +17,7 @@ interface ChatListItemProps {
     profilepic?: string | null;
   };
   lastMessage?: string;
+  receipt?: MessageStatus;
   updatedAt?: string;
   isOnline?: boolean;
   isTyping?: boolean;
@@ -42,6 +45,7 @@ const LONG_PRESS_MS = 350;
 const ChatListItem: React.FC<ChatListItemProps> = ({
   user,
   lastMessage,
+  receipt,
   updatedAt,
   isOnline,
   isTyping,
@@ -118,16 +122,23 @@ const ChatListItem: React.FC<ChatListItemProps> = ({
               {draft.replace(/\s+/g, ' ')}
             </Text>
           ) : (
-            <Text
-              style={[
-                styles.subtitle,
-                { color: unreadCount > 0 ? colors.foreground : colors.mutedForeground },
-                unreadCount > 0 ? styles.unreadText : null,
-              ]}
-              numberOfLines={1}
-            >
-              {lastMessage || (isSearchResult ? 'Tap to start conversation' : 'No messages yet')}
-            </Text>
+            <>
+              {!isSearchResult && receipt && (
+                <View style={styles.receipt}>
+                  <MessageReceipt status={receipt} />
+                </View>
+              )}
+              <Text
+                style={[
+                  styles.subtitle,
+                  { color: unreadCount > 0 ? colors.foreground : colors.mutedForeground },
+                  unreadCount > 0 ? styles.unreadText : null,
+                ]}
+                numberOfLines={1}
+              >
+                {lastMessage || (isSearchResult ? 'Tap to start conversation' : 'No messages yet')}
+              </Text>
+            </>
           )}
           {pinned ? (
             <View style={styles.pin} accessibilityLabel='Pinned'>
@@ -207,6 +218,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
   },
+  receipt: { marginRight: 4 },
   subtitle: {
     fontSize: 14,
     lineHeight: 18,

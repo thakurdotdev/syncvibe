@@ -14,6 +14,8 @@ import Constants from 'expo-constants';
 const REPORTED_UNTIL = 'crash-reports:until';
 /** The first time, look back this far, so a crash from before this version is still reported. */
 const FIRST_LOOK_BACK_MS = 3 * 24 * 60 * 60 * 1000;
+// The API only stores this many reports per request.
+const REPORT_BATCH_SIZE = 5;
 
 /** Ways of ending that say something went wrong. Swiping the app away, updates and the like don't. */
 const WORTH_REPORTING = new Set([
@@ -73,13 +75,18 @@ export const sendCrashReports = async () => {
   try {
     const saved = Number(await AsyncStorage.getItem(REPORTED_UNTIL));
     const since = saved > 0 ? saved : Date.now() - FIRST_LOOK_BACK_MS;
-    const exits = (await ExitReasons.recent(since)).filter((e) => WORTH_REPORTING.has(e.reason));
+    const exits = (await ExitReasons.recent(since))
+      .filter((e) => WORTH_REPORTING.has(e.reason))
+      .sort((a, b) => a.at - b.at);
     jsText = await ExitReasons.takeJsError();
     const js = jsText
       ? (JSON.parse(jsText) as { message?: string; stack?: string; at?: number })
       : null;
 
     const reports = [
+      ...(js
+        ? [{ kind: 'js', reason: 'js-fatal', message: js.message, trace: js.stack, at: js.at }]
+        : []),
       ...exits.map((e) => ({
         kind: 'exit',
         reason: e.reason,
@@ -93,20 +100,25 @@ export const sendCrashReports = async () => {
         at: e.at,
         trace: e.trace ?? undefined,
       })),
-      ...(js
-        ? [{ kind: 'js', reason: 'js-fatal', message: js.message, trace: js.stack, at: js.at }]
-        : []),
     ];
-    const until = Math.max(since, ...exits.map((e) => e.at));
 
-    if (reports.length) {
+    const headers = reports.length ? await getAuthHeaders() : undefined;
+    for (let start = 0; start < reports.length; start += REPORT_BATCH_SIZE) {
+      const end = start + REPORT_BATCH_SIZE;
+      const batch = reports.slice(start, end);
       await axios.post(
         `${API_URL}/api/app/crash-reports`,
-        { version: Constants.expoConfig?.version, reports },
-        { headers: await getAuthHeaders(), timeout: 15_000 }
+        { version: Constants.expoConfig?.version, reports: batch },
+        { headers, timeout: 15_000 }
       );
+      jsText = null;
+
+      // If timestamps tie across batches, wait until all reports at that time are accepted.
+      const last = batch.at(-1);
+      if (last?.kind === 'exit' && last.at !== reports[end]?.at) {
+        await AsyncStorage.setItem(REPORTED_UNTIL, String(last.at));
+      }
     }
-    await AsyncStorage.setItem(REPORTED_UNTIL, String(until));
   } catch {
     // Try again next launch, with the JS error put back.
     if (jsText) ExitReasons.rememberJsError(jsText);

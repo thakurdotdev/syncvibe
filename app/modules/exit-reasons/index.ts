@@ -7,7 +7,7 @@ export interface ExitRecord {
   importance: number;
   pssKb: number;
   rssKb: number;
-  /** An ANR's thread dump; null otherwise. */
+  /** An ANR thread dump or an uncaught Android exception stack, when available. */
   trace: string | null;
 }
 

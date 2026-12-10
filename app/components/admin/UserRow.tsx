@@ -43,7 +43,8 @@ export const UserRow = memo(function UserRow({
   const activity = user.lastActiveAt
     ? `Active ${formatAgo(user.lastActiveAt)} · ${platformName(user.lastActivePlatform)}`
     : 'No activity recorded';
-  const signup = signupLabel(user);
+  const signup =
+    user.signupMethod || user.signupPlatform ? `Joined · ${signupLabel(user)}` : signupLabel(user);
 
   return (
     <PressableScale
@@ -67,8 +68,10 @@ export const UserRow = memo(function UserRow({
         <Text style={[styles.detail, { color: colors.mutedForeground }]} numberOfLines={1}>
           {second}
         </Text>
-        <Text style={[styles.detail, { color: colors.mutedForeground }]}>{signup}</Text>
-        <Text style={[styles.detail, { color: colors.mutedForeground }]}>{activity}</Text>
+        <View style={styles.activity}>
+          <Text style={[styles.detail, { color: colors.foreground }]}>{activity}</Text>
+          <Text style={[styles.detail, { color: colors.mutedForeground }]}>{signup}</Text>
+        </View>
       </View>
     </PressableScale>
   );
@@ -77,13 +80,14 @@ export const UserRow = memo(function UserRow({
 const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 14,
+    alignItems: 'flex-start',
+    gap: 12,
     paddingHorizontal: 20,
     paddingVertical: 10,
   },
   text: { flex: 1, minWidth: 0 },
-  nameLine: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  nameLine: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 4 },
+  activity: { marginTop: 4 },
   name: { fontSize: 15.5, fontWeight: '500', flexShrink: 1 },
   detail: { fontSize: 12.5, marginTop: 1 },
   pill: { paddingHorizontal: 8, height: 20, borderRadius: 10, justifyContent: 'center' },

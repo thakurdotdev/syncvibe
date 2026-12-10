@@ -9,7 +9,7 @@ import {
   Message,
   User,
 } from '@/models/index';
-import { isOnline } from '@/socket/presence';
+import { presenceOf } from '@/socket/presence';
 import { invalid, notFound } from '../chat.errors';
 import type { ConversationDto } from '../chat.types';
 import { removeObject } from './attachment.storage';
@@ -53,6 +53,8 @@ interface ConversationRow {
   marked_unread: boolean;
   cleared_message_id: string;
   blocked: boolean;
+  presence_hidden: boolean;
+  peer_last_seen_at: Date | null;
   peer_id: number;
   peer_last_read: string;
   peer_last_read_at: Date | null;
@@ -82,6 +84,9 @@ const conversationQuery = (filter: string) => `
          me.cleared_message_id,
          EXISTS (SELECT 1 FROM chat_blocks b
                  WHERE b.blocker_id = me.user_id AND b.blocked_id = peer.user_id) AS blocked,
+         EXISTS (SELECT 1 FROM chat_blocks b
+                 WHERE b.blocker_id = peer.user_id AND b.blocked_id = me.user_id) AS presence_hidden,
+         seen.last_seen_at AS peer_last_seen_at,
          peer.user_id AS peer_id,
          peer.last_read_message_id AS peer_last_read,
          peer.last_read_at AS peer_last_read_at,
@@ -101,6 +106,7 @@ const conversationQuery = (filter: string) => `
   JOIN chat_conversations c ON c.id = me.conversation_id
   JOIN chat_members peer ON peer.conversation_id = c.id AND peer.user_id <> me.user_id
   JOIN users u ON u.userid = peer.user_id
+  LEFT JOIN chat_presence seen ON seen.user_id = peer.user_id
   WHERE me.user_id = :userId AND ${filter}
   ORDER BY me.pinned_at DESC NULLS LAST, COALESCE(c.last_message_at, c.created_at) DESC
   LIMIT ${MAX_CONVERSATIONS}`;
@@ -119,7 +125,9 @@ const toConversations = async (rows: ConversationRow[]): Promise<ConversationDto
       name: row.peer_name,
       username: row.peer_username,
       profilepic: row.peer_profilepic,
-      online: isOnline(row.peer_id),
+      ...(row.blocked || row.presence_hidden
+        ? { online: false, lastSeenAt: null }
+        : presenceOf(row.peer_id, row.peer_last_seen_at)),
     },
     lastMessage: row.latest_id ? (latestById.get(Number(row.latest_id)) ?? null) : null,
     lastMessageAt: row.last_message_at?.toISOString() ?? null,

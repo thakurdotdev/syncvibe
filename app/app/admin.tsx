@@ -1,8 +1,15 @@
-import { AnalyticsDetails, AnalyticsSummary, RangePicker } from '@/components/admin/Analytics';
-import { DashboardHeading, DayBars, StatGrid, StatTile } from '@/components/admin/Dashboard';
+import {
+  AnalyticsSummary,
+  ListeningQuality,
+  RangePicker,
+  Releases,
+  RoomActivity,
+} from '@/components/admin/Analytics';
+import { DayBars } from '@/components/admin/Dashboard';
+import { ListenerChart, ManageLinks, OverviewMetrics } from '@/components/admin/Overview';
 import { DECK_CLEARANCE } from '@/components/music/UnifiedBottomDeck';
-import { SettingsGroup, SettingsRow } from '@/components/profile/SettingsGroup';
 import { StackHeader } from '@/components/ui/AppHeader';
+import { Tabs, type TabItem } from '@/components/ui/tabs';
 import { useTheme } from '@/context/ThemeContext';
 import { adminApi, adminKeys, useAdminAccess, type AnalyticsRange } from '@/lib/admin';
 import useApi from '@/utils/hooks/useApi';
@@ -18,30 +25,66 @@ import {
   View,
 } from 'react-native';
 
-/** The admin portal's first screen: how SyncVibe is doing, and the way into each part. */
+type AdminTab = 'overview' | 'listening' | 'rooms' | 'releases';
+const ANALYTICS_TABS: TabItem<AdminTab>[] = [
+  { id: 'overview', label: 'Overview' },
+  { id: 'listening', label: 'Listening' },
+  { id: 'rooms', label: 'Rooms' },
+  { id: 'releases', label: 'Releases' },
+];
+
 export default function AdminScreen() {
   const { colors } = useTheme();
   const api = useApi();
   const { can, any } = useAdminAccess();
+  const [tab, setTab] = useState<AdminTab>('overview');
   const [range, setRange] = useState<AnalyticsRange>(7);
   const showDashboard = can('dashboard.view');
+  const showReleases = can('app.crashes');
+  const activeTab = showDashboard && (tab !== 'releases' || showReleases) ? tab : 'overview';
+  const showRange = activeTab === 'listening' || activeTab === 'rooms';
+  const days = showRange ? range : 7;
 
   const dashboard = useQuery({
-    queryKey: adminKeys.dashboard(range),
-    queryFn: () => adminApi.dashboard(api, range),
+    queryKey: adminKeys.dashboard(days),
+    queryFn: () => adminApi.dashboard(api, days),
     enabled: showDashboard,
-    staleTime: 30 * 1000,
+    staleTime: 30_000,
   });
 
   if (!any) return <Redirect href='/(tabs)/profile' />;
 
   const data = dashboard.data;
+  const analytics = data?.analytics;
+  const links = [
+    ...(can('users.view') ? [{ label: 'Users', onPress: () => router.push('/admin-users') }] : []),
+    ...(can('audit.view')
+      ? [{ label: 'Audit log', onPress: () => router.push('/admin-audit') }]
+      : []),
+    ...(showReleases
+      ? [{ label: 'Crash reports', onPress: () => router.push('/admin-crashes') }]
+      : []),
+  ];
 
   return (
     <View style={[styles.root, { backgroundColor: colors.background }]}>
       <StackHeader title='Admin' />
+      {showDashboard && (
+        <Tabs
+          tabs={showReleases ? ANALYTICS_TABS : ANALYTICS_TABS.slice(0, -1)}
+          activeTab={activeTab}
+          onTabChange={setTab}
+          variant='underlined'
+          size='sm'
+          scrollable={false}
+          containerStyle={[styles.tabs, { borderBottomColor: colors.hairline }]}
+          tabStyle={styles.tab}
+          activeTabStyle={{ borderBottomColor: colors.foreground }}
+          activeTextStyle={{ color: colors.foreground }}
+        />
+      )}
       <ScrollView
-        showsVerticalScrollIndicator={false}
+        key={activeTab}
         contentContainerStyle={[styles.content, { paddingBottom: DECK_CLEARANCE }]}
         refreshControl={
           showDashboard ? (
@@ -54,83 +97,44 @@ export default function AdminScreen() {
           ) : undefined
         }
       >
-        {showDashboard && <RangePicker range={range} onChange={setRange} />}
-        {showDashboard ? (
-          dashboard.isPending ? (
-            <ActivityIndicator color={colors.primary} style={styles.loader} />
-          ) : dashboard.isError ? (
-            <Text style={[styles.error, { color: colors.mutedForeground }]}>
-              {dashboard.error.message}. Pull down to try again.
-            </Text>
-          ) : data ? (
-            data.analytics && <AnalyticsSummary data={data.analytics} />
-          ) : null
-        ) : null}
-
-        <SettingsGroup title='Manage' card>
-          {can('users.view') ? (
-            <SettingsRow
-              icon='users'
-              label='Users'
-              detail='Search, activity and account actions'
-              onPress={() => router.push('/admin-users')}
+        {showRange && <RangePicker range={range} onChange={setRange} />}
+        {showDashboard && dashboard.isPending && (
+          <ActivityIndicator style={styles.loader} color={colors.primary} />
+        )}
+        {showDashboard && dashboard.isError && !data && (
+          <Text style={[styles.message, { color: colors.mutedForeground }]}>
+            {dashboard.error.message}. Pull down to try again.
+          </Text>
+        )}
+        {showDashboard && data && activeTab !== 'overview' && !analytics && (
+          <Text style={[styles.message, { color: colors.mutedForeground }]}>
+            Analytics are unavailable. Pull down to refresh.
+          </Text>
+        )}
+        {activeTab === 'overview' && (
+          <>
+            {showDashboard && data && <OverviewMetrics data={data} showReports={showReleases} />}
+            <ManageLinks
+              links={links}
+              accountStatus={
+                showDashboard && data
+                  ? `${(data.users.total - data.users.verified).toLocaleString()} unverified · ${data.users.suspended.toLocaleString()} suspended`
+                  : undefined
+              }
             />
-          ) : null}
-          {can('audit.view') ? (
-            <SettingsRow
-              icon='book-open'
-              label='Audit log'
-              detail='Every action taken here, and why'
-              onPress={() => router.push('/admin-audit')}
-            />
-          ) : null}
-          {can('app.crashes') ? (
-            <SettingsRow
-              icon='alert-triangle'
-              label='Crash reports'
-              detail='How the app closed when it wasn’t asked to'
-              onPress={() => router.push('/admin-crashes')}
-            />
-          ) : null}
-        </SettingsGroup>
-        {showDashboard && data && !dashboard.isError && (
-          <View style={styles.section}>
+          </>
+        )}
+        {activeTab === 'listening' && data && analytics && (
+          <>
+            <ListenerChart days={data.listenersByDay} />
+            <AnalyticsSummary data={analytics} />
+            <ListeningQuality items={analytics.listeningQuality} />
             <DayBars title='Sign-ups' days={data.signupsByDay} />
-            <DayBars title='Daily listeners' days={data.listenersByDay} showTotal={false} />
-            {data.analytics && <AnalyticsDetails data={data.analytics} />}
-            <DashboardHeading>
-              {data.analytics ? 'Overview · today in UTC' : 'Overview'}
-            </DashboardHeading>
-            <StatGrid>
-              <StatTile
-                label='People'
-                value={data.users.total}
-                detail={`${data.users.newThisWeek} new in 7 days`}
-              />
-              <StatTile label='Online now' value={data.onlineNow} />
-              <StatTile
-                label={data.analytics ? 'Listened today' : 'Listened · last 24h'}
-                value={data.listening.listenersToday}
-                detail={`${data.listening.listenersThisWeek} in 7 days`}
-              />
-              <StatTile
-                label={data.analytics ? 'Plays today' : 'Plays · last 24h'}
-                value={data.listening.playsToday}
-                detail={`${data.listening.playsThisWeek.toLocaleString()} in 7 days`}
-              />
-              <StatTile
-                label={data.analytics ? 'Messages today' : 'Messages · last 24h'}
-                value={data.messagesToday}
-              />
-              <StatTile label='Exit reports' value={data.crashesThisWeek} detail='last 7 days' />
-              <StatTile
-                label='Unverified'
-                value={data.users.total - data.users.verified}
-                detail='email not confirmed'
-              />
-              <StatTile label='Suspended' value={data.users.suspended} />
-            </StatGrid>
-          </View>
+          </>
+        )}
+        {activeTab === 'rooms' && analytics && <RoomActivity rooms={analytics.rooms} />}
+        {activeTab === 'releases' && analytics && showReleases && (
+          <Releases releases={analytics.releases ?? []} />
         )}
       </ScrollView>
     </View>
@@ -139,8 +143,14 @@ export default function AdminScreen() {
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  content: { paddingTop: 8, gap: 28 },
-  section: { gap: 12 },
-  loader: { paddingVertical: 40 },
-  error: { fontSize: 14, paddingHorizontal: 20, paddingVertical: 24, textAlign: 'center' },
+  tabs: {
+    gap: 0,
+    marginVertical: 0,
+    paddingHorizontal: 16,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  tab: { flex: 1, paddingHorizontal: 2, minHeight: 44 },
+  content: { paddingTop: 14, gap: 16 },
+  loader: { paddingVertical: 32 },
+  message: { paddingHorizontal: 20, paddingVertical: 24, textAlign: 'center' },
 });

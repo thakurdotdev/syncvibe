@@ -159,7 +159,10 @@ const ChatWithUser = () => {
   const conversation = useChatStore(selectConversation(activeId));
   const thread = useChatStore(selectThread(activeId));
   const isOnline = useChatStore((s) =>
-    Boolean(conversation && s.presence[conversation.peer.userid])
+    Boolean(conversation && !conversation.blocked && s.presence[conversation.peer.userid]?.online)
+  );
+  const lastSeenAt = useChatStore((s) =>
+    conversation && !conversation.blocked ? s.presence[conversation.peer.userid]?.lastSeenAt : null
   );
   const isTyping = useChatStore((s) => Boolean(activeId && s.typing[activeId]));
   const starredIds = useChatStore((s) => s.starred);
@@ -935,6 +938,7 @@ const ChatWithUser = () => {
         user={conversation?.peer}
         isOnline={isOnline}
         isTyping={isTyping}
+        lastSeenAt={lastSeenAt}
         listening={listening}
       />
       <PinnedBar pins={pins} meId={meId} onJump={jumpTo} />

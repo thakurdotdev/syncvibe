@@ -1,7 +1,7 @@
 import type { Server, Socket } from 'socket.io';
 import { Op } from 'sequelize';
 import { emitToUsers, userRoom } from '@/features/chat/chat.realtime';
-import { ChatBlock, ConversationMember } from '@/models/index';
+import { ChatBlock, ChatPresence, ConversationMember } from '@/models/index';
 import { getIO } from '@/utils/socket-emitter';
 
 /**
@@ -19,8 +19,21 @@ const DELIBERATE = new Set(['client namespace disconnect', 'server namespace dis
 
 const online = new Set<number>();
 const goingOffline = new Map<number, NodeJS.Timeout>();
+// While a write is in flight, a conversation opened over HTTP can already show the transition.
+const pendingLastSeen = new Map<number, Date>();
+const pendingAnnouncement = new Map<number, Set<number>>();
+const pendingPairRefresh = new Map<string, symbol>();
+const pairKey = (a: number, b: number) => `${Math.min(a, b)}:${Math.max(a, b)}`;
 
 export const isOnline = (userId: number): boolean => online.has(userId);
+
+export const presenceOf = (userId: number, stored: Date | null) => {
+  const online = isOnline(userId);
+  return {
+    online,
+    lastSeenAt: online ? null : ((pendingLastSeen.get(userId) ?? stored)?.toISOString() ?? null),
+  };
+};
 
 /** Whether any device of the user is connected. */
 export const hasLiveConnection = (userId: number | string): boolean => {
@@ -58,10 +71,73 @@ const partnerIdsOf = async (userId: number): Promise<number[]> => {
   return ids.filter((id) => !hidden.has(id));
 };
 
-const announce = (userId: number, isOnlineNow: boolean) => {
-  partnerIdsOf(userId)
-    .then((partners) => emitToUsers(partners, 'presence:update', { userId, online: isOnlineNow }))
-    .catch((error) => console.error('Announcing presence failed:', error));
+const announce = (userId: number, lastSeenAt: Date | null = null) => {
+  const excluded = new Set<number>();
+  pendingAnnouncement.set(userId, excluded);
+  void partnerIdsOf(userId)
+    .then((partners) => {
+      if (pendingAnnouncement.get(userId) !== excluded) return;
+      emitToUsers(
+        partners.filter((id) => !excluded.has(id)),
+        'presence:update',
+        {
+          userId,
+          ...presenceOf(userId, lastSeenAt),
+        }
+      );
+    })
+    .catch((error) => console.error('Announcing presence failed:', error))
+    .finally(() => {
+      if (pendingAnnouncement.get(userId) === excluded) pendingAnnouncement.delete(userId);
+    });
+};
+
+const saveLastSeen = async (userId: number, at: Date) => {
+  const [, created] = await ChatPresence.findOrCreate({
+    where: { userId },
+    defaults: { userId, lastSeenAt: at },
+  });
+  if (!created) {
+    await ChatPresence.update(
+      { lastSeenAt: at },
+      { where: { userId, lastSeenAt: { [Op.lt]: at } } }
+    );
+  }
+};
+
+export const hidePresenceBetween = (a: number, b: number): void => {
+  // An in-flight partner query may have read the block list before this change.
+  pendingAnnouncement.get(a)?.add(b);
+  pendingAnnouncement.get(b)?.add(a);
+  pendingPairRefresh.delete(pairKey(a, b));
+  emitToUsers([a], 'presence:update', { userId: b, online: false, lastSeenAt: null });
+  emitToUsers([b], 'presence:update', { userId: a, online: false, lastSeenAt: null });
+};
+
+export const refreshPresenceBetween = async (a: number, b: number): Promise<void> => {
+  const key = pairKey(a, b);
+  const refresh = Symbol();
+  pendingPairRefresh.set(key, refresh);
+  try {
+    const rows = await ChatPresence.findAll({ where: { userId: [a, b] } });
+    if (
+      await ChatBlock.count({
+        where: {
+          [Op.or]: [
+            { blockerId: a, blockedId: b },
+            { blockerId: b, blockedId: a },
+          ],
+        },
+      })
+    )
+      return;
+    if (pendingPairRefresh.get(key) !== refresh) return;
+    const lastSeen = new Map(rows.map((row) => [row.userId, row.lastSeenAt]));
+    emitToUsers([a], 'presence:update', { userId: b, ...presenceOf(b, lastSeen.get(b) ?? null) });
+    emitToUsers([b], 'presence:update', { userId: a, ...presenceOf(a, lastSeen.get(a) ?? null) });
+  } finally {
+    if (pendingPairRefresh.get(key) === refresh) pendingPairRefresh.delete(key);
+  }
 };
 
 /**
@@ -82,25 +158,32 @@ const cancelGoingOffline = (userId: number) => {
   goingOffline.delete(userId);
 };
 
-const goOffline = (io: Server, userId: number) => {
+const goOffline = (io: Server, userId: number, at: Date) => {
   cancelGoingOffline(userId);
   if (hasActiveSocket(io, userId) || !online.has(userId)) return;
   online.delete(userId);
-  announce(userId, false);
+  pendingLastSeen.set(userId, at);
+  announce(userId, at);
+  void saveLastSeen(userId, at)
+    .catch((error) => console.error('Saving chat presence failed:', error))
+    .finally(() => {
+      if (pendingLastSeen.get(userId) === at) pendingLastSeen.delete(userId);
+    });
 };
 
 export const presenceConnected = (userId: number): void => {
   cancelGoingOffline(userId);
   if (online.has(userId)) return;
   online.add(userId);
-  announce(userId, true);
+  announce(userId);
 };
 
 /** The app on this socket came to the front or went to the background. */
 export const presenceActive = (io: Server, socket: Socket, userId: number, active: boolean) => {
+  if (socket.data.active === active) return;
   socket.data.active = active;
   if (active) presenceConnected(userId);
-  else goOffline(io, userId);
+  else goOffline(io, userId, new Date());
 };
 
 export const presenceDisconnected = (
@@ -109,14 +192,15 @@ export const presenceDisconnected = (
   userId: number,
   reason: string
 ): void => {
-  if (hasActiveSocket(io, userId, socket)) return;
-  if (DELIBERATE.has(reason) || socket.data.active === false) {
-    goOffline(io, userId);
+  if (socket.data.active === false || hasActiveSocket(io, userId, socket)) return;
+  const at = new Date();
+  if (DELIBERATE.has(reason)) {
+    goOffline(io, userId, at);
     return;
   }
   if (goingOffline.has(userId)) return;
   goingOffline.set(
     userId,
-    setTimeout(() => goOffline(io, userId), RECONNECT_GRACE_MS)
+    setTimeout(() => goOffline(io, userId, at), RECONNECT_GRACE_MS)
   );
 };

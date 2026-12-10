@@ -1,5 +1,3 @@
-import PressableScale from '@/components/ui/PressableScale';
-import { BUTTON_PRESS_SCALE } from '@/lib/motion';
 import { useTheme } from '@/context/ThemeContext';
 import type { DayCount } from '@/lib/admin';
 import { fonts } from '@/theme/typography';
@@ -11,22 +9,17 @@ export const StatTile = memo(function StatTile({
   label,
   value,
   detail,
-  onPress,
 }: {
   label: string;
   value: number | string;
   detail?: string;
-  onPress?: () => void;
 }) {
   const { colors } = useTheme();
-  const Container = onPress ? PressableScale : View;
   return (
-    <Container
+    <View
       style={[styles.tile, { backgroundColor: colors.card }]}
       accessible
-      accessibilityRole={onPress ? 'button' : undefined}
       accessibilityLabel={`${label}: ${value}${detail ? `, ${detail}` : ''}`}
-      {...(onPress ? { onPress, scaleTo: BUTTON_PRESS_SCALE } : {})}
     >
       <Text style={[styles.tileLabel, { color: colors.mutedForeground }]} numberOfLines={1}>
         {label}
@@ -39,7 +32,7 @@ export const StatTile = memo(function StatTile({
           {detail}
         </Text>
       ) : null}
-    </Container>
+    </View>
   );
 });
 
@@ -59,15 +52,7 @@ export function DashboardHeading({ children }: { children: string }) {
 const BAR_AREA = 72;
 
 /** A count per day as bars, oldest on the left, with the total and the last day's count. */
-export const DayBars = memo(function DayBars({
-  title,
-  days,
-  showTotal = true,
-}: {
-  title: string;
-  days: DayCount[];
-  showTotal?: boolean;
-}) {
+export const DayBars = memo(function DayBars({ title, days }: { title: string; days: DayCount[] }) {
   const { colors } = useTheme();
   const max = Math.max(1, ...days.map((d) => d.count));
   const total = days.reduce((sum, d) => sum + d.count, 0);
@@ -82,16 +67,12 @@ export const DayBars = memo(function DayBars({
     <View
       style={[styles.chart, { backgroundColor: colors.card }]}
       accessible
-      accessibilityLabel={
-        showTotal
-          ? `${title}: ${total} over ${days.length} days`
-          : `${title}: ${days.at(-1)?.count ?? 0} today`
-      }
+      accessibilityLabel={`${title}: ${total} over ${days.length} days`}
     >
       <View style={styles.chartHead}>
         <Text style={[styles.chartTitle, { color: colors.foreground }]}>{title}</Text>
         <Text style={[styles.chartTotal, { color: colors.mutedForeground }]}>
-          {showTotal ? `${total.toLocaleString()} in ${days.length} days` : `${days.length} days`}
+          {`${total.toLocaleString()} in ${days.length} days`}
         </Text>
       </View>
       <View style={[styles.bars, days.length > 14 && styles.denseBars]}>

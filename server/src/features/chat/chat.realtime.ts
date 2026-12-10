@@ -9,7 +9,7 @@ import { getIO } from '@/utils/socket-emitter';
  *   chat:message:deleted  { conversationId, messageId, lastMessage }
  *   chat:receipt          ReceiptDto                   someone's read / delivered position moved
  *   chat:typing           { conversationId, userId, typing }
- *   presence:update       { userId, online }
+ *   presence:update       { userId, online, lastSeenAt }
  *   chat:settings         { conversationId, muted?, blocked?,    to your own devices: from
  *                           pinnedAt?, archived?,               another one, you changed the
  *                           markedUnread?, clearedMessageId? }  chat's settings or its place

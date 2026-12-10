@@ -76,6 +76,7 @@ export const ChatProvider = ({ children }) => {
     const newSocket = io(import.meta.env.VITE_API_URL, {
       transports: ['websocket', 'polling'],
       withCredentials: true,
+      auth: (send) => send({ active: document.visibilityState === 'visible' }),
       reconnection: true,
       reconnectionAttempts: Infinity,
       reconnectionDelay: 1000,
@@ -85,7 +86,16 @@ export const ChatProvider = ({ children }) => {
     socketRef.current = newSocket;
 
     // Music rooms wait for the answer to this before they join.
-    newSocket.on('connect', () => newSocket.emit('setup', { userid: userId }));
+    const reportActive = () => {
+      if (newSocket.connected) {
+        newSocket.emit('presence:active', { active: document.visibilityState === 'visible' });
+      }
+    };
+    newSocket.on('connect', () => {
+      newSocket.emit('setup', { userid: userId });
+      reportActive();
+    });
+    document.addEventListener('visibilitychange', reportActive);
 
     const unbindChat = bindChatSocket(newSocket, { userId, onIncoming: notify });
     const unbindCalls = bindCallSocket(newSocket);
@@ -94,6 +104,7 @@ export const ChatProvider = ({ children }) => {
     setSocket(newSocket);
 
     return () => {
+      document.removeEventListener('visibilitychange', reportActive);
       unbindChat();
       unbindPlayer();
       // Before the socket closes, so a call in progress can still be hung up.

@@ -4,11 +4,18 @@ import android.app.ActivityManager
 import android.app.ApplicationExitInfo
 import android.content.Context
 import android.os.Build
+import android.os.Process
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import java.util.concurrent.atomic.AtomicBoolean
 
 private const val PREFS = "syncvibe.exit-reasons"
 private const val JS_ERROR = "js-error"
+private const val ANDROID_CRASH_PID = "android-crash-pid"
+private const val ANDROID_CRASH_AT = "android-crash-at"
+private const val ANDROID_CRASH_TRACE = "android-crash-trace"
+private const val CRASH_MATCH_WINDOW_MS = 60_000L
+private val crashHandlerInstalled = AtomicBoolean(false)
 /** Enough of an ANR's thread dump to see where the main thread was stuck. */
 private const val MAX_TRACE_CHARS = 12_000
 
@@ -20,6 +27,10 @@ private const val MAX_TRACE_CHARS = 12_000
 class ExitReasonsModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("ExitReasons")
+
+    OnCreate {
+      appContext.reactContext?.applicationContext?.let(::installCrashHandler)
+    }
 
     AsyncFunction("recent") { since: Double ->
       if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return@AsyncFunction emptyList<Map<String, Any?>>()
@@ -35,7 +46,11 @@ class ExitReasonsModule : Module() {
             "importance" to info.importance,
             "pssKb" to info.pss.toDouble(),
             "rssKb" to info.rss.toDouble(),
-            "trace" to anrTrace(info),
+            "trace" to when (info.reason) {
+              ApplicationExitInfo.REASON_CRASH -> androidCrashTrace(context, info)
+              ApplicationExitInfo.REASON_ANR -> anrTrace(info)
+              else -> null
+            },
           )
         }
     }
@@ -54,6 +69,44 @@ class ExitReasonsModule : Module() {
   }
 
   private fun prefs() = appContext.reactContext?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+  private fun installCrashHandler(context: Context) {
+    val previous = Thread.getDefaultUncaughtExceptionHandler() ?: return
+    if (!crashHandlerInstalled.compareAndSet(false, true)) return
+    val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+      try {
+        // Exception messages can contain app data. Keep only class names and stack frames.
+        val trace = buildString {
+          var cause: Throwable? = error
+          for (depth in 0 until 5) {
+            val current = cause ?: break
+            if (depth > 0) append("Caused by: ")
+            appendLine(current.javaClass.name)
+            for (frame in current.stackTrace.take(16)) appendLine("    at $frame")
+            cause = current.cause
+          }
+        }.take(MAX_TRACE_CHARS)
+        prefs.edit()
+          .putInt(ANDROID_CRASH_PID, Process.myPid())
+          .putLong(ANDROID_CRASH_AT, System.currentTimeMillis())
+          .putString(ANDROID_CRASH_TRACE, trace)
+          .commit()
+      } catch (_: Throwable) {
+        // Android still needs to handle the original exception if saving fails.
+      } finally {
+        previous.uncaughtException(thread, error)
+      }
+    }
+  }
+
+  private fun androidCrashTrace(context: Context, info: ApplicationExitInfo): String? {
+    val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    if (info.pid != prefs.getInt(ANDROID_CRASH_PID, -1)) return null
+    val elapsed = info.timestamp - prefs.getLong(ANDROID_CRASH_AT, 0)
+    if (elapsed !in 0..CRASH_MATCH_WINDOW_MS) return null
+    return prefs.getString(ANDROID_CRASH_TRACE, null)
+  }
 
   /** An ANR comes with a text thread dump; a native crash's trace is binary, so it's left out. */
   private fun anrTrace(info: ApplicationExitInfo): String? {

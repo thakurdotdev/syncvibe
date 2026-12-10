@@ -19,7 +19,7 @@ export const useChatSummary = (limit = 6) => {
         peer: c.peer,
         unreadCount: c.unreadCount,
         isTyping: Boolean(typing[c.id]),
-        isOnline: Boolean(presence[c.peer.userid]),
+        isOnline: !c.blocked && Boolean(presence[c.peer.userid]?.online),
         index,
       }))
       .sort((a, b) => score(b) - score(a) || a.index - b.index)

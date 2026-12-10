@@ -1,4 +1,4 @@
-import { AlertCircle, Check, CheckCheck, Clock, Forward, Pin, Star } from 'lucide-react';
+import { AlertCircle, Forward, Pin, Star } from 'lucide-react';
 import { memo, useRef } from 'react';
 import { replyLabel } from '@/lib/attachments';
 import { splitLinks } from '@/lib/links';
@@ -7,22 +7,13 @@ import { cn } from '@/lib/utils';
 import AttachmentView from './AttachmentView';
 import { formatTime } from './ChatDateUtils';
 import MessageActions from './MessageActions';
+import { MessageReceipt } from './MessageReceipt';
 import RoomInviteMessage from './RoomInviteMessage';
 import SongMessage from './SongMessage';
 
 /** Two taps this close together on a touch screen are a double tap: the message gets a ❤️. */
 const DOUBLE_TAP_MS = 300;
 const HEART = '❤️';
-
-const STATUS_LABEL = { sending: 'Sending', sent: 'Sent', delivered: 'Delivered', read: 'Read' };
-
-const StatusIcon = ({ status }) => {
-  if (status === 'sending') return <Clock className='h-3 w-3 animate-pulse' />;
-  if (status === 'sent') return <Check size={14} className='text-muted-foreground/70' />;
-  if (status === 'delivered') return <CheckCheck size={15} className='text-muted-foreground' />;
-  if (status === 'read') return <CheckCheck size={15} strokeWidth={2.4} className='text-receipt' />;
-  return null;
-};
 
 /** The message this one answers, quoted above it. Clicking goes to the original. */
 const ReplyQuote = ({ replyTo, isOwn, authorName, onJump }) => (
@@ -297,15 +288,7 @@ const MessageBubble = ({
               )}
               {message.editedAt && <span>Edited ·</span>}
               <span className='tabular-nums'>{formatTime(message.createdAt)}</span>
-              {isOwn && status && (
-                <span
-                  title={STATUS_LABEL[status]}
-                  aria-label={STATUS_LABEL[status]}
-                  className='flex items-center'
-                >
-                  <StatusIcon status={status} />
-                </span>
-              )}
+              {isOwn && status && <MessageReceipt status={status} />}
             </div>
           )
         )}

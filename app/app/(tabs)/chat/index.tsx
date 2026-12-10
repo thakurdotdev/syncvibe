@@ -153,7 +153,7 @@ const ChatListScreen: React.FC = () => {
       <ConversationRow
         conversation={item}
         meId={meId}
-        isOnline={Boolean(presence[item.peer.userid])}
+        isOnline={!item.blocked && Boolean(presence[item.peer.userid]?.online)}
         isTyping={Boolean(typing[item.id])}
         draft={drafts[item.id]}
         highlighted={sheetOpen && held?.id === item.id}

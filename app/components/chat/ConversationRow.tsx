@@ -1,6 +1,6 @@
 import { loadThread } from '@/lib/chat';
 import { openConversation } from '@/lib/chatScreen';
-import { previewOf, type Conversation } from '@/stores/chatStore';
+import { messageStatus, previewOf, type Conversation } from '@/stores/chatStore';
 import { memo, useCallback } from 'react';
 import ChatListItem from './ChatListItem';
 
@@ -32,10 +32,17 @@ const ConversationRow = memo(function ConversationRow({
   // Starts loading the messages while the finger is still down.
   const preload = useCallback(() => void loadThread(id), [id]);
   const hold = useCallback(() => onLongPress(conversation), [onLongPress, conversation]);
+  const latest = conversation.lastMessage;
+  const receipt =
+    latest && latest.senderId === meId && latest.type !== 'call'
+      ? messageStatus(latest, conversation)
+      : undefined;
+
   return (
     <ChatListItem
       user={conversation.peer}
-      lastMessage={previewOf(conversation.lastMessage, meId)}
+      lastMessage={previewOf(latest, meId)}
+      receipt={receipt}
       updatedAt={conversation.lastMessageAt ?? undefined}
       isOnline={isOnline}
       isTyping={isTyping}

@@ -12,6 +12,7 @@ import {
   Video,
 } from 'lucide-react';
 import { useState } from 'react';
+import { formatLastSeen } from './ChatDateUtils';
 import { getProfileCloudinaryUrl } from '@/Utils/Cloudinary';
 import {
   AlertDialog,
@@ -43,6 +44,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip';
 const ChatHeader = ({
   peer,
   online,
+  lastSeenAt,
   typing,
   listening,
   onBack,
@@ -88,7 +90,7 @@ const ChatHeader = ({
 
         <div className='flex min-w-0 flex-col justify-center'>
           <div className='truncate text-base font-medium text-foreground'>{peer?.name}</div>
-          <div className='h-4 text-xs text-muted-foreground' aria-live='polite'>
+          <div className='h-4 truncate text-xs text-muted-foreground' aria-live='polite'>
             {typing ? (
               <span className='font-medium text-foreground'>typing…</span>
             ) : listening ? (
@@ -98,7 +100,9 @@ const ChatHeader = ({
               </span>
             ) : online ? (
               'Online'
-            ) : null}
+            ) : (
+              formatLastSeen(lastSeenAt)
+            )}
           </div>
         </div>
       </button>

@@ -91,6 +91,7 @@ export interface Peer {
   username: string;
   profilepic: string | null;
   online: boolean;
+  lastSeenAt?: string | null;
 }
 
 export interface Conversation {
@@ -150,6 +151,8 @@ export interface MessagePage {
 
 export type MessageStatus = 'sending' | 'failed' | 'sent' | 'delivered' | 'read';
 
+type Presence = Record<number, { online: boolean; lastSeenAt: string | null }>;
+
 interface ChatData {
   meId: number | null;
   conversations: Conversation[];
@@ -157,8 +160,8 @@ interface ChatData {
   /** The conversation on screen, if any. */
   activeId: number | null;
   threads: Record<number, Thread>;
-  /** userId → online */
-  presence: Record<number, boolean>;
+  /** userId → live presence, kept off disk */
+  presence: Presence;
   /** conversationId → the other person is typing */
   typing: Record<number, boolean>;
   /** clientId → how much of a file being sent has been uploaded, 0 to 1 */
@@ -178,7 +181,7 @@ interface ChatActions {
   reset: () => void;
   setMe: (meId: number | null) => void;
   setActive: (activeId: number | null) => void;
-  setConversations: (list: Conversation[]) => void;
+  setConversations: (list: Conversation[], before?: Presence) => void;
   /**
    * What the phone kept from last time (lib/chatCache). Only fills what the server hasn't
    * answered yet: its list and messages always win.
@@ -187,7 +190,7 @@ interface ChatActions {
     conversations: Conversation[],
     threads: Record<number, { messages: ChatMessage[]; hasMore: boolean }>
   ) => void;
-  upsertConversation: (conversation: Conversation) => void;
+  upsertConversation: (conversation: Conversation, before?: Presence) => void;
   setThreadStatus: (conversationId: number, patch: Partial<Thread>) => void;
   setLatestPage: (conversationId: number, page: MessagePage) => void;
   addOlderPage: (conversationId: number, page: MessagePage) => void;
@@ -222,7 +225,7 @@ interface ChatActions {
   /** Muted, blocked, pinned, archived or marked unread, here or on another of your devices. */
   setConversationSettings: (conversationId: number, settings: ConversationSettings) => void;
   setTyping: (conversationId: number, typing: boolean) => void;
-  setPresence: (userId: number, online: boolean) => void;
+  setPresence: (userId: number, online: boolean, lastSeenAt?: string | null) => void;
 }
 
 export type ChatState = ChatData & ChatActions;
@@ -236,6 +239,26 @@ const pinTime = (conversation: Conversation) =>
   conversation.pinnedAt ? Date.parse(conversation.pinnedAt) || 1 : 0;
 
 /** Pinned first, the latest pinned on top; then the most recent. The server sorts the same. */
+const presenceOfPeer = (peer: Peer) => ({
+  online: peer.online,
+  lastSeenAt: peer.lastSeenAt ?? null,
+});
+
+const mergePeerReceipt = (fresh: Conversation, current?: Conversation): Conversation => {
+  if (!current) return fresh;
+  const read = Math.max(fresh.peerLastReadMessageId, current.peerLastReadMessageId);
+  const delivered = Math.max(fresh.peerLastDeliveredMessageId, current.peerLastDeliveredMessageId);
+  if (read === fresh.peerLastReadMessageId && delivered === fresh.peerLastDeliveredMessageId)
+    return fresh;
+  return {
+    ...fresh,
+    peerLastReadMessageId: read,
+    peerLastReadAt:
+      read > fresh.peerLastReadMessageId ? current.peerLastReadAt : fresh.peerLastReadAt,
+    peerLastDeliveredMessageId: delivered,
+  };
+};
+
 const sortConversations = (list: Conversation[]) =>
   [...list].sort((a, b) => pinTime(b) - pinTime(a) || activityTime(b) - activityTime(a));
 
@@ -370,20 +393,26 @@ export const useChatStore = create<ChatState>((set, get) => ({
       };
     }),
 
-  setConversations: (list) =>
+  setConversations: (list, before) =>
     set((state) => {
       // A conversation that was only just opened has no messages, so the server leaves it out.
       const opened = state.conversations.filter(
         (c) => !c.lastMessage && !list.some((fresh) => fresh.id === c.id)
       );
+      // A live event (including a block) can arrive while the list is loading.
       const presence = { ...state.presence };
-      for (const c of list) presence[c.peer.userid] = c.peer.online;
+      for (const { peer } of list) {
+        if (!before || before[peer.userid] === presence[peer.userid]) {
+          presence[peer.userid] = presenceOfPeer(peer);
+        }
+      }
       // Unchanged conversations keep their object, so a refresh (every reconnect) redraws only
       // the rows that changed.
       const held = new Map(state.conversations.map((c) => [c.id, c]));
       const fresh = list.map((c) => {
         const before = held.get(c.id);
-        return before && JSON.stringify(before) === JSON.stringify(c) ? before : c;
+        const merged = mergePeerReceipt(c, before);
+        return before && JSON.stringify(before) === JSON.stringify(merged) ? before : merged;
       });
       // Deleted on another device while this one wasn't listening.
       let threads = state.threads;
@@ -396,13 +425,19 @@ export const useChatStore = create<ChatState>((set, get) => ({
       };
     }),
 
-  upsertConversation: (conversation) =>
+  upsertConversation: (conversation, before) =>
     set((state) => ({
       conversations: sortConversations([
-        conversation,
+        mergePeerReceipt(
+          conversation,
+          state.conversations.find((c) => c.id === conversation.id)
+        ),
         ...state.conversations.filter((c) => c.id !== conversation.id),
       ]),
-      presence: { ...state.presence, [conversation.peer.userid]: conversation.peer.online },
+      presence:
+        !before || before[conversation.peer.userid] === state.presence[conversation.peer.userid]
+          ? { ...state.presence, [conversation.peer.userid]: presenceOfPeer(conversation.peer) }
+          : state.presence,
     })),
 
   setThreadStatus: (conversationId, patch) =>
@@ -624,7 +659,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
           if (receipt.userId !== state.meId) {
             return {
               peerLastReadMessageId: Math.max(c.peerLastReadMessageId, receipt.lastReadMessageId),
-              peerLastReadAt: receipt.lastReadAt ?? c.peerLastReadAt,
+              peerLastReadAt:
+                receipt.lastReadMessageId >= c.peerLastReadMessageId
+                  ? (receipt.lastReadAt ?? c.peerLastReadAt)
+                  : c.peerLastReadAt,
               peerLastDeliveredMessageId: Math.max(
                 c.peerLastDeliveredMessageId,
                 receipt.lastDeliveredMessageId
@@ -695,8 +733,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
   setTyping: (conversationId, typing) =>
     set((state) => ({ typing: { ...state.typing, [conversationId]: typing } })),
 
-  setPresence: (userId, online) =>
-    set((state) => ({ presence: { ...state.presence, [userId]: online } })),
+  setPresence: (userId, online, lastSeenAt) =>
+    set((state) => ({
+      presence: { ...state.presence, [userId]: { online, lastSeenAt: lastSeenAt ?? null } },
+    })),
 }));
 
 // ── What screens read ───────────────────────────────────────────────────────
