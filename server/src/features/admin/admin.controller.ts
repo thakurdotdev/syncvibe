@@ -52,8 +52,9 @@ export const getAdminMe = handle('Couldn’t load your admin access', async (req
   res.json({ role: roleOf(req.user), permissions: permissionsOf(req.user) });
 });
 
-export const getDashboardStats = handle('Couldn’t load the dashboard', async (_req, res) => {
-  res.json(await getDashboard());
+export const getDashboardStats = handle('Couldn’t load the dashboard', async (req, res) => {
+  const range = req.query.days === '7' ? 7 : req.query.days === '30' ? 30 : undefined;
+  res.json(await getDashboard(range, hasPermission(req.user, 'app.crashes')));
 });
 
 export const getUsers = handle('Couldn’t load users', async (req, res) => {
@@ -134,7 +135,34 @@ export const getAuditLog = handle('Couldn’t load the audit log', async (req, r
 
 export const getCrashes = handle('Couldn’t load crash reports', async (req, res) => {
   const userId = req.query.userId ? parseUserId(req.query.userId) : undefined;
-  res.json(await listCrashes({ beforeId: parseBeforeId(req.query.before), userId }));
+  const { version, signature } = req.query;
+  const start = parseBefore(req.query.start);
+  const end = parseBefore(req.query.end);
+  if (version !== undefined && (typeof version !== 'string' || !version || version.length > 50)) {
+    throw new AdminError('Invalid app version');
+  }
+  if (
+    signature !== undefined &&
+    (typeof signature !== 'string' || !/^[a-f0-9]{32}$/.test(signature))
+  ) {
+    throw new AdminError('Invalid crash group');
+  }
+  if (
+    (req.query.start !== undefined || req.query.end !== undefined) &&
+    (!start || !end || end <= start || end.getTime() - start.getTime() > 7 * 86400000)
+  ) {
+    throw new AdminError('Invalid release window');
+  }
+  res.json(
+    await listCrashes({
+      beforeId: parseBeforeId(req.query.before),
+      userId,
+      version,
+      signature,
+      start,
+      end,
+    })
+  );
 });
 
 export const getCrashDetail = handle('Couldn’t load this crash report', async (req, res) => {

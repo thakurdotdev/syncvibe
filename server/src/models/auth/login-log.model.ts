@@ -15,6 +15,7 @@ class LoginLog extends Model<InferAttributes<LoginLog>, InferCreationAttributes<
   declare os: string;
   declare location: string | null;
   declare userid: number;
+  declare platform: CreationOptional<'app' | 'web' | null>;
   declare createdAt: CreationOptional<Date>;
   declare updatedAt: CreationOptional<Date>;
 }
@@ -51,6 +52,7 @@ LoginLog.init(
       references: { model: 'users', key: 'userid' },
       allowNull: false,
     },
+    platform: { type: DataTypes.STRING(8), allowNull: true },
     createdAt: DataTypes.DATE,
     updatedAt: DataTypes.DATE,
   },

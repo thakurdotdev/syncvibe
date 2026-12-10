@@ -33,13 +33,19 @@ import { setMessagePinned } from '@/features/chat/services/pin.service';
  * What the server sends back to everyone is listed in features/chat/chat.realtime.
  */
 
-type Command = (userId: number, payload: Record<string, unknown>) => Promise<object>;
+type Command = (
+  userId: number,
+  payload: Record<string, unknown>,
+  identity: SocketIdentity
+) => Promise<object>;
 
 const COMMANDS: Record<string, Command> = {
-  'chat:send': async (userId, payload) => ({ message: await sendMessage(userId, payload) }),
+  'chat:send': async (userId, payload, { platform }) => ({
+    message: await sendMessage(userId, payload, { platform }),
+  }),
   'chat:edit': async (userId, payload) => ({ message: await editMessage(userId, payload) }),
-  'chat:forward': async (userId, payload) => ({
-    message: await forwardMessage(userId, payload),
+  'chat:forward': async (userId, payload, { platform }) => ({
+    message: await forwardMessage(userId, payload, platform),
   }),
   'chat:delete': (userId, payload) => deleteMessage(userId, payload),
   'chat:react': async (userId, payload) => ({ message: await setReaction(userId, payload) }),
@@ -60,7 +66,7 @@ export const setupChatHandlers = (socket: AuthenticatedSocket): void => {
       }
 
       try {
-        reply({ ok: true, ...(await command(who.userId, asObject(payload))) });
+        reply({ ok: true, ...(await command(who.userId, asObject(payload), who)) });
       } catch (error) {
         if (error instanceof ChatError) {
           reply({ ok: false, code: error.code, message: error.message });

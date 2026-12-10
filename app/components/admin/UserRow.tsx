@@ -1,7 +1,7 @@
 import Avatar from '@/components/chat/Avatar';
 import PressableScale from '@/components/ui/PressableScale';
 import { useTheme } from '@/context/ThemeContext';
-import { formatAgo, type AdminUserSummary } from '@/lib/admin';
+import { formatAgo, platformName, signupLabel, type AdminUserSummary } from '@/lib/admin';
 import { LIST_PRESS_DELAY, ROW_PRESS_SCALE } from '@/lib/motion';
 import { memo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
@@ -40,13 +40,18 @@ export const UserRow = memo(function UserRow({
   const { colors } = useTheme();
   const second = [`@${user.username}`, user.email].filter(Boolean).join(' · ');
 
+  const activity = user.lastActiveAt
+    ? `Active ${formatAgo(user.lastActiveAt)} · ${platformName(user.lastActivePlatform)}`
+    : 'No activity recorded';
+  const signup = signupLabel(user);
+
   return (
     <PressableScale
       onPress={() => onPress(user)}
       scaleTo={ROW_PRESS_SCALE}
       unstable_pressDelay={LIST_PRESS_DELAY}
       accessibilityRole='button'
-      accessibilityLabel={`${user.name}, @${user.username}${user.suspended ? ', suspended' : ''}`}
+      accessibilityLabel={`${user.name}, @${user.username}${user.suspended ? ', suspended' : ''}, ${signup}, ${activity}`}
       style={styles.row}
     >
       <Avatar name={user.name} profilepic={user.profilepic ?? undefined} size='sm' />
@@ -62,10 +67,9 @@ export const UserRow = memo(function UserRow({
         <Text style={[styles.detail, { color: colors.mutedForeground }]} numberOfLines={1}>
           {second}
         </Text>
+        <Text style={[styles.detail, { color: colors.mutedForeground }]}>{signup}</Text>
+        <Text style={[styles.detail, { color: colors.mutedForeground }]}>{activity}</Text>
       </View>
-      <Text style={[styles.when, { color: colors.mutedForeground }]}>
-        {formatAgo(user.lastLogin ?? user.createdAt)}
-      </Text>
     </PressableScale>
   );
 });
@@ -82,7 +86,6 @@ const styles = StyleSheet.create({
   nameLine: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   name: { fontSize: 15.5, fontWeight: '500', flexShrink: 1 },
   detail: { fontSize: 12.5, marginTop: 1 },
-  when: { fontSize: 12, fontVariant: ['tabular-nums'] },
   pill: { paddingHorizontal: 8, height: 20, borderRadius: 10, justifyContent: 'center' },
   pillText: { fontSize: 11, fontWeight: '600' },
 });

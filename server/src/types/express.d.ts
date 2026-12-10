@@ -15,6 +15,7 @@ declare global {
       user?: User;
       /** Better Auth session behind this request, set by the auth middleware. */
       sessionId?: string;
+      sessionUserAgent?: string | null;
       entitlement?: UserEntitlement | null;
       slowDown?: {
         limit: number;

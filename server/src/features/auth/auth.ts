@@ -18,6 +18,7 @@ import {
   sessionConfig,
   trustedOrigins,
 } from './auth.config';
+import { activityPlatform } from './device';
 import { authDatabase } from './database';
 import { loginActivity, loginMethodForPath } from './login-activity.plugin';
 import { createRedisRateLimitStorage } from './rate-limit-storage';
@@ -54,6 +55,8 @@ export const auth = betterAuth({
       image: 'profilepic',
     },
     additionalFields: {
+      signupMethod: { type: 'string', required: false, input: false, returned: false },
+      signupPlatform: { type: 'string', required: false, input: false, returned: false },
       username: { type: 'string', required: false, input: false },
       bio: { type: 'string', required: false, input: false },
       isDeleted: { type: 'boolean', required: false, input: false, defaultValue: false },
@@ -113,8 +116,18 @@ export const auth = betterAuth({
   databaseHooks: {
     user: {
       create: {
-        before: async (user) => ({
-          data: { ...user, username: await generateUniqueUsername(user.name || user.email) },
+        before: async (user, ctx) => ({
+          data: {
+            ...user,
+            username: await generateUniqueUsername(user.name || user.email),
+            signupMethod:
+              ctx?.path === '/sign-up/email'
+                ? 'email'
+                : loginMethodForPath(ctx?.path) === 'google'
+                  ? 'google'
+                  : null,
+            signupPlatform: activityPlatform(ctx?.headers?.get('user-agent')),
+          },
         }),
       },
     },

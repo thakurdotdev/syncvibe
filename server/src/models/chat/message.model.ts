@@ -84,6 +84,7 @@ class Message extends Model<InferAttributes<Message>, InferCreationAttributes<Me
   /** Pinned to the top of the conversation for both people, at this time and by this person. */
   declare pinnedAt: CreationOptional<Date | null>;
   declare pinnedBy: CreationOptional<number | null>;
+  declare platform: CreationOptional<'app' | 'web' | null>;
   declare createdAt: CreationOptional<Date>;
 }
 
@@ -102,6 +103,7 @@ Message.init(
     deletedAt: { type: DataTypes.DATE, field: 'deleted_at' },
     pinnedAt: { type: DataTypes.DATE, field: 'pinned_at' },
     pinnedBy: { type: DataTypes.INTEGER, field: 'pinned_by' },
+    platform: { type: DataTypes.STRING(8), allowNull: true },
     createdAt: {
       type: DataTypes.DATE,
       field: 'created_at',

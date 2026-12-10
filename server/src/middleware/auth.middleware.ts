@@ -20,7 +20,7 @@ const toRequestUser = (user: AuthSession['user']): Express.User => ({
 const resolveUser = async (
   req: Request,
   res: Response
-): Promise<{ user: Express.User; sessionId: string } | null> => {
+): Promise<{ user: Express.User; sessionId: string; sessionUserAgent: string | null } | null> => {
   const { headers, response } = await auth.api.getSession({
     headers: fromNodeHeaders(req.headers),
     returnHeaders: true,
@@ -31,7 +31,11 @@ const resolveUser = async (
 
   // Suspending deletes the sessions; this also covers a request already on its way.
   if (!response || response.user.isDeleted || isSuspended(response.user)) return null;
-  return { user: toRequestUser(response.user), sessionId: String(response.session.id) };
+  return {
+    user: toRequestUser(response.user),
+    sessionId: String(response.session.id),
+    sessionUserAgent: response.session.userAgent ?? null,
+  };
 };
 
 export const authMiddleware = async (
@@ -48,6 +52,7 @@ export const authMiddleware = async (
 
     req.user = resolved.user;
     req.sessionId = resolved.sessionId;
+    req.sessionUserAgent = resolved.sessionUserAgent;
     next();
   } catch (error) {
     console.error('Error resolving session:', error);

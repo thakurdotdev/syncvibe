@@ -1,12 +1,14 @@
-import { DayBars, StatGrid, StatTile } from '@/components/admin/Dashboard';
+import { AnalyticsDetails, AnalyticsSummary, RangePicker } from '@/components/admin/Analytics';
+import { DashboardHeading, DayBars, StatGrid, StatTile } from '@/components/admin/Dashboard';
 import { DECK_CLEARANCE } from '@/components/music/UnifiedBottomDeck';
 import { SettingsGroup, SettingsRow } from '@/components/profile/SettingsGroup';
 import { StackHeader } from '@/components/ui/AppHeader';
 import { useTheme } from '@/context/ThemeContext';
-import { adminApi, adminKeys, useAdminAccess } from '@/lib/admin';
+import { adminApi, adminKeys, useAdminAccess, type AnalyticsRange } from '@/lib/admin';
 import useApi from '@/utils/hooks/useApi';
 import { useQuery } from '@tanstack/react-query';
 import { Redirect, router } from 'expo-router';
+import { useState } from 'react';
 import {
   ActivityIndicator,
   RefreshControl,
@@ -21,11 +23,12 @@ export default function AdminScreen() {
   const { colors } = useTheme();
   const api = useApi();
   const { can, any } = useAdminAccess();
+  const [range, setRange] = useState<AnalyticsRange>(7);
   const showDashboard = can('dashboard.view');
 
   const dashboard = useQuery({
-    queryKey: adminKeys.dashboard,
-    queryFn: () => adminApi.dashboard(api),
+    queryKey: adminKeys.dashboard(range),
+    queryFn: () => adminApi.dashboard(api, range),
     enabled: showDashboard,
     staleTime: 30 * 1000,
   });
@@ -51,6 +54,7 @@ export default function AdminScreen() {
           ) : undefined
         }
       >
+        {showDashboard && <RangePicker range={range} onChange={setRange} />}
         {showDashboard ? (
           dashboard.isPending ? (
             <ActivityIndicator color={colors.primary} style={styles.loader} />
@@ -59,40 +63,7 @@ export default function AdminScreen() {
               {dashboard.error.message}. Pull down to try again.
             </Text>
           ) : data ? (
-            <View style={styles.section}>
-              <StatGrid>
-                <StatTile
-                  label='People'
-                  value={data.users.total}
-                  detail={`${data.users.newThisWeek} new this week`}
-                />
-                <StatTile label='Online now' value={data.onlineNow} />
-                <StatTile
-                  label='Listened today'
-                  value={data.listening.listenersToday}
-                  detail={`${data.listening.listenersThisWeek} this week`}
-                />
-                <StatTile
-                  label='Plays today'
-                  value={data.listening.playsToday}
-                  detail={`${data.listening.playsThisWeek.toLocaleString()} this week`}
-                />
-                <StatTile label='Messages today' value={data.messagesToday} />
-                <StatTile
-                  label='Crashes'
-                  value={data.crashesThisWeek}
-                  detail='in the last 7 days'
-                />
-                <StatTile
-                  label='Unverified'
-                  value={data.users.total - data.users.verified}
-                  detail='email not confirmed'
-                />
-                <StatTile label='Suspended' value={data.users.suspended} />
-              </StatGrid>
-              <DayBars title='Sign-ups' days={data.signupsByDay} />
-              <DayBars title='Listeners' days={data.listenersByDay} />
-            </View>
+            data.analytics && <AnalyticsSummary data={data.analytics} />
           ) : null
         ) : null}
 
@@ -101,7 +72,7 @@ export default function AdminScreen() {
             <SettingsRow
               icon='users'
               label='Users'
-              detail='Search, suspend, sign out, clear profiles'
+              detail='Search, activity and account actions'
               onPress={() => router.push('/admin-users')}
             />
           ) : null}
@@ -122,6 +93,45 @@ export default function AdminScreen() {
             />
           ) : null}
         </SettingsGroup>
+        {showDashboard && data && !dashboard.isError && (
+          <View style={styles.section}>
+            <DayBars title='Sign-ups' days={data.signupsByDay} />
+            <DayBars title='Daily listeners' days={data.listenersByDay} showTotal={false} />
+            {data.analytics && <AnalyticsDetails data={data.analytics} />}
+            <DashboardHeading>
+              {data.analytics ? 'Overview · today in UTC' : 'Overview'}
+            </DashboardHeading>
+            <StatGrid>
+              <StatTile
+                label='People'
+                value={data.users.total}
+                detail={`${data.users.newThisWeek} new in 7 days`}
+              />
+              <StatTile label='Online now' value={data.onlineNow} />
+              <StatTile
+                label={data.analytics ? 'Listened today' : 'Listened · last 24h'}
+                value={data.listening.listenersToday}
+                detail={`${data.listening.listenersThisWeek} in 7 days`}
+              />
+              <StatTile
+                label={data.analytics ? 'Plays today' : 'Plays · last 24h'}
+                value={data.listening.playsToday}
+                detail={`${data.listening.playsThisWeek.toLocaleString()} in 7 days`}
+              />
+              <StatTile
+                label={data.analytics ? 'Messages today' : 'Messages · last 24h'}
+                value={data.messagesToday}
+              />
+              <StatTile label='Exit reports' value={data.crashesThisWeek} detail='last 7 days' />
+              <StatTile
+                label='Unverified'
+                value={data.users.total - data.users.verified}
+                detail='email not confirmed'
+              />
+              <StatTile label='Suspended' value={data.users.suspended} />
+            </StatGrid>
+          </View>
+        )}
       </ScrollView>
     </View>
   );

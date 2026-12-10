@@ -14,6 +14,8 @@ import {
   adminApi,
   adminKeys,
   formatAgo,
+  platformName,
+  signupLabel,
   formatDateTime,
   useAdminAccess,
   type AdminUserDetail,
@@ -168,6 +170,16 @@ export default function AdminUserScreen() {
 
           <SettingsGroup title='Account' card>
             <SettingsRow icon='calendar' label='Joined' detail={formatDateTime(user.createdAt)} />
+            <SettingsRow icon='log-in' label='Signup' detail={signupLabel(user)} />
+            <SettingsRow
+              icon='activity'
+              label='Last active'
+              detail={
+                user.lastActiveAt
+                  ? `${formatDateTime(user.lastActiveAt)} · ${platformName(user.lastActivePlatform)}`
+                  : 'No activity recorded'
+              }
+            />
             <SettingsRow
               icon='log-in'
               label='Last sign-in'

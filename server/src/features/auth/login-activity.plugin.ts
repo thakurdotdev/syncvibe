@@ -1,7 +1,8 @@
 import type { BetterAuthPlugin } from 'better-auth';
 import { createAuthMiddleware } from 'better-auth/api';
+import { Op } from 'sequelize';
 import { LoginLog, User } from '@/models/index';
-import { describeDevice, firstIp, type SessionRow } from './device';
+import { activityPlatform, describeDevice, firstIp, type SessionRow } from './device';
 
 /** How a session signed in, by the Better Auth route that created it. Stored on the session. */
 const LOGIN_METHOD_BY_PATH: Record<string, string> = {
@@ -37,10 +38,18 @@ export const loginActivity = () =>
             const userid = Number(newSession.user.id);
             const session = newSession.session as SessionRow;
             const device = describeDevice(session.userAgent);
+            const at = new Date();
             await Promise.all([
-              User.update({ lastLogin: new Date() }, { where: { userid } }),
+              User.update(
+                { lastLogin: at },
+                {
+                  where: { userid, [Op.or]: [{ lastLogin: null }, { lastLogin: { [Op.lt]: at } }] },
+                }
+              ),
               LoginLog.create({
                 userid,
+                createdAt: at,
+                platform: activityPlatform(session.userAgent),
                 loginType: clip(session.loginMethod ?? loginMethodForPath(ctx.path), 20),
                 ipaddress: clip(firstIp(session.ipAddress), 100),
                 // The table's columns predate the app; they hold the device's name and details.

@@ -1,5 +1,6 @@
-import { Op } from 'sequelize';
+import { literal, Op, where } from 'sequelize';
 import { AppCrashReport, User } from '@/models';
+import { crashSignature, crashTime } from './release-analytics.service';
 import { AdminError } from '../admin.errors';
 
 const userInclude = { model: User, as: 'user', attributes: ['userid', 'name', 'username'] };
@@ -13,10 +14,18 @@ const userOf = (row: CrashRow) =>
 export const listCrashes = async ({
   beforeId,
   userId,
+  version,
+  signature,
+  start,
+  end,
   limit = 30,
 }: {
   beforeId: number | null;
   userId?: number;
+  version?: string;
+  signature?: string;
+  start?: Date | null;
+  end?: Date | null;
   limit?: number;
 }) => {
   const rows = (await AppCrashReport.findAll({
@@ -24,6 +33,11 @@ export const listCrashes = async ({
     where: {
       ...(beforeId ? { id: { [Op.lt]: beforeId } } : {}),
       ...(userId ? { userId } : {}),
+      ...(version ? { appVersion: version } : {}),
+      [Op.and]: [
+        ...(signature ? [where(literal(crashSignature), signature)] : []),
+        ...(start && end ? [where(literal(crashTime), { [Op.gte]: start, [Op.lt]: end })] : []),
+      ],
     },
     include: [userInclude],
     order: [['id', 'DESC']],

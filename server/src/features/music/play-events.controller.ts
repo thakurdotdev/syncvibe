@@ -22,11 +22,11 @@ const saveEvent = async (
       `
       INSERT INTO play_events (
         "eventId", "userId", "songRefId", "sessionId", source, "seedSongId", position,
-        "startedAt", "playedMs", "durationMs", "endReason", platform
+        "startedAt", "playedMs", "durationMs", "endReason", platform, "appVersion"
       )
       VALUES (
         :eventId, :userId, :songRefId, :sessionId, :source, :seedSongId, :position,
-        :startedAt, :playedMs, :durationMs, :endReason, :platform
+        :startedAt, :playedMs, :durationMs, :endReason, :platform, :appVersion
       )
       ON CONFLICT ("eventId") DO NOTHING
       RETURNING id
@@ -45,6 +45,7 @@ const saveEvent = async (
           durationMs,
           endReason: event.endReason,
           platform: event.platform,
+          appVersion: event.appVersion,
         },
         type: QueryTypes.SELECT,
         transaction,

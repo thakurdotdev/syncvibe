@@ -1,12 +1,13 @@
 import type { Socket } from 'socket.io';
 import { auth } from '@/features/auth/auth';
 import { clientUrl } from '@/features/auth/auth.config';
-import { describeDevice } from '@/features/auth/device';
+import { activityPlatform, describeDevice, type ActivityPlatform } from '@/features/auth/device';
 import { isSuspended } from '@/features/auth/suspension';
 
 export interface SocketIdentity {
   userId: number;
   sessionId: string;
+  platform?: ActivityPlatform | null;
   /** The account's name and picture: how rooms show this person. */
   name: string;
   picture: string | null;
@@ -50,6 +51,7 @@ export const identifySocket = async (socket: Socket): Promise<SocketIdentity | n
   const { name, mobile } = describeDevice(session.session.userAgent ?? headers['user-agent']);
   return {
     userId,
+    platform: activityPlatform(session.session.userAgent ?? headers['user-agent']),
     sessionId: String(session.session.id),
     name: session.user.name,
     picture: session.user.image ?? null,

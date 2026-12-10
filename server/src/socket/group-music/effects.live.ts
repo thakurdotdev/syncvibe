@@ -1,8 +1,15 @@
 import { GroupSessionHistory, SavedRoom } from '@/models/index';
 import { catalogSong } from '@/features/music/services/catalog.service';
 import { getPlayNextForRoom } from '@/features/music/services/play-next.service';
+import {
+  recordRoomCreated,
+  recordRoomListening,
+} from '@/features/admin/services/room-analytics.service';
 import { effects } from './effects';
 import { savedSnapshotOf } from './saved-room';
+
+effects.recordRoomCreated = recordRoomCreated;
+effects.recordRoomListening = recordRoomListening;
 
 effects.recommend = (options) => getPlayNextForRoom(options);
 

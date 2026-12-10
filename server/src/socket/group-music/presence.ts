@@ -1,3 +1,4 @@
+import { effects } from './effects';
 import type { Server, Socket } from 'socket.io';
 import { tellFormerMembers, tellMyRooms } from './devices';
 import { noteDeparture } from './former';
@@ -107,6 +108,8 @@ const setConnected = (io: Server, groupId: string, userId: string | number, conn
 
 /** Call whenever a socket joins a room: it cancels any removal in progress for that user. */
 export const markMemberPresent = (io: Server, groupId: string, userId: string | number) => {
+  const room = musicGroups.get(groupId);
+  if (room) effects.recordRoomListening(io, room);
   cancelRemoval(groupId, userId);
   setConnected(io, groupId, userId, true);
 };
