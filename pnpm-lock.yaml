@@ -138,8 +138,8 @@ importers:
         specifier: 2.2.0
         version: 2.2.0(react-native@0.86.3(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.86.2(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.2.18)(react@19.2.3)(supports-color@8.1.1))
       '@rntp/player':
-        specifier: ^5.6.0
-        version: 5.8.0(react-native@0.86.3(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.86.2(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.2.18)(react@19.2.3)(supports-color@8.1.1))(react@19.2.3)
+        specifier: ^5.13.0
+        version: 5.13.0(react-native@0.86.3(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.86.2(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.2.18)(react@19.2.3)(supports-color@8.1.1))(react@19.2.3)
       '@tanstack/query-async-storage-persister':
         specifier: ^5.102.3
         version: 5.102.3
@@ -2816,8 +2816,8 @@ packages:
       '@types/react':
         optional: true
 
-  '@rntp/player@5.8.0':
-    resolution: {integrity: sha512-/DXhxJyxeULbSFznlvZD3hFwwoVTQqh80wXrg5yXKW7F1kHS1lUopFj/Xy70srVyEzkyMnAeK5m0h2JC10+xIA==}
+  '@rntp/player@5.13.0':
+    resolution: {integrity: sha512-tKtNhjB/8e8BgMMq0J5rl3QufE0vAbew7p4r0HLdhE8rVnM13IVuvwFKrmicJjyFs5o3I2O5KK2C+Fup4eJ6dA==}
     peerDependencies:
       react: 19.2.3
       react-native: '*'
@@ -9591,7 +9591,7 @@ snapshots:
       '@types/react': 19.2.18
     optional: true
 
-  '@rntp/player@5.8.0(react-native@0.86.3(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.86.2(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.2.18)(react@19.2.3)(supports-color@8.1.1))(react@19.2.3)':
+  '@rntp/player@5.13.0(react-native@0.86.3(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.86.2(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.2.18)(react@19.2.3)(supports-color@8.1.1))(react@19.2.3)':
     dependencies:
       react: 19.2.3
       react-native: 0.86.3(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.86.2(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.2.18)(react@19.2.3)(supports-color@8.1.1)
