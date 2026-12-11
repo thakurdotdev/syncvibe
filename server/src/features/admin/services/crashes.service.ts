@@ -1,5 +1,6 @@
 import { literal, Op, where } from 'sequelize';
 import { AppCrashReport, User } from '@/models';
+import { crashReportWhere } from '@/features/diagnostics/crash-report';
 import { crashSignature, crashTime } from './release-analytics.service';
 import { AdminError } from '../admin.errors';
 
@@ -31,6 +32,7 @@ export const listCrashes = async ({
   const rows = (await AppCrashReport.findAll({
     attributes: { exclude: ['trace'] },
     where: {
+      ...crashReportWhere,
       ...(beforeId ? { id: { [Op.lt]: beforeId } } : {}),
       ...(userId ? { userId } : {}),
       ...(version ? { appVersion: version } : {}),
@@ -61,7 +63,10 @@ export const listCrashes = async ({
 };
 
 export const getCrash = async (id: number) => {
-  const row = (await AppCrashReport.findByPk(id, { include: [userInclude] })) as CrashRow | null;
+  const row = (await AppCrashReport.findOne({
+    where: { id, ...crashReportWhere },
+    include: [userInclude],
+  })) as CrashRow | null;
   if (!row) throw new AdminError('That crash report no longer exists', 404);
   return {
     id: row.id,

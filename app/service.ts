@@ -1,6 +1,9 @@
-import type { BackgroundEvent } from '@rntp/player';
-import { dispatchTrackPlayerEvent } from '@/stores/trackPlayerBridge';
+import TrackPlayer from '@rntp/player';
+import { Platform } from 'react-native';
 
-export async function handleBackgroundPlaybackEvent(event: BackgroundEvent) {
-  await dispatchTrackPlayerEvent(event);
+if (Platform.OS === 'android') {
+  TrackPlayer.registerBackgroundEventHandler(() => async (event) => {
+    const { dispatchTrackPlayerEvent } = await import('@/stores/trackPlayerBridge');
+    await dispatchTrackPlayerEvent(event);
+  });
 }

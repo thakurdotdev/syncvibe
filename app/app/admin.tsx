@@ -74,13 +74,9 @@ export default function AdminScreen() {
           tabs={showReleases ? ANALYTICS_TABS : ANALYTICS_TABS.slice(0, -1)}
           activeTab={activeTab}
           onTabChange={setTab}
-          variant='underlined'
+          variant='segmented'
           size='sm'
-          scrollable={false}
-          containerStyle={[styles.tabs, { borderBottomColor: colors.hairline }]}
           tabStyle={styles.tab}
-          activeTabStyle={{ borderBottomColor: colors.foreground }}
-          activeTextStyle={{ color: colors.foreground }}
         />
       )}
       <ScrollView
@@ -143,13 +139,7 @@ export default function AdminScreen() {
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  tabs: {
-    gap: 0,
-    marginVertical: 0,
-    paddingHorizontal: 16,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  tab: { flex: 1, paddingHorizontal: 2, minHeight: 44 },
+  tab: { paddingHorizontal: 4, minHeight: 36 },
   content: { paddingTop: 14, gap: 16 },
   loader: { paddingVertical: 32 },
   message: { paddingHorizontal: 20, paddingVertical: 24, textAlign: 'center' },

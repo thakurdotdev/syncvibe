@@ -18,7 +18,6 @@ import { useAuthGate } from '@/hooks/useAuthGate';
 import { captureFatalJsErrors, sendCrashReports } from '@/lib/crashReports';
 import { onboardingCheckAtLaunch } from '@/lib/onboarding';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import TrackPlayer from '@rntp/player';
 import { createAsyncStoragePersister } from '@tanstack/query-async-storage-persister';
 import { defaultShouldDehydrateQuery, QueryClient, useIsRestoring } from '@tanstack/react-query';
 import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client';
@@ -64,11 +63,6 @@ Notifications.setNotificationHandler({
       shouldSetBadge: false,
     };
   },
-});
-
-TrackPlayer.registerBackgroundEventHandler(() => async (event) => {
-  const { handleBackgroundPlaybackEvent } = await import('../service');
-  await handleBackgroundPlaybackEvent(event);
 });
 
 const queryClient = new QueryClient({
