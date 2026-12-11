@@ -7,8 +7,7 @@ import Constants from 'expo-constants';
 
 /*
  * When the app closes without being asked to, the next launch says why: Android's record of the
- * exit (crash, native crash, ANR, low-memory kill) and any fatal JS error, sent to the server's
- * log. Nothing else is sent, and nothing at all when there's nothing new.
+ * exit (crash, native crash, ANR, low-memory kill) and any fatal JS error, sent to the crash reports API. Nothing else is sent, and nothing at all when there's nothing new.
  */
 
 const REPORTED_UNTIL = 'crash-reports:until';
@@ -23,13 +22,7 @@ const WORTH_REPORTING = new Set([
   'crash-native',
   'anr',
   'low-memory',
-  'signaled',
   'initialization-failure',
-  'excessive-resource-usage',
-  'dependency-died',
-  'exit-self',
-  'other',
-  'unknown',
 ]);
 
 type ErrorHandler = (error: unknown, isFatal?: boolean) => void;
@@ -124,27 +117,4 @@ export const sendCrashReports = async () => {
     if (jsText) ExitReasons.rememberJsError(jsText);
     sent = false;
   }
-};
-
-/**
- * Something that went wrong without a crash (an update download that stalls or fails), sent now
- * to the same place as crash reports. Best effort: nothing waits on it, and a failure is dropped.
- */
-export const reportProblem = (report: {
-  kind: string;
-  reason: string;
-  description?: string;
-  message?: string;
-}) => {
-  void (async () => {
-    try {
-      await axios.post(
-        `${API_URL}/api/app/crash-reports`,
-        { version: Constants.expoConfig?.version, reports: [{ ...report, at: Date.now() }] },
-        { headers: await getAuthHeaders(), timeout: 15_000 }
-      );
-    } catch {
-      // Diagnostics only.
-    }
-  })();
 };

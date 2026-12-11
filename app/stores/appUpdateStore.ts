@@ -1,4 +1,3 @@
-import { reportProblem } from '@/lib/crashReports';
 import { AppUpdater, type VerifyResult } from '@/modules/app-updater';
 import { api } from '@/utils/hooks/useApi';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -79,8 +78,8 @@ const { getState, setState } = useAppUpdateStore;
 let download: { abort: AbortController; version: string } | null = null;
 /** The version downloaded and checked, waiting for Android's installer. */
 let readyVersion: string | null = null;
-/** When the download last moved, and whether its stall has been reported. */
-let progress = { bytes: 0, at: 0, reported: false };
+/** When the download last moved. */
+let progress = { bytes: 0, at: 0 };
 let stallTimer: ReturnType<typeof setInterval> | null = null;
 /** The app went to the background during this download. */
 let backgrounded = false;
@@ -110,18 +109,11 @@ const stopStallWatch = () => {
   stallTimer = null;
 };
 
-const startStallWatch = (version: string) => {
+const startStallWatch = () => {
   stopStallWatch();
   stallTimer = setInterval(() => {
     if (Date.now() - progress.at < STALL_MS || getState().stalled) return;
     setState({ stalled: true });
-    if (progress.reported) return;
-    progress.reported = true;
-    reportProblem({
-      kind: 'update',
-      reason: 'download-stalled',
-      description: `${version} · ${progress.bytes} bytes`,
-    });
   }, STALL_CHECK_MS);
 };
 
@@ -181,7 +173,7 @@ const beginDownload = async () => {
   const mine = { abort: new AbortController(), version: latest.version };
   download = mine;
   backgrounded = AppState.currentState !== 'active';
-  progress = { bytes: 0, at: Date.now(), reported: false };
+  progress = { bytes: 0, at: Date.now() };
   setState({
     phase: 'downloading',
     bytesDownloaded: 0,
@@ -189,7 +181,7 @@ const beginDownload = async () => {
     stalled: false,
     errorMessage: null,
   });
-  startStallWatch(latest.version);
+  startStallWatch();
 
   try {
     const target = new File(await AppUpdater.apkUri(latest.version));
@@ -229,11 +221,6 @@ const beginDownload = async () => {
       return;
     }
     const message = err instanceof Error ? err.message : String(err);
-    reportProblem({
-      kind: 'update',
-      reason: 'download-failed',
-      description: `${mine.version} · ${progress.bytes} bytes · ${message}`.slice(0, 500),
-    });
     fail(failureMessage(message));
   }
 };

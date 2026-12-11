@@ -1,10 +1,6 @@
-import { reportProblem } from '@/lib/crashReports';
-
 /**
- * A short timing trace of one slow moment (going back from a chat), sent to the crash reports
- * so the cause can be found from a real phone. It notes when each step happened and the longest
- * stall of the JS thread (timers) and of frames (requestAnimationFrame), then sends one line.
- * A few per app run at most; nothing waits on it.
+ * Local development timings for slow chat navigation. Records the longest JS and frame
+ * stalls and prints one line per trace so it can be compared with the on-device experience.
  */
 
 const RUN_MS = 6000;
@@ -28,6 +24,7 @@ let sent = 0;
 const now = () => performance.now();
 
 export const traceStart = (name: string, info = '') => {
+  if (!__DEV__) return;
   if (current || sent >= MAX_PER_RUN) return;
   const trace: Trace = {
     name,
@@ -79,12 +76,8 @@ const finish = (trace: Trace) => {
   sent += 1;
   const ms = (n: number) => `${Math.round(n)}ms`;
   const steps = [...trace.marks].map(([label, at]) => `${label}@${ms(at)}`).join(' ');
-  reportProblem({
-    kind: 'perf',
-    reason: trace.name,
-    description: `${steps} | js stall ${ms(trace.jsGap.ms)}@${ms(trace.jsGap.at)} | frame gap ${ms(
-      trace.frameGap.ms
-    )}@${ms(trace.frameGap.at)} | ${trace.frames} frames`,
-    message: trace.info,
-  });
+  console.debug(
+    `[perf] ${trace.name} ${steps} | js stall ${ms(trace.jsGap.ms)}@${ms(trace.jsGap.at)} | frame gap ${ms(trace.frameGap.ms)}@${ms(trace.frameGap.at)} | ${trace.frames} frames`,
+    trace.info
+  );
 };
