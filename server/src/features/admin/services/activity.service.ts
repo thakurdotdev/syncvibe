@@ -1,3 +1,4 @@
+import { crashReportWhere } from '@/features/diagnostics/crash-report';
 import { Op } from 'sequelize';
 import { AppCrashReport, LoginLog, PlayEvent, Song, SongLike } from '@/models';
 import { mergeTimeline } from '../admin.logic';
@@ -90,7 +91,7 @@ export const getUserActivity = async (
       limit: PER_SOURCE,
     }),
     AppCrashReport.findAll({
-      where: { userId: userid, createdAt: olderThan(before) },
+      where: { ...crashReportWhere, userId: userid, createdAt: olderThan(before) },
       attributes: ['id', 'kind', 'reason', 'appVersion', 'createdAt'],
       order: [['createdAt', 'DESC']],
       limit: PER_SOURCE,

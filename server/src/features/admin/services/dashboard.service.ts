@@ -1,4 +1,5 @@
 import { col, fn, Op } from 'sequelize';
+import { crashReportWhere } from '@/features/diagnostics/crash-report';
 import { AppCrashReport, Message, PlayEvent, User } from '@/models';
 import { getIO } from '@/utils/socket-emitter';
 import type { SocketIdentity } from '@/socket/auth';
@@ -84,7 +85,7 @@ export const getDashboard = async (range?: 7 | 30, canSeeCrashes = false) => {
     PlayEvent.count({ where: { startedAt: { [Op.gte]: dayStart, [Op.lt]: end } } }),
     PlayEvent.count({ where: { startedAt: { [Op.gte]: weekAgo, [Op.lt]: end } } }),
     Message.count({ where: { createdAt: { [Op.gte]: dayStart, [Op.lt]: end } } }),
-    AppCrashReport.count({ where: { createdAt: { [Op.gte]: weekAgo } } }),
+    AppCrashReport.count({ where: { ...crashReportWhere, createdAt: { [Op.gte]: weekAgo } } }),
     User.findAll({
       attributes: [
         [perDay('createdAt'), 'day'],

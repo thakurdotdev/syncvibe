@@ -1,6 +1,10 @@
 import { Op, QueryTypes } from 'sequelize';
+import { CRASH_EXIT_REASONS, FATAL_JS_REASON } from '@/features/diagnostics/crash-report';
 import { AppUpdate } from '@/models';
 import sequelize from '@/utils/sequelize';
+
+const crashReportsOnly = `((kind = 'js' AND reason = :jsReason)
+  OR (kind = 'exit' AND reason IN (:exitReasons)))`;
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -47,11 +51,17 @@ export const getReleaseHealth = async (now: Date) => {
   return Promise.all(
     releases.map(async ({ version, createdAt: start }) => {
       const end = new Date(start.getTime() + windowMs);
-      const replacements = { version, start, end };
+      const replacements = {
+        version,
+        start,
+        end,
+        jsReason: FATAL_JS_REASON,
+        exitReasons: CRASH_EXIT_REASONS,
+      };
       const [[counts], groups] = await Promise.all([
         sequelize.query<ReleaseCounts>(
           `WITH crashes AS (
-           SELECT user_id FROM app_crash_reports WHERE app_version = :version
+           SELECT user_id FROM app_crash_reports WHERE app_version = :version AND ${crashReportsOnly}
              AND ${crashTime} >= :start AND ${crashTime} < :end
          ), versioned_plays AS (
            SELECT "userId", "appVersion" FROM play_events WHERE platform = 'app' AND "appVersion" IS NOT NULL
@@ -71,7 +81,7 @@ export const getReleaseHealth = async (now: Date) => {
         sequelize.query<CrashGroup>(
           `SELECT ${crashSignature} AS signature, kind, reason,
            count(*)::int AS reports, count(DISTINCT user_id)::int AS affected
-         FROM app_crash_reports WHERE app_version = :version
+         FROM app_crash_reports WHERE app_version = :version AND ${crashReportsOnly}
            AND ${crashTime} >= :start AND ${crashTime} < :end
          GROUP BY signature, kind, reason ORDER BY reports DESC, signature LIMIT 5`,
           { replacements, type: QueryTypes.SELECT }
