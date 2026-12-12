@@ -308,3 +308,33 @@ it('keeps a leading artist credit out of the mood keywords and in the search', a
   assert.deepEqual(result?.filters.artists, ['Summer Walker']);
   assert.equal(result?.filters.mood, 'chill');
 });
+
+it('resolves singular song requests against artist credits and titles without sending text to AI', async () => {
+  for (const text of [
+    'play Tinku Jiya song',
+    'Play the song Tinku Jiya.',
+    'Tinku Jiya gaana bajao',
+  ]) {
+    const result = await resolveMusic(
+      text,
+      async (filters, match) => {
+        if (match === 'exactArtist') return [];
+        return filters.title === 'Tinku Jiya' ? ['Tinku Jiya'] : [];
+      },
+      async () => assert.fail()
+    );
+    assert.deepEqual(result?.songs, ['Tinku Jiya'], text);
+    assert.equal(result?.filters.limit, 1);
+  }
+  for (const text of [
+    'play Jagjit Singh song',
+    'Play a song by Jagjit Singh',
+    'जगजीत सिंह का गाना बजाओ',
+  ]) {
+    const result = await resolveMusic(text, async (filters) =>
+      filters.artists[0] === 'Jagjit Singh' && !filters.title ? ['Hoshwalon Ko Khabar Kya'] : []
+    );
+    assert.deepEqual(result?.songs, ['Hoshwalon Ko Khabar Kya'], text);
+    assert.equal(result?.filters.limit, 1);
+  }
+});

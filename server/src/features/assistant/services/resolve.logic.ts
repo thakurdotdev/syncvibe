@@ -20,6 +20,7 @@ function knownMood(hints: string[]) {
 const aliases = new Map([
   ['अरिजीत सिंह', 'Arijit Singh'],
   ['अरिजित सिंह', 'Arijit Singh'],
+  ['जगजीत सिंह', 'Jagjit Singh'],
   ['श्रेया घोषाल', 'Shreya Ghoshal'],
   ['सोनू निगम', 'Sonu Nigam'],
   ['आतिफ असलम', 'Atif Aslam'],

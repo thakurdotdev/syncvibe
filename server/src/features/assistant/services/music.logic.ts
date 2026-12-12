@@ -85,6 +85,8 @@ const collection = /\b(songs|tracks|music|gaane|gane|tunes)\b/i;
 const splitArtists = (names: string) => names.split(/\s+(?:and|aur|&)\s+|,\s*/i).filter(Boolean);
 
 const hindiWords: Record<string, string> = {
+  का: 'ka',
+  गाना: 'gaana',
   के: 'ke',
   की: 'ki',
   और: 'aur',
@@ -161,6 +163,16 @@ export function readRequest(command: string): RequestDetails | null {
     .replace(/^some /i, '')
     .replace(/\bsung by\b/i, 'by')
     .replace(/\bhip hop\b/i, 'hiphop');
+  // A singular request can name either a title or a singer. Keep both lookup paths.
+  const subject = text
+    .replace(/^(?:(?:a|the|one) )?(?:song|track|gaana|gana)(?: called| named)?(?: |$)/i, '')
+    .replace(/(?: (?:ka|ke|ki))? (?:song|track|gaana|gana)$/i, '');
+  const single = subject !== text;
+  if (single) {
+    if (!subject)
+      return excludeRecentDays ? null : { query: '', count: 1, playlist, personal: true };
+    text = subject.replace(/^by /i, 'songs by ');
+  }
   const { text: query, count } = collection.test(text)
     ? takeCount(text)
     : { text, count: undefined };
@@ -180,7 +192,14 @@ export function readRequest(command: string): RequestDetails | null {
     return null;
   const mood = query.match(moodPattern)?.[1]?.toLowerCase();
   const language = query.match(languagePattern)?.[1]?.toLowerCase();
-  return { query, count, playlist, excludeRecentDays, mood, language };
+  return {
+    query,
+    count: count ?? (single ? 1 : undefined),
+    playlist,
+    excludeRecentDays,
+    mood,
+    language,
+  };
 }
 
 export function selectionFor(request: RequestDetails, facets: Facets) {
