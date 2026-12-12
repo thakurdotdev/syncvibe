@@ -10,8 +10,9 @@ import { useUser } from '@/context/UserContext';
 import { useAssistantAccess } from '@/lib/assistant/access';
 import { deliver, play, save } from '@/lib/assistant/actions';
 import { useAssistant } from '@/lib/assistant/useAssistant';
+import { typography } from '@/theme/typography';
 import { Feather } from '@expo/vector-icons';
-import { ActivityIndicator, StyleSheet, Switch, Text, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -125,9 +126,7 @@ export default function AssistantScreen() {
               <Opal
                 palette={palette}
                 animate={assistant.visible && busy}
-                text={
-                  prompt || (listening ? 'Go ahead…' : busy ? '' : 'What would you like to hear?')
-                }
+                text={prompt || (listening ? 'Go ahead…' : busy ? '' : 'What should I play?')}
                 songs={plan?.kind === 'music' ? plan.songs : undefined}
                 done={phase === 'done'}
               />
@@ -174,31 +173,26 @@ export default function AssistantScreen() {
                     }
                   />
                 )}
-                <Segmented
-                  options={locales}
-                  value={assistant.locale}
-                  onChange={assistant.setLocale}
-                  accessibilityLabel='Recognition language'
-                />
-                {access.data.aiAvailable && (
-                  <SettingsRow
-                    icon='cpu'
-                    label='AI music search'
-                    detail='Send music requests to Groq if needed'
-                    trailing={
-                      <Switch
-                        accessibilityLabel='Enable Groq music search'
-                        value={assistant.ai}
-                        onValueChange={assistant.setAI}
-                        trackColor={{ true: colors.primary, false: colors.border }}
-                      />
-                    }
+                {!typing && (
+                  <Segmented
+                    options={locales}
+                    value={assistant.locale}
+                    onChange={assistant.setLocale}
+                    accessibilityLabel='Recognition language'
                   />
                 )}
-                <Text style={{ color: colors.mutedForeground }}>
-                  Your phone’s speech service may process audio online. Spoken message requests may
-                  be read aloud for confirmation.
-                </Text>
+                {(!typing || access.data.aiAvailable) && (
+                  <Text style={[styles.notice, { color: colors.mutedForeground }]}>
+                    {!typing &&
+                      'Your phone may process speech online. Messages may be read aloud for confirmation.'}
+                    {access.data.aiAvailable && (
+                      <>
+                        {!typing && '\n'}
+                        Music searches may use Groq.
+                      </>
+                    )}
+                  </Text>
+                )}
               </>
             )}
           </>
@@ -207,4 +201,8 @@ export default function AssistantScreen() {
     </View>
   );
 }
-const styles = StyleSheet.create({ root: { flex: 1 }, body: { paddingHorizontal: 20, gap: 16 } });
+const styles = StyleSheet.create({
+  root: { flex: 1 },
+  body: { paddingHorizontal: 20, gap: 16 },
+  notice: { ...typography.caption, textAlign: 'center', paddingHorizontal: 12, lineHeight: 18 },
+});

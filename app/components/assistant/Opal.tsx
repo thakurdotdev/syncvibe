@@ -14,6 +14,7 @@ import { CachedImage } from '@/components/ui/CachedImage';
 import { mosaicOf } from '@/components/music/detail/format';
 import { alpha } from '@/lib/color';
 import { CONTENT_IN, EASE_IN_OUT } from '@/lib/motion';
+import { typography } from '@/theme/typography';
 import type { Song } from '@/types/song';
 
 const textures = {
@@ -53,7 +54,14 @@ const Disc = memo(function Disc({
     transform: [{ translateY: -6 * breath.get() }, { scale: 0.98 + 0.05 * breath.get() }],
   }));
   return (
-    <Animated.View style={[styles.center, { width: size, height: size }, float]} accessible={false}>
+    <Animated.View
+      style={[
+        styles.center,
+        { width: size, height: size, borderRadius: size / 2, overflow: 'hidden' },
+        float,
+      ]}
+      accessible={false}
+    >
       {/* The grooves and specular highlight stay fixed while the marbled layer turns. */}
       <Animated.View style={[styles.layer, spin]}>
         <CachedImage
@@ -148,7 +156,7 @@ export function Opal({
   const match = text.match(/^(.+?) (by .+|called .+)$/i);
   return (
     <View style={styles.container}>
-      <View style={[styles.center, { height: size * 1.33 }]}>
+      <View style={[styles.center, { height: Math.max(size + 32, Math.min(height * 0.42, 380)) }]}>
         <Disc
           size={size}
           palette={palette}
@@ -182,7 +190,7 @@ export function Opal({
 }
 
 const styles = StyleSheet.create({
-  container: { alignItems: 'center', gap: 10, paddingVertical: 8 },
+  container: { alignItems: 'center', gap: 8, paddingBottom: 12 },
   center: { alignItems: 'center', justifyContent: 'center' },
   layer: { position: 'absolute', width: '100%', height: '100%' },
   label: {
@@ -213,13 +221,10 @@ const styles = StyleSheet.create({
   bars: { flexDirection: 'row', gap: 2, alignItems: 'center' },
   bar: { width: 2.5, borderRadius: 2 },
   words: {
-    fontSize: 27,
-    fontWeight: '500',
+    ...typography.displayMd,
     textAlign: 'center',
-    letterSpacing: -0.9,
-    lineHeight: 35,
   },
-  artist: { fontFamily: 'serif', fontStyle: 'italic', fontSize: 30 },
+  artist: typography.headingMd,
   stack: { flexDirection: 'row', marginTop: 16, paddingVertical: 5 },
   art: { height: 62, width: 62, borderRadius: 10, borderWidth: 2, marginHorizontal: -6 },
 });

@@ -43,7 +43,6 @@ export function useAssistant(
   const [error, setError] = useState('');
   const [plan, setPlan] = useState<Music | Draft | null>(null);
   const [locale, setLocale] = useState('en-IN');
-  const [ai, setAI] = useState(false);
   const [typing, setTyping] = useState(false);
   const token = useRef(0);
   const running = useRef(false);
@@ -143,7 +142,7 @@ export function useAssistant(
 
   async function execute(request: string, spoken: boolean, active: Active) {
     setPhase('thinking');
-    const result = await prepare(request, ai && aiAvailable, userId!);
+    const result = await prepare(request, aiAvailable, userId!);
     if (!active()) return;
     if (result.kind === 'timer') {
       if (result.minutes) setSleepTimerMinutes(result.minutes);
@@ -225,11 +224,9 @@ export function useAssistant(
     error,
     plan,
     locale,
-    ai,
     typing,
     edit,
     setLocale,
-    setAI,
     setTyping,
     run,
     submit,
