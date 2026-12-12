@@ -33,14 +33,7 @@ it('orders existing chats by recency, then mutual follows, without changing the 
 });
 
 it('reads only the recipient choices before asking for a fresh confirmation', async () => {
-  for (const answer of [
-    'the second one',
-    '2',
-    'Pankaj Kumar',
-    '@pkumar',
-    'at p kumar',
-    'dusra wala',
-  ]) {
+  for (const answer of ['the second one', '2', '@pkumar', 'at p kumar', 'dusra wala']) {
     const { questions, result } = await conversation([answer, 'yes']);
     assert.deepEqual(
       questions.map((q) => q.step),
@@ -85,7 +78,7 @@ it('only advances on more, numbering each spoken page from one', async () => {
   assert.equal(unclear.result.action, 'review');
 });
 
-it('never sends on a choice alone, premature approval, silence, or an unclear response', async () => {
+it('never sends on a number alone, premature approval, silence, or an unclear response', async () => {
   for (const replies of [
     ['first'],
     ['yes', 'send'],
@@ -140,5 +133,33 @@ it('leaves sensitive drafts and untrusted labels for screen review without speec
     const { result, questions } = await conversation(['first', 'yes'], request);
     assert.equal(result.action, 'review');
     assert.deepEqual(questions, []);
+  }
+});
+
+it('sends a message immediately after a unique spoken full name on the current page', async () => {
+  const chandan = { userid: 5, name: 'Chandan Singh', username: 'cs' };
+  const people = [chandan, { userid: 6, name: 'Chandan Kumar', username: 'ck' }];
+  const { questions, result } = await conversation(['chandan   singh.'], { people, body: 'Hi' });
+  assert.deepEqual(
+    questions.map((q) => q.step),
+    ['choose']
+  );
+  assert.match(questions[0].text, /full name to send/);
+  assert.deepEqual(result, { action: 'send', person: chandan });
+});
+
+it('keeps confirmation for handles, single names, unlisted choices and song shares', async () => {
+  for (const [answer, request] of [
+    ['@pkumar', draft],
+    ['Pankaj', { ...draft, people: [{ ...sharma, name: 'Pankaj' }, kumar] }],
+    ['Pankaj Roy', { ...draft, people: [sharma, kumar, other, fourth] }],
+    ['Pankaj Sharma', { ...draft, song: { name: 'Tinku Jiya' } }],
+  ]) {
+    const { questions, result } = await conversation([answer], request);
+    assert.deepEqual(
+      questions.map((q) => q.step),
+      ['choose', 'confirm']
+    );
+    assert.equal(result.action, 'review');
   }
 });

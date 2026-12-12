@@ -55,21 +55,29 @@ function choice(reply: string, page: PersonResult[], people: PersonResult[]) {
     .replace(/^(?:the |number |option )/, '')
     .replace(/ (?:one|wala|wali|वाला|वाली)$/, '');
   const index = ordinals.findIndex((pattern) => pattern.test(number));
-  if (index >= 0) return page[index];
+  if (index >= 0) return page[index] && { person: page[index], fullName: false };
   const handle = /^(?:@|at )/.test(value);
   const target = key(value.replace(/^at /, ''));
   if (!target || /^(yes|send|हाँ|हां|भेजो)$/.test(value)) return;
   const matches = people.filter(
     (p) => key(p.username ?? '') === target || (!handle && key(p.name) === target)
   );
-  return matches.length === 1 ? matches[0] : undefined;
+  if (matches.length !== 1) return;
+  const person = matches[0]!;
+  const words = (name: string) => name.normalize('NFKC').trim().toLowerCase().replace(/\s+/g, ' ');
+  const fullName =
+    !handle &&
+    page.includes(person) &&
+    /\p{L}\p{M}* \p{L}/u.test(words(value)) &&
+    words(value) === words(person.name);
+  return { person, fullName };
 }
 
 type Ask = (question: string, step: 'choose' | 'confirm') => Promise<string | null>;
 
 // Numbers always refer to the last spoken page. A name must be unique across all pages.
-async function chooseRecipient(people: PersonResult[], hindi: boolean, ask: Ask) {
-  if (people.length <= 1) return people[0];
+async function chooseRecipient(people: PersonResult[], hindi: boolean, ask: Ask, message: boolean) {
+  if (people.length <= 1) return people[0] && { person: people[0], fullName: false };
   const size = 3;
   pages: for (let start = 0; start < people.length; start += size) {
     const page = people.slice(start, start + size);
@@ -82,11 +90,19 @@ async function chooseRecipient(people: PersonResult[], hindi: boolean, ask: Ask)
       })
       .join('. ');
     const more = start + size < people.length;
+    const instruction = message
+      ? hindi
+        ? 'भेजने के लिए पूरा नाम बोलें या नंबर चुनें।'
+        : 'Say the full name to send, or choose a number.'
+      : hindi
+        ? 'नाम या नंबर बोलें।'
+        : 'Say a name or number.';
     const question = hindi
-      ? 'किसे भेजें? ' + names + '। नाम या नंबर बोलें।' + (more ? ' और नामों के लिए और बोलें।' : '')
+      ? 'किसे भेजें? ' + names + '। ' + instruction + (more ? ' और नामों के लिए और बोलें।' : '')
       : 'Who do you mean? ' +
         names +
-        '. Say a name or number.' +
+        '. ' +
+        instruction +
         (more ? ' Say more for other matches.' : '');
     for (let attempt = 0; attempt < 2; attempt++) {
       const reply = await ask(question, 'choose');
@@ -138,9 +154,10 @@ export async function reviewDraft(
     )
   )
     return { action: 'review' };
-  const person = await chooseRecipient(draft.people, hindi, ask);
-  if (person === 'cancel') return { action: 'cancel' };
-  if (!person) return { action: 'review' };
+  const selection = await chooseRecipient(draft.people, hindi, ask, !draft.song);
+  if (selection === 'cancel') return { action: 'cancel' };
+  if (!selection) return { action: 'review' };
+  const { person, fullName } = selection;
   const recipient = recipientLabel(person);
   // A spoken number can't distinguish identical readbacks such as @p_k and @pk.
   if (
@@ -148,10 +165,10 @@ export async function reviewDraft(
   ) {
     return { action: 'review' };
   }
+  if (fullName && !draft.song) return { action: 'send', person };
   const question = hindi
     ? recipient + (draft.song ? ' को यह गाना भेजें?' : ' को यह मैसेज भेजें?')
     : (draft.song ? 'Share this song with ' : 'Send this message to ') + recipient + '?';
-  // A recipient choice never doubles as permission to send.
   const reply = confirmation(await ask(question, 'confirm'));
   if (reply === 'send') return { action: 'send', person };
   return { action: reply === 'cancel' ? 'cancel' : 'review' };
