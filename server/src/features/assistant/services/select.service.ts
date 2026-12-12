@@ -9,18 +9,37 @@ import type { Selection } from './music.logic';
 
 type SongData = Record<string, unknown>;
 
-export async function selectMusic(userId: number, filters: Selection): Promise<SongData[]> {
+// Artist, title and spelling attempts share one profile, scoped to this request.
+export function musicSelector(userId: number) {
+  let profile: ReturnType<typeof loadProfile> | undefined;
+  const getProfile = () => (profile ??= loadProfile(userId));
+  return (filters: Selection, match?: 'exactArtist') =>
+    selectMusic(userId, filters, match, getProfile);
+}
+
+export async function selectMusic(
+  userId: number,
+  filters: Selection,
+  match?: 'exactArtist',
+  getProfile = () => loadProfile(userId)
+): Promise<SongData[]> {
   if (filters.personal) return (await getRecommendationsForUser(userId, filters.limit)).songs;
   const mood = filters.mood && moodByKey(filters.mood);
   // Apply artist and mood together before limiting. A general station caps each singer at two.
   const conditions = [`s."songData" #>> '{download_url,0,link}' IS NOT NULL`];
-  if (filters.artists.length)
-    conditions.push(`(s."artistNames" ILIKE ANY(ARRAY[:artists]) OR EXISTS (
+  if (filters.artists.length) {
+    // Song.extractArtistNames joins credits with ", ". Match whole entries for ambiguous names.
+    const credit =
+      match === 'exactArtist'
+        ? `lower(:credit) = ANY(string_to_array(lower(s."artistNames"), ', '))`
+        : `s."artistNames" ILIKE ANY(ARRAY[:artists])`;
+    conditions.push(`(${credit} OR EXISTS (
       SELECT 1 FROM jsonb_array_elements(
         CASE WHEN jsonb_typeof(s."songData"#>'{artist_map,primary_artists}') = 'array'
         THEN s."songData"#>'{artist_map,primary_artists}' ELSE '[]'::jsonb END
       ) a WHERE a->>'name' ILIKE ANY(ARRAY[:artists])
     ))`);
+  }
   if (filters.language) conditions.push('s.language = :language');
   if (filters.title) conditions.push('s.name ILIKE :title');
   if (mood)
@@ -38,14 +57,18 @@ export async function selectMusic(userId: number, filters: Selection): Promise<S
       {
         type: QueryTypes.SELECT,
         replacements: {
-          artists: filters.artists.map((name) => '%' + name + '%'),
+          credit: filters.artists[0] ?? null,
+          artists:
+            match === 'exactArtist'
+              ? filters.artists
+              : filters.artists.map((name) => '%' + name + '%'),
           language: filters.language,
           title: '%' + filters.title + '%',
           pattern: mood ? mood.pattern : null,
         },
       }
     ),
-    loadProfile(userId),
+    getProfile(),
   ]);
   const cutoff = Date.now() - (filters.excludeRecentDays ?? 3) * 86400000;
   const recent = new Set(

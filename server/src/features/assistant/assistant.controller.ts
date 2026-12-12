@@ -1,6 +1,6 @@
-import { suggestMusic } from './services/groq.service';
+import { suggestMood } from './services/groq.service';
 import { resolveMusic } from './services/resolve.logic';
-import { selectMusic } from './services/select.service';
+import { musicSelector } from './services/select.service';
 import type { RequestHandler } from 'express';
 import { accessFor, setAccess } from './services/access.service';
 
@@ -29,6 +29,7 @@ export const requireAccess: RequestHandler = async (req, res, next) => {
 };
 
 export const music: RequestHandler = async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
   const text = req.body?.text;
   if (typeof text !== 'string' || !text.trim() || text.length > 300) {
     res.status(400).json({ message: 'Enter a music request up to 300 characters.' });
@@ -37,8 +38,8 @@ export const music: RequestHandler = async (req, res) => {
   try {
     const result = await resolveMusic(
       text,
-      (filters) => selectMusic(req.user!.userid, filters),
-      req.body?.useAI === true && process.env.GROQ_API_KEY ? suggestMusic : undefined
+      musicSelector(req.user!.userid),
+      req.body?.useAI === true && process.env.GROQ_API_KEY ? suggestMood : undefined
     );
     if (!result) {
       res.status(422).json({ message: 'Try a song title, artist or mood.' });

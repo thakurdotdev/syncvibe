@@ -14,15 +14,35 @@ import {
   type Draft,
   type Music,
 } from './actions';
-import { autoPlaylist, confirmation } from './commands';
+import { autoPlaylist, privateInput } from './commands';
+import { reviewDraft } from './recipients';
 import { consumeVoiceRequest, listen, microphone } from './speech';
+
+// A backend or proxy error can contain the original input. Only display fixed messages.
+function requestError(status?: number) {
+  switch (status) {
+    case 403:
+      return 'Assistant access unavailable.';
+    case 404:
+      return 'No match found. Check the name.';
+    case 422:
+      return 'Try a song title, artist or mood.';
+    case 429:
+      return 'Too many requests. Try again in a minute.';
+    default:
+      return 'Request failed. Check your connection and try again.';
+  }
+}
 
 type Phase =
   | 'idle'
   | 'starting'
   | 'listening'
+  | 'finishing'
   | 'thinking'
   | 'saving'
+  | 'choices'
+  | 'choosing'
   | 'readback'
   | 'confirming'
   | 'sending'
@@ -33,7 +53,8 @@ type Task = (active: Active) => Promise<void>;
 export function useAssistant(
   userId: number | string | undefined,
   allowed: boolean,
-  aiAvailable: boolean
+  aiAvailable: boolean,
+  verify: () => Promise<boolean>
 ) {
   const focused = useIsFocused();
   const [foreground, setForeground] = useState(AppState.currentState === 'active');
@@ -42,16 +63,18 @@ export function useAssistant(
   const [answer, setAnswer] = useState('');
   const [error, setError] = useState('');
   const [plan, setPlan] = useState<Music | Draft | null>(null);
-  const [locale, setLocale] = useState('en-IN');
-  const [ai, setAI] = useState(false);
   const [typing, setTyping] = useState(false);
-  const token = useRef(0);
-  const running = useRef(false);
+  const pending = useRef<AbortController | null>(null);
+
   const permissionPending = useRef(false);
 
   const cancel = useCallback(() => {
-    token.current++;
-    running.current = false;
+    pending.current?.abort();
+    pending.current = null;
+    setText('');
+    setPlan(null);
+    setAnswer('');
+    setError('');
     void voice?.cancel().catch(() => {});
     setPhase('idle');
   }, []);
@@ -80,70 +103,77 @@ export function useAssistant(
     setPhase('done');
   }
   async function run(task: Task) {
-    if (running.current || !userId || !allowed || !focused) return;
+    if (pending.current || !userId || !allowed || !focused || AppState.currentState !== 'active')
+      return;
     Keyboard.dismiss();
-    running.current = true;
-    const id = ++token.current;
-    const active = () => id === token.current;
+    const controller = new AbortController();
+    pending.current = controller;
+    const active = () => pending.current === controller;
     setError('');
     setPhase('starting');
     try {
-      await checkAccess();
+      if (!(await verify())) throw new Error('Assistant access unavailable.');
       if (active()) await task(active);
     } catch (e) {
       if (active())
         setError(
           axios.isAxiosError(e)
-            ? (e.response?.data?.message ?? 'Couldn’t connect. Try again.')
+            ? requestError(e.response?.status)
             : e instanceof Error
               ? e.message
               : 'Please try again.'
         );
     } finally {
       if (active()) {
-        running.current = false;
+        pending.current = null;
         setPhase((current) => (current === 'done' ? 'done' : 'idle'));
       }
     }
   }
 
-  async function confirmDraft(draft: Draft, active: Active) {
-    const person = draft.people[0];
-    if (!voice || !person || draft.people.length !== 1) return;
-    const content = draft.song ? 'Share ' + draft.song.name : 'Send ' + draft.body;
-    const question = content + ' to ' + person.name + ' (@' + person.username + ')?';
-    setPhase('readback');
-    setAnswer(question);
-    let reply;
+  async function confirmDraft(draft: Draft, request: string, active: Active) {
+    const speaker = voice;
+    if (!speaker) return;
+    const hindi = /[\u0900-\u097f]/.test(request);
+    const locale = hindi ? 'hi-IN' : 'en-IN';
+    let result;
     try {
-      const spoken = await voice.speak(question, locale);
-      if (!active() || !spoken) return;
-      setPhase('confirming');
-      reply = confirmation(await listen(locale, () => {}));
+      result = await reviewDraft(draft, hindi, async (question, step) => {
+        if (!active()) return null;
+        setPhase(step === 'choose' ? 'choices' : 'readback');
+        setAnswer(
+          step === 'confirm' ? question + '\n' + (draft.song?.name ?? draft.body) : question
+        );
+        const spoken = await speaker.speak(question, locale);
+        if (!active() || !spoken) return null;
+        setPhase(step === 'choose' ? 'choosing' : 'confirming');
+        return listen(locale, () => {});
+      });
     } catch {
       if (active()) setError('Voice confirmation unavailable. Review the draft below.');
       return;
     }
     if (!active()) return;
-    if (reply === 'cancel') {
-      setPlan(null);
+    if (result.action === 'cancel') {
+      edit('');
       complete('Canceled');
       return;
     }
-    if (reply !== 'send') {
+    if (result.action !== 'send') {
       setError('Nothing sent. Review the draft below.');
       return;
     }
     await checkAccess();
     if (!active()) return;
     setPhase('sending');
-    await deliver(person, draft, active);
+    await deliver(result.person, draft, active);
     if (active()) edit('');
   }
 
   async function execute(request: string, spoken: boolean, active: Active) {
     setPhase('thinking');
-    const result = await prepare(request, ai && aiAvailable, userId!);
+    if (!pending.current) return;
+    const result = await prepare(request, aiAvailable, userId!, pending.current.signal);
     if (!active()) return;
     if (result.kind === 'timer') {
       if (result.minutes) setSleepTimerMinutes(result.minutes);
@@ -162,7 +192,7 @@ export function useAssistant(
     }
     setPlan(result);
     if (result.kind === 'draft') {
-      if (spoken) await confirmDraft(result, active);
+      if (spoken) await confirmDraft(result, request, active);
       return;
     }
     const name = result.filters.playlist;
@@ -191,10 +221,14 @@ export function useAssistant(
       }
       if (!active() || AppState.currentState !== 'active') return;
       setPhase('listening');
-      const transcript = await listen(locale, (value) => {
-        if (active()) setText(value);
+      const transcript = await listen('auto', (value) => {
+        if (active()) setText(privateInput(value) ? '' : value);
       });
       if (!active() || !transcript) return;
+      if (privateInput(transcript)) {
+        edit('');
+        throw new Error('Try a shorter request without private details.');
+      }
       setText(transcript);
       await execute(transcript, true, active);
     });
@@ -209,8 +243,19 @@ export function useAssistant(
     return () => cancelAnimationFrame(frame);
   }, [allowed, focused, foreground, userId]);
 
-  function submit() {
-    const value = text.trim();
+  function finishListening() {
+    const request = pending.current;
+    if (!request || phase !== 'listening' || !voice?.stopListening) return;
+    setPhase('finishing');
+    void voice.stopListening().catch(() => {
+      if (pending.current === request) {
+        cancel();
+        setError('Couldn’t finish listening. Please try again.');
+      }
+    });
+  }
+  function submitText(input: string) {
+    const value = input.trim();
     if (!value) return;
     void run(async (active) => {
       edit(value);
@@ -224,15 +269,13 @@ export function useAssistant(
     answer,
     error,
     plan,
-    locale,
-    ai,
     typing,
     edit,
-    setLocale,
-    setAI,
     setTyping,
     run,
-    submit,
+    submit: () => submitText(text),
+    submitText,
+    finishListening: phase === 'listening' && voice?.stopListening ? finishListening : undefined,
     speak,
     cancel,
     complete,

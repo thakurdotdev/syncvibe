@@ -1,24 +1,21 @@
-import { HeaderOrb, StackHeader } from '@/components/ui/AppHeader';
+import { useState } from 'react';
+import SwipeableModal from '@/components/SwipeableModal';
+import { SheetLayout } from '@/components/security/SheetLayout';
+import { HeaderIconButton, HeaderOrb, StackHeader } from '@/components/ui/AppHeader';
 import { SettingsGroup, SettingsRow } from '@/components/profile/SettingsGroup';
 import { MessagePreview, MusicPreview } from '@/components/assistant/Preview';
-import { Opal, VoiceStatus, type Palette } from '@/components/assistant/Opal';
+import { VoicePanel } from '@/components/assistant/VoicePanel';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Segmented } from '@/components/ui/Segmented';
 import { useTheme } from '@/context/ThemeContext';
 import { useUser } from '@/context/UserContext';
 import { useAssistantAccess } from '@/lib/assistant/access';
 import { deliver, play, save } from '@/lib/assistant/actions';
 import { useAssistant } from '@/lib/assistant/useAssistant';
-import { Feather } from '@expo/vector-icons';
-import { ActivityIndicator, StyleSheet, Switch, Text, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-const locales = [
-  { value: 'en-IN', label: 'English (India)' },
-  { value: 'hi-IN', label: 'हिन्दी' },
-];
 const examples = [
   'Play Arijit Singh romantic music',
   'Make a playlist called Midnight Love and play it',
@@ -26,17 +23,37 @@ const examples = [
   'Send this song to Pankaj',
   'Set a sleep timer for 30 minutes',
 ];
-const captions = {
-  idle: 'Voice assistant',
-  starting: 'Getting ready…',
-  listening: 'Listening…',
-  thinking: 'Working on it…',
-  saving: 'Saving playlist…',
-  readback: 'Confirm message',
-  confirming: 'Say “send” or “cancel”',
-  sending: 'Sending…',
-  done: 'SyncVibe',
-};
+function PrivacyInfo({ aiAvailable }: { aiAvailable: boolean }) {
+  const [open, setOpen] = useState(false);
+  const close = () => setOpen(false);
+  return (
+    <>
+      <HeaderIconButton
+        icon='information-circle-outline'
+        label='How the assistant handles requests'
+        tone='plain'
+        onPress={() => setOpen(true)}
+      />
+      <SwipeableModal isVisible={open} onClose={close} maxHeight='80%'>
+        <SheetLayout
+          icon='shield'
+          title='Voice and privacy'
+          description={[
+            'Compatible phones switch between English and Hindi as you speak. Otherwise, Hindi is used on Hindi devices and English on other devices.',
+            'Your phone may process speech online. The assistant reads recipient names aloud for confirmation. Message text stays on screen.',
+            aiAvailable
+              ? 'SyncVibe searches its catalog. For unclear moods, it may send music keywords to Groq.'
+              : null,
+          ]
+            .filter(Boolean)
+            .join('\n\n')}
+        >
+          <Button title='Done' onPress={close} />
+        </SheetLayout>
+      </SwipeableModal>
+    </>
+  );
+}
 
 export default function AssistantScreen() {
   const { colors } = useTheme();
@@ -44,31 +61,20 @@ export default function AssistantScreen() {
   const access = useAssistantAccess();
   const insets = useSafeAreaInsets();
   const allowed = access.isSuccess && access.data.allowed;
-  const assistant = useAssistant(user?.userid, allowed, !!access.data?.aiAvailable);
-  const { plan, phase, answer, busy, typing, text, error, edit, run } = assistant;
-  const message = plan?.kind === 'draft' || /^(send|share) /i.test(text);
-  const palette: Palette = message ? 'message' : /playlist/i.test(text) ? 'playlist' : 'music';
-  const listening = phase === 'listening' || phase === 'confirming';
-  const showResult =
-    phase === 'done' || phase === 'readback' || phase === 'confirming' || phase === 'sending';
-  const prompt = showResult ? answer : text;
+  const assistant = useAssistant(user?.userid, allowed, !!access.data?.aiAvailable, async () => {
+    // Join any access check already started when this screen gained focus.
+    const current = await access.refetch({ cancelRefetch: false, throwOnError: true });
+    return current.isSuccess && current.data.allowed;
+  });
+  const { plan, busy, typing, text, error, edit, run } = assistant;
   const toggle = () => {
     assistant.cancel();
     assistant.setTyping(!typing);
   };
   return (
-    <View style={[styles.root, { backgroundColor: colors.background }]}>
+    <View style={[styles.flex, { backgroundColor: colors.background }]}>
       <StackHeader
-        title={!busy ? 'Voice assistant' : undefined}
-        leading={
-          busy ? (
-            <VoiceStatus
-              listening={listening}
-              animate={assistant.visible}
-              caption={captions[phase]}
-            />
-          ) : undefined
-        }
+        title='Ask SyncVibe'
         right={
           busy ? (
             <HeaderOrb label='Cancel request' icon='close' onPress={assistant.cancel} />
@@ -105,11 +111,16 @@ export default function AssistantScreen() {
                   returnKeyType='go'
                   onSubmitEditing={assistant.submit}
                 />
-                <Button
-                  title='Continue'
-                  disabled={busy || !text.trim()}
-                  onPress={assistant.submit}
-                />
+                <View style={styles.row}>
+                  <View style={styles.flex}>
+                    <Button
+                      title='Continue'
+                      disabled={busy || !text.trim()}
+                      onPress={assistant.submit}
+                    />
+                  </View>
+                  <PrivacyInfo aiAvailable={access.data.aiAvailable} />
+                </View>
                 <SettingsGroup title='Try a request' card>
                   {examples.map((example) => (
                     <SettingsRow
@@ -122,14 +133,9 @@ export default function AssistantScreen() {
                 </SettingsGroup>
               </>
             ) : (
-              <Opal
-                palette={palette}
-                animate={assistant.visible && busy}
-                text={
-                  prompt || (listening ? 'Go ahead…' : busy ? '' : 'What would you like to hear?')
-                }
-                songs={plan?.kind === 'music' ? plan.songs : undefined}
-                done={phase === 'done'}
+              <VoicePanel
+                assistant={assistant}
+                info={<PrivacyInfo aiAvailable={access.data.aiAvailable} />}
               />
             )}
             {error && (
@@ -139,13 +145,6 @@ export default function AssistantScreen() {
             )}
             {!busy && (
               <>
-                {!typing && (
-                  <Button
-                    title={text ? 'Ask again' : 'Speak'}
-                    icon={<Feather name='mic' size={20} color={colors.primaryForeground} />}
-                    onPress={assistant.speak}
-                  />
-                )}
                 {plan?.kind === 'draft' && (
                   <MessagePreview
                     draft={plan}
@@ -174,31 +173,6 @@ export default function AssistantScreen() {
                     }
                   />
                 )}
-                <Segmented
-                  options={locales}
-                  value={assistant.locale}
-                  onChange={assistant.setLocale}
-                  accessibilityLabel='Recognition language'
-                />
-                {access.data.aiAvailable && (
-                  <SettingsRow
-                    icon='cpu'
-                    label='AI music search'
-                    detail='Send music requests to Groq if needed'
-                    trailing={
-                      <Switch
-                        accessibilityLabel='Enable Groq music search'
-                        value={assistant.ai}
-                        onValueChange={assistant.setAI}
-                        trackColor={{ true: colors.primary, false: colors.border }}
-                      />
-                    }
-                  />
-                )}
-                <Text style={{ color: colors.mutedForeground }}>
-                  Your phone’s speech service may process audio online. Spoken message requests may
-                  be read aloud for confirmation.
-                </Text>
               </>
             )}
           </>
@@ -207,4 +181,8 @@ export default function AssistantScreen() {
     </View>
   );
 }
-const styles = StyleSheet.create({ root: { flex: 1 }, body: { paddingHorizontal: 20, gap: 16 } });
+const styles = StyleSheet.create({
+  flex: { flex: 1 },
+  body: { paddingHorizontal: 20, gap: 16 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+});

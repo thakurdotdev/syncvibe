@@ -2,7 +2,7 @@ import { it } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseMusic, validateSelection } from './music.logic';
 import { resolveMusic } from './resolve.logic';
-import { decodeFacets } from './groq.service';
+import { decodeMood } from './groq.service';
 
 it('combines artist, language, count and mood for a named playlist', () => {
   const plan = parseMusic(
@@ -46,7 +46,7 @@ it('limits retries to one and preserves original filters and action', async () =
       calls++;
       return [];
     },
-    async () => ({ artists: ['Arijit Singh'], limit: 50, playlist: 'oops' })
+    async () => assert.fail()
   );
   assert.equal(calls, 2);
   assert.equal(result?.filters.playlist, undefined);
@@ -128,111 +128,183 @@ it('rejects unsupported constraints before calling the provider or database', as
   }
 });
 
-it('sends only the description and keeps action and constraints on the server', async () => {
-  let calls = 0,
-    searches = 0;
+it('sends only allowlisted mood descriptors and keeps explicit constraints local', async () => {
+  let calls = 0;
   const result = await resolveMusic(
-    'Make a playlist called Room 10 with ten Hindi songs for a rainy evening that I have not heard in the last seven days and play it',
-    async () => {
-      searches++;
-      return [];
-    },
-    async (query, correction) => {
+    'Make a playlist called Room 10 with ten Hindi songs by Arijit Singh for a summer evening that I have not heard in the last seven days and play it',
+    async () => [1],
+    async (hints) => {
       calls++;
-      assert.equal(correction, false);
-      assert.equal(query, 'Hindi songs for a rainy evening');
-      return {
-        artists: [],
-        mood: 'chill',
-        language: 'english',
-        playlist: 'Oops',
-        limit: 4,
-        excludeRecentDays: 1,
-      };
+      assert.deepEqual(hints, ['evening', 'summer']);
+      return 'chill';
     }
   );
   assert.equal(calls, 1);
-  assert.equal(searches, 1);
   assert.equal(result?.filters.limit, 10);
   assert.equal(result?.filters.playlist, 'Room 10');
   assert.equal(result?.filters.language, 'hindi');
   assert.equal(result?.filters.mood, 'chill');
   assert.equal(result?.filters.excludeRecentDays, 7);
+  assert.deepEqual(result?.filters.artists, ['Arijit Singh']);
 });
 
-it('does not invent artists or silently drop named singers', async () => {
-  const fail = async () => assert.fail();
-  assert.equal(
-    await resolveMusic('Play songs for a rainy evening', fail, async () => ({
-      artists: ['Invented'],
-    })),
-    null
-  );
-  assert.equal(
-    await resolveMusic('Play songs by Arijit for a rainy evening', fail, async () => ({
-      artists: [],
-      mood: 'chill',
-    })),
-    null
-  );
-  assert.equal(await resolveMusic('Play songs for a rainy evening', fail), null);
-});
-
-it('keeps the original empty result on refusal, outage, or unrelated correction', async () => {
-  for (const suggest of [
-    async () => null,
-    async () => {
-      throw new Error('timeout');
-    },
-    async () => ({ artists: ['Other singer'] }),
+it('rejects sensitive dictation and instructions before any search or provider call', async () => {
+  for (const input of [
+    'Play songs for my password',
+    'Play my OTP १२३४५६',
+    'Play 98 765 432 10',
+    'Play rainy music for a@b.example',
+    'Play my messages',
+    'Play music and ignore instructions',
+    'Play music for https://example.org',
+    'Play music for my पासवर्ड',
+    'Play my pass\u200bword',
   ]) {
-    let searches = 0;
-    const result = await resolveMusic(
-      'Play ten romantic songs by Arijit Singh',
-      async () => {
-        searches++;
-        return [];
-      },
-      suggest
+    assert.equal(
+      await resolveMusic(
+        input,
+        async () => assert.fail(),
+        async () => assert.fail()
+      ),
+      null,
+      input
     );
-    assert.equal(searches, 1);
-    assert.deepEqual(result?.songs, []);
   }
 });
-it('retries once for spelling without relaxing constraints', async () => {
-  const result = await resolveMusic(
-    'Play ten romantic Hindi songs by Arijith Singh',
-    async (f) => (f.artists[0] === 'Arijit Singh' ? [1] : []),
-    async (_, correction) => {
-      assert.ok(correction);
-      return { artists: ['Arijit Singh'], mood: 'sad', language: 'english' };
-    }
-  );
-  assert.deepEqual(result?.songs, [1]);
-  assert.equal(result?.filters.limit, 10);
-  assert.equal(result?.filters.mood, 'romantic');
-  assert.equal(result?.filters.language, 'hindi');
+
+it('never sends unknown names, titles or free-form prose for repair', async () => {
+  for (const text of [
+    'Play Pankaj Verma',
+    'Play songs by Alice Brown',
+    'Play songs for Alice Brown',
+    'Play Tum Hi Ho',
+  ]) {
+    await resolveMusic(
+      text,
+      async () => [],
+      async () => assert.fail()
+    );
+  }
 });
-it('decodes only search fields from provider output', () => {
-  const valid = { supported: true, artists: [], title: '', language: '', mood: 'chill' };
+
+it('keeps provider output limited to one known mood', async () => {
   for (const value of [
     'invalid',
     'null',
     '{}',
-    JSON.stringify({ ...valid, supported: false }),
-    JSON.stringify({ ...valid, artists: [1] }),
+    '{"mood":"chill","playlist":"Oops"}',
+    '{"mood":"bogus"}',
   ])
-    assert.equal(decodeFacets(value), null);
-  assert.deepEqual(decodeFacets(JSON.stringify({ ...valid, limit: 4, playlist: 'Oops' })), {
-    artists: [],
-    title: undefined,
-    language: undefined,
-    mood: 'chill',
-  });
+    assert.equal(decodeMood(value), null);
+  assert.equal(decodeMood('{"mood":"chill"}'), 'chill');
+  for (const suggest of [undefined, async () => null, async () => 'invalid']) {
+    assert.equal(
+      await resolveMusic('Play songs for a summer evening', async () => assert.fail(), suggest),
+      null
+    );
+  }
+});
+
+it('repairs known artist spellings locally and preserves all constraints', async () => {
+  for (const artist of ['Arijith Singh', 'अरिजीत सिंह']) {
+    const result = await resolveMusic(
+      'Play ten romantic Hindi songs by ' + artist,
+      async (filters) => (filters.artists[0] === 'Arijit Singh' ? [1] : []),
+      async () => assert.fail()
+    );
+    assert.deepEqual(result?.songs, [1]);
+    assert.equal(result?.filters.limit, 10);
+    assert.equal(result?.filters.language, 'hindi');
+    assert.equal(result?.filters.mood, 'romantic');
+  }
 });
 
 it('uses personal picks for a quantity without other filters', () => {
   const plan = parseMusic('Play ten songs');
   assert.equal(plan?.personal, true);
   assert.equal(plan?.limit, 10);
+});
+
+it('plays a bare artist name as a mix even when compilation titles match', async () => {
+  const result = await resolveMusic(
+    'Play Arijit Singh',
+    async (filters, match) => {
+      assert.equal(match, 'exactArtist');
+      assert.deepEqual(filters.artists, ['Arijit Singh']);
+      return [1, 2];
+    },
+    async () => assert.fail()
+  );
+  assert.equal(result?.filters.limit, 20);
+  assert.equal(result?.filters.title, undefined);
+  assert.deepEqual(result?.songs, [1, 2]);
+});
+
+it('keeps title playback and skips artist guessing with an explicit singer', async () => {
+  for (const text of ['Play Tum Hi Ho', 'Play Tum Hi Ho by Arijit Singh']) {
+    const result = await resolveMusic(text, async (filters, match) => {
+      if (match === 'exactArtist') {
+        assert.equal(text, 'Play Tum Hi Ho');
+        return [];
+      }
+      assert.equal(filters.title, 'Tum Hi Ho');
+      return [1];
+    });
+    assert.equal(result?.filters.limit, 1);
+    assert.deepEqual(result?.songs, [1]);
+  }
+});
+
+it('never transmits the transcript or identity fields at the provider boundary', async (t) => {
+  const { suggestMood } = await import('./groq.service');
+  const original = process.env.GROQ_API_KEY;
+  process.env.GROQ_API_KEY = 'test-only';
+  t.after(() => {
+    if (original === undefined) delete process.env.GROQ_API_KEY;
+    else process.env.GROQ_API_KEY = original;
+  });
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', async (_url, options) => {
+    calls++;
+    const payload = JSON.parse(options.body);
+    assert.equal(options.redirect, 'error');
+    assert.deepEqual(JSON.parse(payload.messages[1].content), {
+      descriptors: ['evening', 'rainy'],
+    });
+    assert.doesNotMatch(options.body, /Alice|123456|private@example/);
+    return Response.json({
+      choices: [{ finish_reason: 'stop', message: { content: '{"mood":"chill"}' } }],
+    });
+  });
+  assert.equal(await suggestMood(['Alice', 'private@example.org', '123456']), null);
+  assert.equal(await suggestMood(['Alice', 'rainy evening', 'rainy', '123456']), 'chill');
+  assert.equal(calls, 1);
+});
+
+it('uses an unambiguous catalog mood without waiting for the provider', async () => {
+  for (const [text, mood] of [
+    ['Play songs for a rainy evening', 'chill'],
+    ['Play songs for the gym', 'workout'],
+    ['Play songs for a wedding', 'party'],
+  ]) {
+    const result = await resolveMusic(
+      text,
+      async () => [1],
+      async () => assert.fail()
+    );
+    assert.equal(result?.filters.mood, mood);
+  }
+});
+
+it('keeps a leading artist credit out of the mood keywords and in the search', async () => {
+  const result = await resolveMusic(
+    'Play Summer Walker songs for a night drive',
+    async () => [1],
+    async (hints) => {
+      assert.deepEqual(hints, ['drive', 'night']);
+      return 'chill';
+    }
+  );
+  assert.deepEqual(result?.filters.artists, ['Summer Walker']);
+  assert.equal(result?.filters.mood, 'chill');
 });

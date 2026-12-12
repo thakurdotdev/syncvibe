@@ -28,7 +28,7 @@ export function MessagePreview({
           <SettingsRow
             key={person.userid}
             label={person.name}
-            detail={'@' + person.username}
+            detail={person.username ? '@' + person.username : undefined}
             icon={recipient === person ? 'check-circle' : 'user'}
             onPress={busy ? undefined : () => setRecipient(person)}
           />
@@ -42,7 +42,11 @@ export function MessagePreview({
         <Input labelText='Message' value={body} editable={!busy} onChangeText={setBody} />
       )}
       <Button
-        title={recipient ? 'Send to @' + recipient.username : 'Choose a recipient'}
+        title={
+          recipient
+            ? 'Send to ' + (recipient.username ? '@' + recipient.username : recipient.name)
+            : 'Choose a recipient'
+        }
         disabled={busy || !recipient || (!body.trim() && !draft.song)}
         onPress={() => recipient && onSend(recipient, { ...draft, body })}
       />

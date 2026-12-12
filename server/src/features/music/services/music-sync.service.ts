@@ -1,3 +1,4 @@
+import { POPULAR_ARTISTS } from './popular-artists';
 import { Op, fn } from 'sequelize';
 import { Song } from '@/models/index';
 
@@ -5,11 +6,6 @@ const SONG_API_URL = process.env.SONG_API_URL || 'https://songapi.thakur.dev';
 const BATCH_SIZE = parseInt(process.env.MUSIC_SYNC_BATCH_SIZE || '3', 10);
 const BATCH_DELAY_MS = parseInt(process.env.MUSIC_SYNC_BATCH_DELAY_MS || '500', 10);
 const SYNC_INTERVAL_HOURS = parseInt(process.env.MUSIC_SYNC_INTERVAL_HOURS || '6', 10);
-
-interface ArtistEntry {
-  id: string;
-  name: string;
-}
 
 interface SongData {
   id?: string;
@@ -51,29 +47,6 @@ interface SyncResult extends SyncStats {
   breakdown?: SyncResult[];
   error?: string;
 }
-
-const POPULAR_ARTISTS: ArtistEntry[] = [
-  { id: '459320', name: 'Arijit Singh' },
-  { id: '455125', name: 'Shreya Ghoshal' },
-  { id: '456863', name: 'Sonu Nigam' },
-  { id: '455130', name: 'AR Rahman' },
-  { id: '455124', name: 'Kumar Sanu' },
-  { id: '455143', name: 'Udit Narayan' },
-  { id: '455127', name: 'Lata Mangeshkar' },
-  { id: '455128', name: 'Kishore Kumar' },
-  { id: '455789', name: 'Alka Yagnik' },
-  { id: '455132', name: 'Asha Bhosle' },
-  { id: '464656', name: 'Pritam' },
-  { id: '459633', name: 'Neha Kakkar' },
-  { id: '468245', name: 'Badshah' },
-  { id: '458946', name: 'Atif Aslam' },
-  { id: '459381', name: 'Jubin Nautiyal' },
-  { id: '455926', name: 'Honey Singh' },
-  { id: '461968', name: 'Vishal Mishra' },
-  { id: '455129', name: 'Mohammed Rafi' },
-  { id: '480516', name: 'Tanishk Bagchi' },
-  { id: '456323', name: 'Mithoon' },
-];
 
 const SEARCH_QUERIES = [
   '90s bollywood hits',

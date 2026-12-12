@@ -1,6 +1,7 @@
 package expo.modules.syncvibevoice
 
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -27,11 +28,22 @@ class AssistantVoiceModule : Module() {
     Events("partial")
 
     AsyncFunction("listen") { locale: String, promise: Promise ->
-      begin(promise) { listen(locale, promise) }
+      begin(promise) {
+        val language = if (locale == "auto") {
+          if (Locale.getDefault().language == "hi") "hi-IN" else "en-IN"
+        } else locale
+        listen(language, promise, Build.VERSION.SDK_INT >= 34)
+      }
     }.runOnQueue(Queues.MAIN)
 
     AsyncFunction("speak") { text: String, locale: String, promise: Promise ->
       begin(promise) { speak(text, locale, promise) }
+    }.runOnQueue(Queues.MAIN)
+
+    // Keep the promise alive until onResults. Partial text must never execute a command.
+    AsyncFunction("stopListening") {
+      recognizer?.stopListening()
+      Unit
     }.runOnQueue(Queues.MAIN)
 
     AsyncFunction("cancel") { finish(null) }.runOnQueue(Queues.MAIN)
@@ -61,18 +73,19 @@ class AssistantVoiceModule : Module() {
     if (error != null) promise.reject("ERR_VOICE", error, null) else promise.resolve(result)
   }
 
-  private fun listen(locale: String, promise: Promise) {
+  private fun listen(locale: String, promise: Promise, switching: Boolean) {
     val context = requireNotNull(appContext.reactContext)
     check(SpeechRecognizer.isRecognitionAvailable(context))
     val engine = SpeechRecognizer.createSpeechRecognizer(context)
     recognizer = engine
     engine.setRecognitionListener(object : RecognitionListener {
       private var last = ""
+      private var started = false
       private fun best(data: Bundle?) =
         data?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim()
 
       override fun onPartialResults(data: Bundle?) {
-        if (pending !== promise) return
+        if (pending !== promise || recognizer !== engine) return
         val text = best(data) ?: return
         if (text.isNotEmpty() && text != last) {
           last = text
@@ -81,17 +94,32 @@ class AssistantVoiceModule : Module() {
       }
 
       override fun onResults(data: Bundle?) {
-        if (pending !== promise) return
+        if (pending !== promise || recognizer !== engine) return
         val text = best(data)
         if (text.isNullOrBlank()) finish(null, "No speech") else finish(text)
       }
 
       override fun onError(error: Int) {
-        if (pending === promise) finish(null, "Recognition failed")
+        if (pending !== promise || recognizer !== engine) return
+        // Retry setup once if a language pack is missing. Never replay a spoken command.
+        if (switching && !started && last.isEmpty() &&
+          (error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ||
+            error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED)) {
+          recognizer = null
+          engine.destroy()
+          main.post {
+            if (pending !== promise) return@post
+            try {
+              listen(locale, promise, false)
+            } catch (_: Exception) {
+              finish(null, "Speech unavailable")
+            }
+          }
+        } else finish(null, "Recognition failed")
       }
 
       override fun onReadyForSpeech(params: Bundle?) {}
-      override fun onBeginningOfSpeech() {}
+      override fun onBeginningOfSpeech() { started = true }
       override fun onRmsChanged(rmsdB: Float) {}
       override fun onBufferReceived(buffer: ByteArray?) {}
       override fun onEndOfSpeech() {}
@@ -101,6 +129,12 @@ class AssistantVoiceModule : Module() {
       putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
       putExtra(RecognizerIntent.EXTRA_LANGUAGE, locale)
       putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+      if (switching && Build.VERSION.SDK_INT >= 34) {
+        val languages = arrayListOf("en-IN", "hi-IN")
+        putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_SWITCH, RecognizerIntent.LANGUAGE_SWITCH_BALANCED)
+        putStringArrayListExtra(RecognizerIntent.EXTRA_LANGUAGE_DETECTION_ALLOWED_LANGUAGES, languages)
+        putStringArrayListExtra(RecognizerIntent.EXTRA_LANGUAGE_SWITCH_ALLOWED_LANGUAGES, languages)
+      }
     })
   }
 

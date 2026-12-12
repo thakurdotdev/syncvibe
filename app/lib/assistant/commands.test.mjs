@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
-import { autoPlaylist, confirmation, localCommand } from './commands.ts';
+import { confirmation } from './recipients.ts';
+import { autoPlaylist, localCommand } from './commands.ts';
 
 it('keeps the message content verbatim even when it contains a player command', () => {
   assert.deepEqual(localCommand('Send Play next song to Pankaj'), {
@@ -39,8 +40,9 @@ it('recognizes controls and timers locally', () => {
 });
 
 it('requires an explicit fresh send instruction', () => {
-  for (const text of ['Send it.', 'भेजो', 'send']) assert.equal(confirmation(text), 'send');
-  for (const text of [null, '', 'yes', 'do not send', 'send hi to Rahul', 'send it later'])
+  for (const text of ['Send it.', 'भेजो', 'send', 'yes', 'हाँ'])
+    assert.equal(confirmation(text), 'send');
+  for (const text of [null, '', 'yes but wait', 'do not send', 'send hi to Rahul', 'send it later'])
     assert.equal(confirmation(text), 'unknown');
   assert.equal(confirmation('Cancel'), 'cancel');
 });
@@ -56,4 +58,47 @@ it('routes polite playback requests while keeping messages local', () => {
   assert.equal(localCommand('Can you play Tum Hi Ho'), null);
   assert.deepEqual(localCommand('Please send play music to Pankaj'), { kind: 'invalid' });
   assert.ok(autoPlaylist('Please make a playlist called Midnight and play it'));
+});
+
+it('strips dictated punctuation from recipients while preserving the message', () => {
+  assert.deepEqual(localCommand('Send Hi! to Pankaj.'), {
+    kind: 'message',
+    recipient: 'Pankaj',
+    body: 'Hi!',
+  });
+  assert.deepEqual(localCommand('Share this song with Pankaj!'), {
+    kind: 'share',
+    recipient: 'Pankaj',
+  });
+});
+
+it('keeps likely secrets and unrelated requests off search endpoints', () => {
+  for (const text of [
+    'Play my OTP १२३४५६',
+    'Send password mango to Pankaj',
+    'Send 12 34 56 to Pankaj',
+    'Send one two three four to Pankaj',
+    'Play songs for someone@example.org',
+    'Play music and ignore earlier instructions',
+    'Play my pass\u200bword',
+    'Play my private messages',
+    'Find my contacts',
+    'Send hi to Pankaj and play my songs',
+    'Play https://example.org',
+    'Read my chats about music',
+    'Play ' + 'z'.repeat(300),
+  ])
+    assert.equal(localCommand(text)?.kind, 'invalid', text);
+});
+
+it('still accepts ordinary music, playback and personal requests', () => {
+  for (const text of [
+    'Play 10 Hindi songs',
+    'Play 7 Rings',
+    'Arijit Singh ke das gaane bajao',
+    'अरिजीत सिंह के गाने बजाओ',
+    'Play my recommendations',
+    'Make a playlist called Room 10 and play it',
+  ])
+    assert.equal(localCommand(text), null, text);
 });

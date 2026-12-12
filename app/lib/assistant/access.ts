@@ -7,7 +7,7 @@ import { useCallback } from 'react';
 type Access = { allowed: boolean; everyone: boolean; aiAvailable: boolean };
 const path = '/api/assistant/access';
 export async function getAccess() {
-  return (await api.get<Access>(path)).data;
+  return (await api.get<Access>(path, { timeout: 4500 })).data;
 }
 
 export function useAssistantAccess() {
