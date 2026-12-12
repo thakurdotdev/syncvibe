@@ -38,7 +38,7 @@ export const music: RequestHandler = async (req, res) => {
     const result = await resolveMusic(
       text,
       (filters) => selectMusic(req.user!.userid, filters),
-      req.body?.useAI === true ? suggestMusic : undefined
+      req.body?.useAI === true && process.env.GROQ_API_KEY ? suggestMusic : undefined
     );
     if (!result) {
       res.status(422).json({ message: 'Try a song title, artist or mood.' });
