@@ -1,3 +1,4 @@
+import { requestVoice } from '@/lib/assistant/speech';
 import { useAssistantAccess } from '@/lib/assistant/access';
 import PressableScale from '@/components/ui/PressableScale';
 import {
@@ -241,7 +242,10 @@ export default function SearchScreen() {
           <HeaderOrb
             icon='mic-outline'
             label='Voice assistant'
-            onPress={() => router.push('/assistant')}
+            onPress={() => {
+              requestVoice();
+              router.push('/assistant');
+            }}
           />
         )}
       </View>

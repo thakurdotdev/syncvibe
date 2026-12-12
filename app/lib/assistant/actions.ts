@@ -84,10 +84,12 @@ export async function save(name: string, songs: Song[]) {
     .catch(() => {});
 }
 
-export async function deliver(person: PersonResult, draft: Draft) {
+export async function deliver(person: PersonResult, draft: Draft, active: () => boolean) {
   const { id } = await openConversationWith(person.userid);
+  if (!active()) return;
   if (!useChatStore.getState().threads[id]) await loadThread(id);
+  if (!active()) return;
   if (draft.song) await sendSong(id, draft.song);
   else sendMessage(id, { body: draft.body });
-  openConversation(id);
+  if (active()) openConversation(id);
 }

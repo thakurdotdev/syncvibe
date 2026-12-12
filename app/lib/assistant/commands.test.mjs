@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
-import { localCommand } from './commands.ts';
+import { autoPlaylist, confirmation, localCommand } from './commands.ts';
 
 it('keeps the message content verbatim even when it contains a player command', () => {
   assert.deepEqual(localCommand('Send Play next song to Pankaj'), {
@@ -36,4 +36,17 @@ it('recognizes controls and timers locally', () => {
     kind: 'timer',
     minutes: 30,
   });
+});
+
+it('requires an explicit fresh send instruction', () => {
+  for (const text of ['Send it.', 'भेजो', 'send']) assert.equal(confirmation(text), 'send');
+  for (const text of [null, '', 'yes', 'do not send', 'send hi to Rahul', 'send it later'])
+    assert.equal(confirmation(text), 'unknown');
+  assert.equal(confirmation('Cancel'), 'cancel');
+});
+
+it('only auto-saves a playlist on an explicit combined request', () => {
+  assert.ok(autoPlaylist('Make a playlist called Midnight Love and play it.'));
+  assert.ok(!autoPlaylist('Play romantic songs'));
+  assert.ok(!autoPlaylist('Make a playlist called Midnight Love'));
 });

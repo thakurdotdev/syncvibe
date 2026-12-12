@@ -1,17 +1,33 @@
-import { startActivityAsync, ResultCode } from 'expo-intent-launcher';
+import { PermissionsAndroid, Platform } from 'react-native';
+import { voice } from '@/modules/assistant-voice';
 
-// Android's recognition activity owns the microphone and returns only its transcript.
-export async function listen(locale: string) {
-  const result = await startActivityAsync('android.speech.action.RECOGNIZE_SPEECH', {
-    extra: {
-      'android.speech.extra.LANGUAGE_MODEL': 'free_form',
-      'android.speech.extra.LANGUAGE': locale,
-      'android.speech.extra.PROMPT': 'Ask SyncVibe',
-    },
-  });
-  if (result.resultCode === ResultCode.Canceled) return null;
-  const extra = result.extra as Record<string, unknown> | undefined;
-  const matches = extra?.['android.speech.extra.RESULTS'];
-  if (!Array.isArray(matches) || typeof matches[0] !== 'string') throw new Error('No transcript');
-  return matches[0];
+// A route or deep link alone must never switch the microphone on.
+let requestedAt = 0;
+export function requestVoice() {
+  requestedAt = Date.now();
+}
+export function consumeVoiceRequest() {
+  const requested = Date.now() - requestedAt < 5000;
+  requestedAt = 0;
+  return requested;
+}
+
+export async function microphone() {
+  if (Platform.OS !== 'android' || !voice)
+    throw new Error('Voice requires an updated Android build. You can type instead.');
+  const result = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO);
+  if (result !== PermissionsAndroid.RESULTS.GRANTED)
+    throw new Error('Microphone access is off. Type a request or allow it in Android settings.');
+}
+
+export async function listen(locale: string, onPartial: (text: string) => void) {
+  if (!voice) return null;
+  const subscription = voice.addListener('partial', ({ text }) => onPartial(text));
+  try {
+    return await voice.listen(locale);
+  } catch {
+    throw new Error('Couldn’t hear that. Try again or type your request.');
+  } finally {
+    subscription.remove();
+  }
 }

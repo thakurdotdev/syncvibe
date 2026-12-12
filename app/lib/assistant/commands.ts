@@ -35,3 +35,16 @@ export function localCommand(input: string): LocalCommand | null {
     return { kind: 'invalid' };
   return null;
 }
+
+export function confirmation(reply: string | null) {
+  const value = reply
+    ?.trim()
+    .toLowerCase()
+    .replace(/[.!?।]+$/, '');
+  if (value && /^(send|send it|bhejo|भेजो|भेज दो)$/.test(value)) return 'send';
+  if (value && /^(cancel|no|रद्द करो|नहीं)$/.test(value)) return 'cancel';
+  return 'unknown';
+}
+
+export const autoPlaylist = (text: string) =>
+  /^(?:make|create) (?:a )?playlist\b.* and play (?:it|the playlist)[.!?]*$/i.test(text.trim());
