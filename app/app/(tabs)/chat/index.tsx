@@ -21,7 +21,8 @@ import ChatListItem from '@/components/chat/ChatListItem';
 import ConversationActionsSheet from '@/components/chat/ConversationActionsSheet';
 import ConversationRow from '@/components/chat/ConversationRow';
 import PressableScale from '@/components/ui/PressableScale';
-import { TabHeader, useTopBarScroll } from '@/components/ui/AppHeader';
+import { TabHeaderSlot } from '@/components/shell/TabHeaderHost';
+import { useTopBarScroll } from '@/components/ui/AppHeader';
 import Animated from 'react-native-reanimated';
 import { openConversationWith, refreshConversations } from '@/lib/chat';
 import { traceMark } from '@/lib/perfTrace';
@@ -249,7 +250,7 @@ const ChatListScreen: React.FC = () => {
   return (
     <View style={styles.container}>
       <TabSafeAreaView style={styles.container} edges={['top']}>
-        <TabHeader
+        <TabHeaderSlot
           title='Messages'
           scrollY={term ? undefined : scrollY}
           onTitlePress={scrollToTop}

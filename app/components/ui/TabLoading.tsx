@@ -1,4 +1,4 @@
-import { TabHeader } from '@/components/ui/AppHeader';
+import { TabHeaderSlot } from '@/components/shell/TabHeaderHost';
 import { TabSafeAreaView } from '@/components/ui/TabSafeAreaView';
 import { useTheme } from '@/context/ThemeContext';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
@@ -11,7 +11,7 @@ export function TabLoading({ title }: { title: string }) {
   const { colors } = useTheme();
   return (
     <TabSafeAreaView edges={['top']} style={[styles.root, { backgroundColor: colors.background }]}>
-      <TabHeader title={title} />
+      <TabHeaderSlot title={title} />
       <View style={styles.center}>
         <ActivityIndicator color={colors.primary} />
       </View>

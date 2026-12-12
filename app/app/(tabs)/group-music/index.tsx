@@ -7,7 +7,8 @@ import { QueueSheet } from '@/components/music/group/QueueSheet';
 import { RoomScreen } from '@/components/music/room/RoomScreen';
 import { RoomsWelcome } from '@/components/music/room/RoomsWelcome';
 import { useMyRooms } from '@/components/music/room/useMyRooms';
-import { TabHeader, useTopBarScroll } from '@/components/ui/AppHeader';
+import { TabHeaderSlot } from '@/components/shell/TabHeaderHost';
+import { useTopBarScroll } from '@/components/ui/AppHeader';
 import { ConfirmSheet } from '@/components/ui/ConfirmSheet';
 import { TabLoading } from '@/components/ui/TabLoading';
 import { TabSafeAreaView } from '@/components/ui/TabSafeAreaView';
@@ -76,25 +77,31 @@ export default function RoomsTab() {
 
   if (scanning) {
     return (
-      <QRScannerScreen
-        onScanComplete={(code) => {
-          joinGroup(code);
-          setScanning(false);
-        }}
-        onClose={() => {
-          setScanning(false);
-          useGroupSessionStore.setState({ isGroupModalOpen: false });
-        }}
-      />
+      <>
+        <TabHeaderSlot hidden />
+        <QRScannerScreen
+          onScanComplete={(code) => {
+            joinGroup(code);
+            setScanning(false);
+          }}
+          onClose={() => {
+            setScanning(false);
+            useGroupSessionStore.setState({ isGroupModalOpen: false });
+          }}
+        />
+      </>
     );
   }
 
   return (
     <View style={styles.root}>
       <TabSafeAreaView edges={['top']} style={styles.root}>
-        {!currentGroup && (
-          <TabHeader title='Rooms' scrollY={topBar.scrollY} onTitlePress={topBar.scrollToTop} />
-        )}
+        <TabHeaderSlot
+          hidden={Boolean(currentGroup)}
+          title='Rooms'
+          scrollY={topBar.scrollY}
+          onTitlePress={topBar.scrollToTop}
+        />
         <InviteNotification />
 
         {currentGroup ? (

@@ -13,7 +13,8 @@ import { router } from 'expo-router';
 import {
   memo,
   useCallback,
-  useEffect,
+  useLayoutEffect,
+  useRef,
   useMemo,
   useState,
   type ReactNode,
@@ -172,9 +173,9 @@ function askByVoice() {
   router.push('/assistant');
 }
 
-export function HeaderAsk() {
+export function HeaderAsk({ hidden = false }: { hidden?: boolean }) {
   const access = useAssistantAccess();
-  if (!access.isSuccess || !access.data.allowed) return null;
+  if (hidden || !access.isSuccess || !access.data.allowed) return null;
   return (
     <PressableScale
       onPress={askByVoice}
@@ -253,13 +254,15 @@ export function useTopBarScroll<T extends object = Animated.ScrollView>() {
 }
 
 /** 0 at the top of the page, 1 once it has scrolled. Flips, then animates. */
-function useCondensed(scrollY: SharedValue<number> | undefined, at: number) {
+function useCondensed(scrollY: SharedValue<number> | undefined, at: number, title?: string) {
   const t = useSharedValue(scrollY ? 0 : 1);
   useAnimatedReaction(
-    () => (scrollY ? scrollY.get() > at : true),
+    () => ({ title, condensed: scrollY ? scrollY.get() > at : true }),
     (now, before) => {
-      if (now === before) return;
-      t.set(withTiming(now ? 1 : 0, CONDENSE));
+      // Restore the destination tab immediately. Animate only scrolls within it.
+      const next = now.condensed ? 1 : 0;
+      if (!before || now.title !== before.title) t.set(next);
+      else if (now.condensed !== before.condensed) t.set(withTiming(next, CONDENSE));
     }
   );
   return t;
@@ -311,15 +314,20 @@ export const TabHeader = memo(function TabHeader({
 }) {
   const { colors } = useTheme();
   const glass = useGlass();
-  const t = useCondensed(scrollY, collapseAt);
+  const t = useCondensed(scrollY, collapseAt, title);
   const inline = typeof search === 'object' ? search : null;
   const inputRef = inline?.inputRef;
   const [focused, setFocused] = useState(false);
+  if (!inline && focused) setFocused(false);
   const searching = Boolean(inline && (focused || inline.value));
   const swap = useSharedValue(searching ? 1 : 0);
-  useEffect(() => {
-    swap.set(withTiming(searching ? 1 : 0, SEARCH_SWAP));
-  }, [searching, swap]);
+  const isInline = Boolean(inline);
+  const wasInline = useRef(isInline);
+  useLayoutEffect(() => {
+    const next = searching ? 1 : 0;
+    swap.set(isInline && wasInline.current ? withTiming(next, SEARCH_SWAP) : next);
+    wasInline.current = isInline;
+  }, [isInline, searching, swap]);
   const swapsAvatar = Boolean(inline) && avatar === 'trailing' && !back;
   const avatarSwapStyle = useAnimatedStyle(() => ({
     opacity: 1 - swap.get(),
@@ -407,15 +415,12 @@ export const TabHeader = memo(function TabHeader({
 
   return (
     <View style={styles.bar}>
-      {swapsAvatar ? (
-        // Always mounted: it fades aside while searching instead of leaving.
+      {back ? (
+        <HeaderOrb icon='chevron-back' label='Go back' onPress={goBackOrHome} />
+      ) : avatar === 'trailing' ? (
         <Animated.View style={avatarSwapStyle} pointerEvents={searching ? 'none' : 'auto'}>
           <AvatarOrb />
         </Animated.View>
-      ) : back ? (
-        <HeaderOrb icon='chevron-back' label='Go back' onPress={goBackOrHome} />
-      ) : avatar === 'trailing' ? (
-        <AvatarOrb />
       ) : null}
 
       <Animated.View style={[styles.pill, glass, pillStyle, swapsAvatar && pillSwapStyle]}>
@@ -506,7 +511,7 @@ export const TabHeader = memo(function TabHeader({
           </GestureDetector>
         )}
 
-        {search === 'link' && <HeaderAsk />}
+        <HeaderAsk hidden={search !== 'link'} />
         {action && !searching ? (
           <PressableScale
             onPress={action.onPress}
