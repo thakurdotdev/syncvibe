@@ -9,10 +9,19 @@ import type { Selection } from './music.logic';
 
 type SongData = Record<string, unknown>;
 
+// Artist, title and spelling attempts share one profile, scoped to this request.
+export function musicSelector(userId: number) {
+  let profile: ReturnType<typeof loadProfile> | undefined;
+  const getProfile = () => (profile ??= loadProfile(userId));
+  return (filters: Selection, match?: 'exactArtist') =>
+    selectMusic(userId, filters, match, getProfile);
+}
+
 export async function selectMusic(
   userId: number,
   filters: Selection,
-  match?: 'exactArtist'
+  match?: 'exactArtist',
+  getProfile = () => loadProfile(userId)
 ): Promise<SongData[]> {
   if (filters.personal) return (await getRecommendationsForUser(userId, filters.limit)).songs;
   const mood = filters.mood && moodByKey(filters.mood);
@@ -59,7 +68,7 @@ export async function selectMusic(
         },
       }
     ),
-    loadProfile(userId),
+    getProfile(),
   ]);
   const cutoff = Date.now() - (filters.excludeRecentDays ?? 3) * 86400000;
   const recent = new Set(
