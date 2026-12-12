@@ -7,7 +7,6 @@ import { MessagePreview, MusicPreview } from '@/components/assistant/Preview';
 import { Opal, VoiceStatus, type Palette } from '@/components/assistant/Opal';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Segmented } from '@/components/ui/Segmented';
 import { useTheme } from '@/context/ThemeContext';
 import { useUser } from '@/context/UserContext';
 import { useAssistantAccess } from '@/lib/assistant/access';
@@ -18,10 +17,6 @@ import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-const locales = [
-  { value: 'en-IN', label: 'English (India)' },
-  { value: 'hi-IN', label: 'हिन्दी' },
-];
 const examples = [
   'Play Arijit Singh romantic music',
   'Make a playlist called Midnight Love and play it',
@@ -55,8 +50,9 @@ function PrivacyInfo({ aiAvailable }: { aiAvailable: boolean }) {
       <SwipeableModal isVisible={open} onClose={close} maxHeight='80%'>
         <SheetLayout
           icon='shield'
-          title='Assistant privacy'
+          title='Voice and privacy'
           description={[
+            'Compatible phones switch between English and Hindi as you speak. Otherwise, Hindi is used on Hindi devices and English on other devices.',
             'Your phone may process speech online. The assistant may read messages aloud so you can confirm before sending.',
             aiAvailable
               ? 'When a music search needs help, SyncVibe may send the music description to Groq.'
@@ -177,11 +173,16 @@ export default function AssistantScreen() {
             {!busy && (
               <>
                 {!typing && (
-                  <Button
-                    title={text ? 'Ask again' : 'Speak'}
-                    icon={<Feather name='mic' size={20} color={colors.primaryForeground} />}
-                    onPress={assistant.speak}
-                  />
+                  <View style={styles.row}>
+                    <View style={styles.flex}>
+                      <Button
+                        title={text ? 'Ask again' : 'Speak'}
+                        icon={<Feather name='mic' size={20} color={colors.primaryForeground} />}
+                        onPress={assistant.speak}
+                      />
+                    </View>
+                    <PrivacyInfo aiAvailable={access.data.aiAvailable} />
+                  </View>
                 )}
                 {plan?.kind === 'draft' && (
                   <MessagePreview
@@ -210,19 +211,6 @@ export default function AssistantScreen() {
                       })
                     }
                   />
-                )}
-                {!typing && (
-                  <View style={styles.row}>
-                    <View style={styles.flex}>
-                      <Segmented
-                        options={locales}
-                        value={assistant.locale}
-                        onChange={assistant.setLocale}
-                        accessibilityLabel='Recognition language'
-                      />
-                    </View>
-                    <PrivacyInfo aiAvailable={access.data.aiAvailable} />
-                  </View>
                 )}
               </>
             )}

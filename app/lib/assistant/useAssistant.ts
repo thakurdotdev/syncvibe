@@ -42,7 +42,6 @@ export function useAssistant(
   const [answer, setAnswer] = useState('');
   const [error, setError] = useState('');
   const [plan, setPlan] = useState<Music | Draft | null>(null);
-  const [locale, setLocale] = useState('en-IN');
   const [typing, setTyping] = useState(false);
   const token = useRef(0);
   const running = useRef(false);
@@ -106,11 +105,15 @@ export function useAssistant(
     }
   }
 
-  async function confirmDraft(draft: Draft, active: Active) {
+  async function confirmDraft(draft: Draft, request: string, active: Active) {
     const person = draft.people[0];
     if (!voice || !person || draft.people.length !== 1) return;
-    const content = draft.song ? 'Share ' + draft.song.name : 'Send ' + draft.body;
-    const question = content + ' to ' + person.name + ' (@' + person.username + ')?';
+    const hindi = /[\u0900-\u097f]/.test(request);
+    const locale = hindi ? 'hi-IN' : 'en-IN';
+    const recipient = person.name + ' (@' + person.username + ')';
+    const question = hindi
+      ? recipient + ' को ' + (draft.song?.name ?? draft.body) + ' भेजें?'
+      : (draft.song ? 'Share ' + draft.song.name : 'Send ' + draft.body) + ' to ' + recipient + '?';
     setPhase('readback');
     setAnswer(question);
     let reply;
@@ -161,7 +164,7 @@ export function useAssistant(
     }
     setPlan(result);
     if (result.kind === 'draft') {
-      if (spoken) await confirmDraft(result, active);
+      if (spoken) await confirmDraft(result, request, active);
       return;
     }
     const name = result.filters.playlist;
@@ -190,7 +193,7 @@ export function useAssistant(
       }
       if (!active() || AppState.currentState !== 'active') return;
       setPhase('listening');
-      const transcript = await listen(locale, (value) => {
+      const transcript = await listen('auto', (value) => {
         if (active()) setText(value);
       });
       if (!active() || !transcript) return;
@@ -223,10 +226,8 @@ export function useAssistant(
     answer,
     error,
     plan,
-    locale,
     typing,
     edit,
-    setLocale,
     setTyping,
     run,
     submit,
