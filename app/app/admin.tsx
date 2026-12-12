@@ -1,3 +1,4 @@
+import { AssistantAccess } from '@/components/admin/AssistantAccess';
 import {
   AnalyticsSummary,
   ListeningQuality,
@@ -93,6 +94,7 @@ export default function AdminScreen() {
           ) : undefined
         }
       >
+        {activeTab === 'overview' && can('assistant.manage') && <AssistantAccess />}
         {showRange && <RangePicker range={range} onChange={setRange} />}
         {showDashboard && dashboard.isPending && (
           <ActivityIndicator style={styles.loader} color={colors.primary} />

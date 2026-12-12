@@ -530,11 +530,13 @@ export const TabHeader = memo(function TabHeader({
 export const StackHeader = memo(function StackHeader({
   title,
   titleStyle,
+  leading,
   right,
   onBack,
 }: {
   title?: string;
   titleStyle?: StyleProp<AnimatedStyle<TextStyle>>;
+  leading?: ReactNode;
   right?: ReactNode;
   /** Kept for callers from before; every header is the same glass now. */
   overlay?: boolean;
@@ -546,7 +548,9 @@ export const StackHeader = memo(function StackHeader({
 
   return (
     <View style={[styles.bar, styles.stackBar, { marginTop: Math.max(insets.top, 10) }]}>
-      <HeaderOrb icon='chevron-back' label='Go back' onPress={onBack ?? goBackOrHome} />
+      {leading ?? (
+        <HeaderOrb icon='chevron-back' label='Go back' onPress={onBack ?? goBackOrHome} />
+      )}
       {title ? (
         <Animated.View
           style={[styles.pill, styles.stackPill, glass, titleStyle as StyleProp<ViewStyle>]}

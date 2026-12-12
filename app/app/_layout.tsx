@@ -242,6 +242,7 @@ function RootLayoutNav() {
               headerShown: false,
             }}
           />
+          <Stack.Screen name='assistant' options={{ headerShown: false }} />
           <Stack.Screen
             name='search'
             options={{

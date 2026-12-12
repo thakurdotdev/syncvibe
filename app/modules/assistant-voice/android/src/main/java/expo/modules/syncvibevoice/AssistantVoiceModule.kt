@@ -1,0 +1,134 @@
+package expo.modules.syncvibevoice
+
+import android.content.Intent
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import expo.modules.kotlin.Promise
+import expo.modules.kotlin.functions.Queues
+import expo.modules.kotlin.modules.Module
+import expo.modules.kotlin.modules.ModuleDefinition
+import java.util.Locale
+
+class AssistantVoiceModule : Module() {
+  private val main = Handler(Looper.getMainLooper())
+  private var pending: Promise? = null
+  private var recognizer: SpeechRecognizer? = null
+  private var speaker: TextToSpeech? = null
+  private val timeout = Runnable { finish(null, "Speech timed out") }
+
+  override fun definition() = ModuleDefinition {
+    Name("SyncVibeVoice")
+    Events("partial")
+
+    AsyncFunction("listen") { locale: String, promise: Promise ->
+      begin(promise) { listen(locale, promise) }
+    }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("speak") { text: String, locale: String, promise: Promise ->
+      begin(promise) { speak(text, locale, promise) }
+    }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("cancel") { finish(null) }.runOnQueue(Queues.MAIN)
+    OnActivityEntersBackground { main.post { finish(null) } }
+    OnDestroy { main.post { finish(null) } }
+  }
+
+  private fun begin(promise: Promise, action: () -> Unit) {
+    finish(null)
+    pending = promise
+    main.postDelayed(timeout, 20000)
+    try {
+      action()
+    } catch (_: Exception) {
+      finish(null, "Speech unavailable")
+    }
+  }
+
+  private fun finish(result: String?, error: String? = null) {
+    val promise = pending ?: return
+    pending = null
+    main.removeCallbacks(timeout)
+    recognizer?.destroy()
+    recognizer = null
+    speaker?.shutdown()
+    speaker = null
+    if (error != null) promise.reject("ERR_VOICE", error, null) else promise.resolve(result)
+  }
+
+  private fun listen(locale: String, promise: Promise) {
+    val context = requireNotNull(appContext.reactContext)
+    check(SpeechRecognizer.isRecognitionAvailable(context))
+    val engine = SpeechRecognizer.createSpeechRecognizer(context)
+    recognizer = engine
+    engine.setRecognitionListener(object : RecognitionListener {
+      private var last = ""
+      private fun best(data: Bundle?) =
+        data?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim()
+
+      override fun onPartialResults(data: Bundle?) {
+        if (pending !== promise) return
+        val text = best(data) ?: return
+        if (text.isNotEmpty() && text != last) {
+          last = text
+          sendEvent("partial", mapOf("text" to text))
+        }
+      }
+
+      override fun onResults(data: Bundle?) {
+        if (pending !== promise) return
+        val text = best(data)
+        if (text.isNullOrBlank()) finish(null, "No speech") else finish(text)
+      }
+
+      override fun onError(error: Int) {
+        if (pending === promise) finish(null, "Recognition failed")
+      }
+
+      override fun onReadyForSpeech(params: Bundle?) {}
+      override fun onBeginningOfSpeech() {}
+      override fun onRmsChanged(rmsdB: Float) {}
+      override fun onBufferReceived(buffer: ByteArray?) {}
+      override fun onEndOfSpeech() {}
+      override fun onEvent(eventType: Int, params: Bundle?) {}
+    })
+    engine.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+      putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+      putExtra(RecognizerIntent.EXTRA_LANGUAGE, locale)
+      putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+    })
+  }
+
+  // Only reopen the microphone after local readback has actually finished.
+  private fun speak(text: String, locale: String, promise: Promise) {
+    speaker = TextToSpeech(requireNotNull(appContext.reactContext)) { status ->
+      main.post {
+        if (pending !== promise) return@post
+        val engine = speaker ?: return@post
+        if (status != TextToSpeech.SUCCESS ||
+          engine.setLanguage(Locale.forLanguageTag(locale)) < 0 ||
+          engine.voice?.isNetworkConnectionRequired != false) {
+          finish(null, "Local voice unavailable")
+          return@post
+        }
+        engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+          override fun onStart(id: String?) {}
+          override fun onDone(id: String?) {
+            main.post { if (pending === promise) finish("done") }
+          }
+          override fun onError(id: String?) {
+            main.post { if (pending === promise) finish(null, "Readback failed") }
+          }
+        })
+        if (engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "confirmation") == TextToSpeech.ERROR) {
+          finish(null, "Readback failed")
+        }
+      }
+    }
+  }
+}
