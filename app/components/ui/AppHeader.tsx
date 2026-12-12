@@ -1,3 +1,5 @@
+import { useAssistantAccess } from '@/lib/assistant/access';
+import { requestVoice } from '@/lib/assistant/speech';
 import { useTheme } from '@/context/ThemeContext';
 import { useUser } from '@/context/UserContext';
 import { BUTTON_PRESS_SCALE, EASE_OUT, PRESS_IN, rubberband, SPRING_SNAP } from '@/lib/motion';
@@ -163,6 +165,35 @@ export const HeaderOrb = memo(function HeaderOrb({
     </PressableScale>
   );
 });
+
+function askByVoice() {
+  requestVoice();
+  router.push('/assistant');
+}
+
+export function HeaderAsk({ inline = false }: { inline?: boolean }) {
+  const access = useAssistantAccess();
+  const { colors } = useTheme();
+  if (!access.isSuccess || !access.data.allowed) return null;
+  if (!inline)
+    return <HeaderOrb icon='mic-outline' label='Ask SyncVibe by voice' onPress={askByVoice} />;
+  return (
+    <PressableScale
+      onPress={askByVoice}
+      scaleTo={BUTTON_PRESS_SCALE}
+      accessibilityRole='button'
+      accessibilityLabel='Ask SyncVibe by voice'
+      style={styles.askTarget}
+    >
+      <View style={[styles.ask, { backgroundColor: colors.raised }]}>
+        <Ionicons name='mic-outline' size={16} color={colors.foreground} />
+        <Text numberOfLines={1} style={[typography.labelMd, { color: colors.foreground }]}>
+          Ask
+        </Text>
+      </View>
+    </PressableScale>
+  );
+}
 
 const openSearch = () => router.push('/search');
 const openProfile = () => router.navigate('/(tabs)/profile');
@@ -482,6 +513,7 @@ export const TabHeader = memo(function TabHeader({
           </GestureDetector>
         )}
 
+        {search === 'link' && <HeaderAsk inline />}
         {action && !searching ? (
           <PressableScale
             onPress={action.onPress}
@@ -489,7 +521,10 @@ export const TabHeader = memo(function TabHeader({
             hitSlop={6}
             accessibilityRole='button'
             accessibilityLabel={action.label}
-            style={[styles.action, { backgroundColor: colors.raised }]}
+            style={[
+              styles.action,
+              { backgroundColor: colors.raised, marginLeft: search === 'link' ? 6 : 0 },
+            ]}
           >
             <Ionicons name={action.icon} size={19} color={colors.foreground} />
           </PressableScale>
@@ -650,6 +685,15 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   pullText: { ...typography.labelMd },
+  askTarget: { height: ORB, justifyContent: 'center' },
+  ask: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    height: 34,
+    paddingHorizontal: 10,
+    borderRadius: 17,
+  },
   action: {
     width: 34,
     height: 34,

@@ -1,5 +1,3 @@
-import { requestVoice } from '@/lib/assistant/speech';
-import { useAssistantAccess } from '@/lib/assistant/access';
 import PressableScale from '@/components/ui/PressableScale';
 import {
   HistoryPanel,
@@ -7,7 +5,7 @@ import {
   PlaylistsPanel,
   SongsPanel,
 } from '@/components/search/SearchPanels';
-import { HEADER_HEIGHT, HeaderOrb, ORB, useGlass } from '@/components/ui/AppHeader';
+import { HEADER_HEIGHT, HeaderAsk, HeaderOrb, ORB, useGlass } from '@/components/ui/AppHeader';
 import { Segmented, type SegmentOption } from '@/components/ui/Segmented';
 import { useTheme } from '@/context/ThemeContext';
 import { SPRING } from '@/lib/motion';
@@ -87,7 +85,6 @@ const goBack = () => (router.canGoBack() ? router.back() : router.navigate('/(ta
  * typed carry across tabs, and a tab only fetches once you go to it.
  */
 export default function SearchScreen() {
-  const assistant = useAssistantAccess();
   const { colors, theme } = useTheme();
   const glass = useGlass();
   const [tab, setTab] = useState<SearchTab>('songs');
@@ -238,16 +235,7 @@ export default function SearchScreen() {
             </PressableScale>
           ) : null}
         </View>
-        {assistant.isSuccess && assistant.data.allowed && (
-          <HeaderOrb
-            icon='mic-outline'
-            label='Voice assistant'
-            onPress={() => {
-              requestVoice();
-              router.push('/assistant');
-            }}
-          />
-        )}
+        <HeaderAsk />
       </View>
 
       <View style={styles.tabs}>
