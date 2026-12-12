@@ -50,7 +50,7 @@ function repair(filters: Selection, proposal: Facets) {
 
 export async function resolveMusic<T>(
   text: string,
-  select: (filters: Selection) => Promise<T[]>,
+  select: (filters: Selection, match?: 'exactArtist') => Promise<T[]>,
   suggest?: Suggest
 ) {
   const request = readRequest(text);
@@ -70,6 +70,14 @@ export async function resolveMusic<T>(
     const filters = selectionFor(request, facets);
     if (!filters) return null;
     return { filters, songs: await select(filters) };
+  }
+  // A bare name can also occur in compilation titles. Prefer a full artist credit.
+  if (local.title && !local.artists.length && local.title === request.query) {
+    const artist = selectionFor(request, { artists: [local.title] });
+    if (artist) {
+      const songs = await select(artist, 'exactArtist');
+      if (songs.length) return { filters: artist, songs };
+    }
   }
   const songs = await select(local);
   const result = { filters: local, songs };

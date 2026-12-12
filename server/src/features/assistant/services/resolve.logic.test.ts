@@ -236,3 +236,33 @@ it('uses personal picks for a quantity without other filters', () => {
   assert.equal(plan?.personal, true);
   assert.equal(plan?.limit, 10);
 });
+
+it('plays a bare artist name as a mix even when compilation titles match', async () => {
+  const result = await resolveMusic(
+    'Play Arijit Singh',
+    async (filters, match) => {
+      assert.equal(match, 'exactArtist');
+      assert.deepEqual(filters.artists, ['Arijit Singh']);
+      return [1, 2];
+    },
+    async () => assert.fail()
+  );
+  assert.equal(result?.filters.limit, 20);
+  assert.equal(result?.filters.title, undefined);
+  assert.deepEqual(result?.songs, [1, 2]);
+});
+
+it('keeps title playback and skips artist guessing with an explicit singer', async () => {
+  for (const text of ['Play Tum Hi Ho', 'Play Tum Hi Ho by Arijit Singh']) {
+    const result = await resolveMusic(text, async (filters, match) => {
+      if (match === 'exactArtist') {
+        assert.equal(text, 'Play Tum Hi Ho');
+        return [];
+      }
+      assert.equal(filters.title, 'Tum Hi Ho');
+      return [1];
+    });
+    assert.equal(result?.filters.limit, 1);
+    assert.deepEqual(result?.songs, [1]);
+  }
+});
