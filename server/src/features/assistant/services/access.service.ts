@@ -1,0 +1,25 @@
+import { hasPermission } from '@/features/admin/admin.permissions';
+import { AdminAuditLog } from '@/models';
+import { AssistantAccess } from '@/models/assistant-access.model';
+import sequelize from '@/utils/sequelize';
+
+export async function accessFor(user: Express.User) {
+  const setting = await AssistantAccess.findByPk(1);
+  const everyone = setting?.get('everyone') === true;
+  return { everyone, allowed: everyone || hasPermission(user, 'assistant.manage') };
+}
+
+export async function setAccess(actorId: number, everyone: boolean) {
+  await sequelize.transaction(async (transaction) => {
+    await AssistantAccess.upsert({ id: 1, everyone }, { transaction });
+    await AdminAuditLog.create(
+      {
+        actorId,
+        action: 'assistant.access',
+        targetLabel: 'Voice assistant',
+        details: { everyone },
+      },
+      { transaction }
+    );
+  });
+}

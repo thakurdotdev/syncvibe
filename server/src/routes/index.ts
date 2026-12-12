@@ -1,3 +1,4 @@
+import { assistantRouter } from '@/features/assistant/assistant.routes';
 import { Router } from 'express';
 import { userRouter } from '@/features/auth/user.routes';
 import { postRouter } from '@/features/post/post.routes';
@@ -29,4 +30,5 @@ export const apiRouters: Router[] = [
   roomsRouter,
   diagnosticsRouter,
   adminRouter,
+  assistantRouter,
 ];
