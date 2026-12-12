@@ -1,7 +1,7 @@
 import { HeaderOrb, StackHeader } from '@/components/ui/AppHeader';
 import { SettingsGroup, SettingsRow } from '@/components/profile/SettingsGroup';
 import { MessagePreview, MusicPreview } from '@/components/assistant/Preview';
-import { Opal, type Palette } from '@/components/assistant/Opal';
+import { Opal, VoiceStatus, type Palette } from '@/components/assistant/Opal';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Segmented } from '@/components/ui/Segmented';
@@ -59,8 +59,20 @@ export default function AssistantScreen() {
   return (
     <View style={[styles.root, { backgroundColor: colors.background }]}>
       <StackHeader
+        title={!busy ? 'Voice assistant' : undefined}
+        leading={
+          busy ? (
+            <VoiceStatus
+              listening={listening}
+              animate={assistant.visible}
+              caption={captions[phase]}
+            />
+          ) : undefined
+        }
         right={
-          allowed ? (
+          busy ? (
+            <HeaderOrb label='Cancel request' icon='close' onPress={assistant.cancel} />
+          ) : allowed ? (
             <HeaderOrb
               label={typing ? 'Voice mode' : 'Type a request'}
               icon={typing ? 'mic-outline' : 'keypad-outline'}
@@ -113,8 +125,6 @@ export default function AssistantScreen() {
               <Opal
                 palette={palette}
                 animate={assistant.visible && busy}
-                listening={listening}
-                caption={captions[phase]}
                 text={
                   prompt || (listening ? 'Go ahead…' : busy ? '' : 'What would you like to hear?')
                 }

@@ -55,7 +55,13 @@ const Disc = memo(function Disc({
   return (
     <Animated.View style={[styles.center, { width: size, height: size }, float]} accessible={false}>
       {/* The grooves and specular highlight stay fixed while the marbled layer turns. */}
-      <Animated.Image source={textures[palette]} fadeDuration={0} style={[styles.layer, spin]} />
+      <Animated.View style={[styles.layer, spin]}>
+        <CachedImage
+          source={textures[palette]}
+          style={styles.layer}
+          transition={reduce ? 0 : 150}
+        />
+      </Animated.View>
       <CachedImage source={require('../../assets/assistant/glass.png')} style={styles.layer} />
       <View
         style={[
@@ -99,19 +105,38 @@ function Bars({ active }: { active: boolean }) {
   );
 }
 
+export const VoiceStatus = memo(function VoiceStatus({
+  listening,
+  animate,
+  caption,
+}: {
+  listening: boolean;
+  animate: boolean;
+  caption: string;
+}) {
+  const { colors } = useTheme();
+  return (
+    <View style={styles.status}>
+      {listening && <Bars active={animate} />}
+      <Text
+        accessibilityLiveRegion='polite'
+        style={[styles.caption, { color: colors.mutedForeground }]}
+      >
+        {caption}
+      </Text>
+    </View>
+  );
+});
+
 export function Opal({
   palette,
   animate,
-  listening,
-  caption,
   text,
   songs,
   done,
 }: {
   palette: Palette;
   animate: boolean;
-  listening: boolean;
-  caption: string;
   text: string;
   songs?: Song[];
   done: boolean;
@@ -123,15 +148,6 @@ export function Opal({
   const match = text.match(/^(.+?) (by .+|called .+)$/i);
   return (
     <View style={styles.container}>
-      <View style={styles.status}>
-        {listening && <Bars active={animate} />}
-        <Text
-          accessibilityLiveRegion='polite'
-          style={[styles.caption, { color: colors.mutedForeground }]}
-        >
-          {caption}
-        </Text>
-      </View>
       <View style={[styles.center, { height: size * 1.33 }]}>
         <Disc
           size={size}
@@ -185,8 +201,15 @@ const styles = StyleSheet.create({
     borderRadius: 100,
     overflow: 'hidden',
   },
-  status: { flexDirection: 'row', alignItems: 'center', gap: 9, minHeight: 24 },
-  caption: { fontWeight: '500', fontSize: 15 },
+  status: {
+    flexShrink: 1,
+    paddingLeft: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 9,
+    minHeight: 24,
+  },
+  caption: { flexShrink: 1, fontWeight: '500', fontSize: 15 },
   bars: { flexDirection: 'row', gap: 2, alignItems: 'center' },
   bar: { width: 2.5, borderRadius: 2 },
   words: {
