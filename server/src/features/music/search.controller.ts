@@ -1,40 +1,12 @@
 import type { Request, Response } from 'express';
-import { Op } from 'sequelize';
+import { searchCatalog } from './services/catalog-search.service';
 import { Song } from '@/models/index';
-import sequelize from '@/utils/sequelize';
 import { boundedInt } from '@/utils/helpers';
 
 const SONG_API_URL = process.env.SONG_API_URL || 'https://song.thakur.dev';
 
 const EXTERNAL_TIMEOUT_MS = 8_000;
 const MAX_QUERY_LENGTH = 100;
-/** How alike a song's name, artists or album must be to the query. */
-const MIN_SIMILARITY = 0.15;
-
-/**
- * `%` is `similarity() >= pg_trgm.similarity_threshold`, and unlike calling `similarity()` it can
- * use the trigram indexes instead of reading the whole catalog. The threshold is set for this
- * transaction only.
- */
-const searchCatalog = (q: string, limit: number, offset: number) =>
-  sequelize.transaction(async (transaction) => {
-    await sequelize.query(`SET LOCAL pg_trgm.similarity_threshold = ${MIN_SIMILARITY}`, {
-      transaction,
-    });
-    const term = sequelize.escape(q);
-    const columns = ['"Song"."name"', '"Song"."artistNames"', '"Song"."albumName"'];
-    const score = sequelize.literal(
-      `GREATEST(${columns.map((column) => `similarity(${column}, ${term})`).join(', ')})`
-    );
-    return Song.findAll({
-      where: { [Op.or]: columns.map((column) => sequelize.literal(`${column} % ${term}`)) },
-      order: [[score, 'DESC']],
-      limit,
-      offset,
-      attributes: { include: [[score, 'similarityScore']] },
-      transaction,
-    });
-  });
 
 async function fetchExternalSearch(
   query: string,

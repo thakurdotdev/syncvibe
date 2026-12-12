@@ -1,5 +1,6 @@
-import { QueryTypes } from 'sequelize';
+import { QueryTypes, type Transaction } from 'sequelize';
 import sequelize from '@/utils/sequelize';
+import { getDislikes } from '../../music/services/dislike.service';
 import { loadProfile } from '../../music/services/listener.service';
 import { getRecommendationsForUser } from '../../music/services/recommendation.service';
 import { moodByKey } from '../../music/services/moods';
@@ -7,13 +8,12 @@ import { normalize, cleanTitle } from '../../music/services/play-next.scoring';
 import { withoutBlockedArtists } from '../../music/services/artist-block.logic';
 import { interleave } from './mix.logic';
 import type { Selection } from './music.logic';
-
-// Speech recognition and catalog transliterations differ on the glide in Jia/Jiya.
-function titleSpellings(title: string) {
-  const original = normalize(title);
-  const alternate = original.replace(/\bjiy?a\b/g, (word) => (word === 'jia' ? 'jiya' : 'jia'));
-  return alternate === original ? [original] : [original, alternate];
-}
+import {
+  searchCatalog,
+  catalogMatch,
+  withTrigrams,
+} from '../../music/services/catalog-search.service';
+import { rankTitles } from './title.logic';
 
 type SongData = Record<string, unknown>;
 
@@ -74,22 +74,23 @@ export async function selectMusic(
     ))`);
   }
   if (filters.language) conditions.push('s.language = :language');
-  const titles = filters.title ? titleSpellings(filters.title) : [];
-  if (titles.length) conditions.push('s.name ILIKE ANY(ARRAY[:titles])');
+  const title = filters.title && catalogMatch('title');
+  if (title) conditions.push(title.predicate);
   if (mood)
     conditions.push(`EXISTS (
       SELECT 1 FROM editorial_playlist_songs ps
       JOIN editorial_playlists p ON p.id = ps."playlistId"
       WHERE ps."songId" = s."songId" AND NOT p."isSingleArtist" AND p.name ~* :pattern
     )`);
-  const [rows, profile] = await Promise.all([
+  const read = (transaction?: Transaction) =>
     sequelize.query<{ songData: SongData }>(
       `
       SELECT s."songData" FROM songs s WHERE ${conditions.join(' AND ')}
-      ORDER BY ${titles.length ? 'CASE WHEN lower(s.name) = :original THEN 0 WHEN lower(s.name) IN (:exactTitles) THEN 1 ELSE 2 END,' : ''}
+      ORDER BY ${title ? title.score + ' DESC,' : ''}
       CASE WHEN s."songData"->>'play_count' ~ '^[0-9]+$' THEN (s."songData"->>'play_count')::bigint ELSE 0 END DESC, s.id
       LIMIT 300`,
       {
+        transaction,
         type: QueryTypes.SELECT,
         replacements: {
           credit: filters.artists[0] ?? null,
@@ -98,15 +99,12 @@ export async function selectMusic(
               ? filters.artists
               : filters.artists.map((name) => '%' + name + '%'),
           language: filters.language,
-          original: titles[0] ?? null,
-          exactTitles: titles,
-          titles: titles.map((title) => title + '%'),
+          title: filters.title,
           pattern: mood ? mood.pattern : null,
         },
       }
-    ),
-    getProfile(),
-  ]);
+    );
+  const [rows, profile] = await Promise.all([title ? withTrigrams(read) : read(), getProfile()]);
   const cutoff = Date.now() - (filters.excludeRecentDays ?? 3) * 86400000;
   const recent = new Set(
     profile.listens
@@ -119,16 +117,11 @@ export async function selectMusic(
     profile.dislikes.artistIds
   );
   // Check the actual playable payload, since indexed names and credits can be stale.
-  const candidates = songs.flatMap((song) => {
-    if (match === 'exactArtist' && !hasPerformer(song, filters.artists[0]!)) return [];
-    if (!titles.length) return [{ song, rank: 0 }];
-    const name = normalize(String(song.name ?? song.title ?? ''));
-    const exact = titles.indexOf(name);
-    const base = titles.indexOf(cleanTitle(name));
-    if (exact < 0 && base < 0) return [];
-    return [{ song, rank: exact >= 0 ? exact : titles.length + base }];
-  });
-  if (titles.length) candidates.sort((a, b) => a.rank - b.rank);
+  const candidates = filters.title
+    ? rankTitles(filters.title, songs, (song) => String(song.name ?? song.title ?? ''))
+    : songs
+        .filter((song) => match !== 'exactArtist' || hasPerformer(song, filters.artists[0]!))
+        .map((song) => ({ song, rank: 0 }));
   return candidates
     .filter(({ song }) => {
       const id = String(song.id);
@@ -152,4 +145,25 @@ export async function selectMusic(
     )
     .map(({ song }) => song)
     .slice(0, filters.limit);
+}
+
+export async function searchAssistantCatalog(
+  userId: number,
+  q: string,
+  limit: number,
+  offset: number
+) {
+  const [rows, dislikes] = await Promise.all([
+    searchCatalog(q, limit, offset, 'assistant'),
+    getDislikes(userId),
+  ]);
+  return withoutBlockedArtists(
+    rows.map((row) => row.songData),
+    dislikes.artistIds
+  ).filter((song) => {
+    const title = cleanTitle(String(song.name ?? song.title ?? ''));
+    return (
+      song.id && title && !dislikes.songIds.has(String(song.id)) && !dislikes.titles.has(title)
+    );
+  });
 }

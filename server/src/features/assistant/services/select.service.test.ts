@@ -26,14 +26,17 @@ it('plays Tinku Jia instead of Ye Dil Deewana even when Tinku Jiya appears in cr
   const select = (filters, match) => selectMusic(1, filters, match, profile);
   let rows = [wrong, remix, track];
   const queries = [];
+  t.mock.method(db, 'transaction', async (read) => read({}));
   t.mock.method(db, 'query', async (_sql, { replacements }) => {
+    if (_sql.startsWith('SET LOCAL')) return [];
+    if (replacements.title) assert.match(_sql, /s\.name % :title/);
     queries.push(replacements);
     return rows.map((songData) => ({ songData }));
   });
   for (const text of ['play Tinku Jiya song', 'play Tinku Jia', 'play the song Tinku Jiya']) {
     const result = await resolveMusic(text, select);
     assert.deepEqual(result?.songs, [track], text);
-    assert.ok(queries.at(-1).titles.includes('tinku jia%'));
+    assert.match(queries.at(-1).title, /^Tinku Jiy?a$/i);
   }
   assert.equal(queries.length, 3);
   rows = [wrong, { id: 'partial', name: 'Tinku Jiya Another Song' }];
