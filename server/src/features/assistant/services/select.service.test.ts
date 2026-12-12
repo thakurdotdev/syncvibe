@@ -41,6 +41,35 @@ it('plays Tinku Jia instead of Ye Dil Deewana even when Tinku Jiya appears in cr
   assert.equal(queries.length, 3);
   rows = [wrong, { id: 'partial', name: 'Tinku Jiya Another Song' }];
   assert.deepEqual((await resolveMusic('play Tinku Jiya song', select))?.songs, []);
+  // Restrict the pool before privacy-sensitive metadata is serialized.
+  const blocked = {
+    ...track,
+    id: 'blocked',
+    artist_map: { primary_artists: [{ id: 'blocked-artist', name: 'Blocked' }] },
+  };
+  const disliked = { ...track, id: 'disliked' };
+  rows = [wrong, blocked, disliked, track, remix];
+  const restricted = async () => ({
+    ...(await profile()),
+    dislikes: {
+      artistIds: new Set(['blocked-artist']),
+      songIds: new Set(['disliked']),
+      titles: new Set(),
+    },
+  });
+  let shortlist = [];
+  const picked = await selectMusic(
+    1,
+    { artists: [], title: 'Tinku Jiya', limit: 1 },
+    undefined,
+    restricted,
+    async (songs) => {
+      shortlist = songs;
+      return [songs[0]];
+    }
+  );
+  assert.deepEqual(shortlist, [track, remix]);
+  assert.deepEqual(picked, [track]);
   const ghazal = {
     id: 'ghazal',
     name: 'Hoshwalon Ko Khabar Kya',

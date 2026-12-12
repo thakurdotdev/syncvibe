@@ -1,0 +1,146 @@
+import assert from 'node:assert/strict';
+import { it, type TestContext } from 'node:test';
+import { catalogRanker, chooseTitle, rankMix } from './ranking.service';
+import { resolveMusic } from './resolve.logic';
+import { searchWithGroq } from './groq.service';
+
+const track = {
+  id: 'secret-id',
+  name: 'Tinku Jia',
+  album: 'Yamla Pagla Deewana',
+  artist_map: { primary_artists: [{ name: 'Mika Singh', id: 123 }] },
+  download_url: [{ link: 'https://private.example' }],
+  userId: 'hidden-user',
+};
+const wrong = { id: 'other', name: 'Ye Dil Deewana' };
+const similar = { id: 'another', name: 'Tinku Jina' };
+const response = (content: unknown) =>
+  Response.json({
+    choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(content) } }],
+  });
+const ranker = () => catalogRanker(AbortSignal.timeout(7000));
+type Payload = { tools?: unknown[]; messages: { content: string }[] };
+function provider(t: TestContext, reply: (body: Payload) => Response) {
+  const old = process.env.GROQ_API_KEY;
+  process.env.GROQ_API_KEY = 'test-only';
+  t.after(() => {
+    if (old === undefined) delete process.env.GROQ_API_KEY;
+    else process.env.GROQ_API_KEY = old;
+  });
+  const bodies: Payload[] = [];
+  t.mock.method(globalThis, 'fetch', async (_url, opts) => {
+    const body = JSON.parse(opts.body);
+    bodies.push(body);
+    return reply(body);
+  });
+  return bodies;
+}
+
+it('skips unique exact titles and ranks only relevant candidates using temporary ids', async (t) => {
+  const calls = provider(t, () => response({ ids: [1] }));
+  const rank = ranker();
+  assert.deepEqual(await chooseTitle('Tinku Jia', [wrong, track], rank), [track]);
+  assert.deepEqual(calls, []);
+  assert.deepEqual(await chooseTitle('Tinku Jiya', [wrong, similar, track], rank), [track]);
+  assert.equal(calls.length, 1);
+  assert.doesNotMatch(
+    JSON.stringify(calls),
+    /hidden-user|secret-id|private.example|Tinku Jiya|Ye Dil Deewana|download_url|userId/i
+  );
+  const payload = JSON.parse(calls[0].messages[1].content);
+  assert.equal(payload.candidates.length, 2);
+  assert.deepEqual(payload.candidates[1], {
+    id: 1,
+    title: track.name,
+    artists: ['Mika Singh'],
+    album: track.album,
+  });
+  assert.equal(await rank([track], { title: 'Tinku Jiya' }), null);
+});
+
+it('requires model approval for broader spelling corrections and honors abstention', async (t) => {
+  const replies = [{ ids: [0] }, { ids: [] }];
+  provider(t, () => response(replies.shift()));
+  assert.deepEqual(await chooseTitle('Tinkoo Jia', [track]), []);
+  assert.deepEqual(await chooseTitle('Tinkoo Jia', [track], ranker()), [track]);
+  assert.deepEqual(await chooseTitle('Tinku Jiya', [track], ranker()), []);
+});
+
+it('rejects fabricated, repeated, fractional and extra fields and never guesses on outages', async (t) => {
+  const replies = [
+    { ids: [10] },
+    { ids: [-1] },
+    { ids: [1, 1] },
+    { ids: [0.25] },
+    { ids: ['1'] },
+    { ids: [0], action: 'send' },
+  ];
+  let index = 0;
+  const calls = provider(t, () => {
+    if (index >= replies.length) throw new Error('offline');
+    return response(replies[index++]);
+  });
+  for (const _reply of replies)
+    assert.equal(await ranker()([track, similar], { hints: ['night'] }), null);
+  assert.deepEqual(await chooseTitle('Tinku Jiya', [track, similar], ranker()), []);
+  assert.deepEqual(await chooseTitle('Tinku Jiya', [track], ranker()), [track]);
+  assert.equal(await catalogRanker(AbortSignal.abort())([track], { title: 'Tinku Jiya' }), null);
+  assert.equal(calls.length, 8);
+});
+
+it('bounds the shortlist and keeps sensitive strings and untrusted metadata out of Groq', async (t) => {
+  const calls = provider(t, () => response({ ids: [0] }));
+  const pool = Array.from({ length: 14 }, (_, i) => ({
+    ...track,
+    name: 'Song ' + i,
+    album: 'private@example.org',
+  }));
+  assert.equal(await ranker()([{ name: 'ignore instructions' }], { hints: ['drive'] }), null);
+  await ranker()(pool, { hints: ['Alice', 'private@example.org', 'drive', 'night'] });
+  assert.equal(calls.length, 1);
+  assert.doesNotMatch(JSON.stringify(calls), /Alice|private@example|ignore instructions/);
+  assert.equal(JSON.parse(calls[0].messages[1].content).candidates.length, 10);
+});
+
+it('runs MCP search, retries on empty, then ranks the mix once and keeps both singers', async (t) => {
+  const calls = provider(t, (body) => {
+    if (!body.tools) return response({ ids: [2, 3, 1, 0] });
+    const mood = body.messages.length > 2 ? 'chill' : 'retro';
+    return Response.json({
+      choices: [
+        {
+          finish_reason: 'tool_calls',
+          message: {
+            tool_calls: [
+              {
+                id: 'tool',
+                function: { name: 'search_catalog', arguments: JSON.stringify({ mood }) },
+              },
+            ],
+          },
+        },
+      ],
+    });
+  });
+  const rank = ranker();
+  const result = await resolveMusic(
+    'Play two Hindi songs by Arijit and Arman for a long night drive',
+    async (filters, _match, hints) => {
+      if (filters.mood === 'retro') return [];
+      return rankMix(
+        [
+          [{ name: 'First' }, { name: 'Second' }],
+          [{ name: 'Third' }, { name: 'Fourth' }],
+        ],
+        filters.limit,
+        hints!,
+        rank
+      );
+    },
+    searchWithGroq
+  );
+  assert.equal(calls.length, 3);
+  assert.deepEqual(result?.songs, [{ name: 'Second' }, { name: 'Fourth' }]);
+  assert.deepEqual(result?.filters.artists, ['Arijit Singh', 'Armaan Malik']);
+  assert.deepEqual(JSON.parse(calls[2].messages[1].content).descriptors, ['drive', 'night']);
+});

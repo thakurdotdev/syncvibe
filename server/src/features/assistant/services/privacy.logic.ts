@@ -1,5 +1,5 @@
-// Only these public descriptors can cross the provider boundary. Preserve neither
-// word order nor repetition, and never pass through titles, names or playlist text.
+// Only allowlisted descriptors leave the request parser. Public candidate metadata
+// comes separately from catalog records, never the transcript or playlist name.
 const vocabulary = new Set(
   'rain rainy monsoon evening night morning sunset summer winter weekend date dinner wedding love romance heartbreak breakup missing nostalgia nostalgic old classic evergreen retro gym running run fitness exercise energy energetic upbeat dance dancing club party focus study studying relaxing relax calm soothing mellow soft slow acoustic unplugged sleep sleeping drive driving road trip travel happy sad chill emotional motivational motivation fun peaceful beats devotional meditation prayer spiritual bhajan rap hiphop lo fi romantic workout'.split(
     ' '

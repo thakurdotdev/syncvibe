@@ -13,7 +13,7 @@ import {
   catalogMatch,
   withTrigrams,
 } from '../../music/services/catalog-search.service';
-import { rankTitles } from './title.logic';
+import { chooseTitle, rankMix, type Rank } from './ranking.service';
 
 type SongData = Record<string, unknown>;
 
@@ -32,18 +32,33 @@ function hasPerformer(song: SongData, artist: string) {
 }
 
 // Artist, title and spelling attempts share one profile, scoped to this request.
-export function musicSelector(userId: number) {
+export function musicSelector(userId: number, rank?: Rank) {
   let profile: ReturnType<typeof loadProfile> | undefined;
   const getProfile = () => (profile ??= loadProfile(userId));
-  return async (filters: Selection, match?: 'exactArtist') => {
-    if (filters.artists.length < 2 || filters.title)
-      return selectMusic(userId, filters, match, getProfile);
-    // At most four artists. Limit per artist before combining so one popular artist cannot crowd out the rest.
+  let hadTitleCandidates = false;
+  const rankTitle: Rank = async (songs, intent) => {
+    hadTitleCandidates = true;
+    return rank ? rank(songs, intent) : null;
+  };
+  return async (filters: Selection, match?: 'exactArtist', hints: string[] = []) => {
+    // Don't reinterpret an ambiguous or declined title as an artist credit.
+    if (match === 'exactArtist' && hadTitleCandidates) return [];
+    if (filters.title || filters.personal)
+      return selectMusic(userId, filters, match, getProfile, rankTitle);
+    const rerank = rank && hints.length > 0;
+    const limit = rerank ? Math.max(10, filters.limit) : filters.limit;
+    const artists = [...new Set(filters.artists)];
     const groups = await Promise.all(
-      [...new Set(filters.artists)].map((artist) =>
-        selectMusic(userId, { ...filters, artists: [artist] }, match, getProfile)
+      (artists.length ? artists : [null]).map((artist) =>
+        selectMusic(
+          userId,
+          { ...filters, limit, artists: artist ? [artist] : [] },
+          match,
+          getProfile
+        )
       )
     );
+    if (rerank) return rankMix(groups, filters.limit, hints, rank);
     return interleave(groups, filters.limit, (song) =>
       cleanTitle(String(song.name ?? song.title ?? ''))
     );
@@ -54,7 +69,8 @@ export async function selectMusic(
   userId: number,
   filters: Selection,
   match?: 'exactArtist',
-  getProfile = () => loadProfile(userId)
+  getProfile = () => loadProfile(userId),
+  rank?: Rank
 ): Promise<SongData[]> {
   if (filters.personal) return (await getRecommendationsForUser(userId, filters.limit)).songs;
   const mood = filters.mood && moodByKey(filters.mood);
@@ -116,34 +132,28 @@ export async function selectMusic(
     rows.map((row) => row.songData),
     profile.dislikes.artistIds
   );
-  // Check the actual playable payload, since indexed names and credits can be stale.
-  const candidates = filters.title
-    ? rankTitles(filters.title, songs, (song) => String(song.name ?? song.title ?? ''))
-    : songs
-        .filter((song) => match !== 'exactArtist' || hasPerformer(song, filters.artists[0]!))
-        .map((song) => ({ song, rank: 0 }));
-  return candidates
-    .filter(({ song }) => {
-      const id = String(song.id);
-      const title = cleanTitle(String(song.name ?? song.title ?? ''));
-      if (
-        !song.id ||
-        !title ||
-        seen.has(title) ||
-        profile.dislikes.songIds.has(id) ||
-        profile.dislikes.titles.has(title) ||
-        (filters.excludeRecentDays && recent.has(id))
-      )
-        return false;
-      seen.add(title);
-      return true;
-    })
-    .sort(
-      (a, b) =>
-        a.rank - b.rank ||
-        Number(recent.has(String(a.song.id))) - Number(recent.has(String(b.song.id)))
+  // Apply every listener restriction before building a provider shortlist.
+  const eligible = songs.filter((song) => {
+    const id = String(song.id);
+    const title = cleanTitle(String(song.name ?? song.title ?? ''));
+    if (
+      !song.id ||
+      !title ||
+      profile.dislikes.songIds.has(id) ||
+      profile.dislikes.titles.has(title) ||
+      (filters.excludeRecentDays && recent.has(id))
     )
-    .map(({ song }) => song)
+      return false;
+    if (match === 'exactArtist' && !hasPerformer(song, filters.artists[0]!)) return false;
+    const key = filters.title ? id : title;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  if (filters.title)
+    return (await chooseTitle(filters.title, eligible, rank)).slice(0, filters.limit);
+  return eligible
+    .sort((a, b) => Number(recent.has(String(a.id))) - Number(recent.has(String(b.id))))
     .slice(0, filters.limit);
 }
 

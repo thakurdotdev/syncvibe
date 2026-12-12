@@ -1,3 +1,4 @@
+import { closeSpelling } from './spelling.logic';
 import { MOODS } from '../../music/services/moods';
 import { localSelection, readRequest, selectionFor, type Selection } from './music.logic';
 import { POPULAR_ARTISTS } from '../../music/services/popular-artists';
@@ -51,19 +52,7 @@ function plausible(original: string, proposal: string) {
   if (!a || !b) return false;
   if (a === b) return true;
 
-  const maxChanges = Math.min(2, Math.floor(a.length / 4));
-  if (!maxChanges || Math.abs(a.length - b.length) > maxChanges) return false;
-  const row = Array.from({ length: b.length + 1 }, (_, i) => i);
-  for (let i = 1; i <= a.length; i++) {
-    let diagonal = row[0]!;
-    row[0] = i;
-    for (let j = 1; j <= b.length; j++) {
-      const above = row[j]!;
-      row[j] = Math.min(row[j - 1]! + 1, above + 1, diagonal + Number(a[i - 1] !== b[j - 1]));
-      diagonal = above;
-    }
-  }
-  return row[b.length]! <= maxChanges;
+  return closeSpelling(a, b);
 }
 
 function artistName(name: string) {
@@ -90,7 +79,7 @@ function mentionedArtists(text: string) {
 
 export async function resolveMusic<T>(
   text: string,
-  select: (filters: Selection, match?: 'exactArtist') => Promise<T[]>,
+  select: (filters: Selection, match?: 'exactArtist', hints?: string[]) => Promise<T[]>,
   searchWithAI?: CatalogSearch
 ) {
   if (text.length > 300 || privateRequest(text)) return null;
@@ -112,11 +101,13 @@ export async function resolveMusic<T>(
       ...local,
       artists: local.artists.map((name) => shortNames.get(name.toLowerCase()) ?? name),
     };
+  let context: string[] = [];
   if (!local) {
     const occasion = description.match(/^(.+?) for (.+)$/i);
     const prefix = !by && occasion ? localSelection({ ...request, query: occasion[1]! }) : null;
     const hints = moodHints(prefix?.artists.length ? occasion![2]! : description);
     if (!hints.length || (!by && /\bby\b/i.test(request.query))) return null;
+    context = hints;
     const credits = by ? by[1]!.split(/\s+(?:and|aur|&)\s+|,\s*/i) : prefix?.artists;
     const artists = credits?.length ? credits.map(artistName) : mentioned;
     if (artists.length > 4) return null;
@@ -124,7 +115,7 @@ export async function resolveMusic<T>(
     const search = async (mood: string) => {
       const filters = selectionFor(request, { artists, mood });
       if (!filters) return false;
-      const songs = await select(filters);
+      const songs = await select(filters, undefined, hints);
       results.set(mood, { filters, songs });
       return songs.length > 0;
     };
@@ -151,7 +142,7 @@ export async function resolveMusic<T>(
     }
     if (!knownArtist) return { filters: local, songs: [] };
   }
-  const songs = await select(local);
+  const songs = await select(local, undefined, context);
   if (!songs.length && local.artists.length) {
     const artists = local.artists.map(artistName);
     if (artists.some((name, i) => normalize(name) !== normalize(local.artists[i]!))) {

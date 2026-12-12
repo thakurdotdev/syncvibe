@@ -1,6 +1,7 @@
+import { closeSpelling } from './spelling.logic';
 import { cleanTitle } from '../../music/services/play-next.scoring';
 
-const words = (value: string) =>
+export const words = (value: string) =>
   value
     .normalize('NFKC')
     .toLowerCase()
@@ -22,7 +23,12 @@ function near(a: string, b: string) {
   return a.slice(i + Number(a.length >= b.length)) === b.slice(i + Number(b.length >= a.length));
 }
 
-export function rankTitles<T>(query: string, songs: T[], nameOf: (song: T) => string) {
+export function rankTitles<T>(
+  query: string,
+  songs: T[],
+  nameOf: (song: T) => string,
+  includeAmbiguous = false
+) {
   const wanted = words(query);
   if (!wanted) return [];
   const nearMatches = new Set<string>();
@@ -32,11 +38,22 @@ export function rankTitles<T>(query: string, songs: T[], nameOf: (song: T) => st
     const base = words(cleanTitle(name));
     if (full === wanted) return [{ song, rank: 0 }];
     if (base === wanted) return [{ song, rank: 1 }];
-    if (!near(wanted, base)) return [];
+    if (!near(wanted, base)) {
+      // Wider spelling candidates require positive AI selection. They never
+      // qualify for the offline fallback on edit distance alone.
+      if (
+        includeAmbiguous &&
+        wanted.length >= 8 &&
+        wanted[0] === base[0] &&
+        closeSpelling(wanted, base)
+      )
+        return [{ song, rank: 4 }];
+      return [];
+    }
     nearMatches.add(base);
     return [{ song, rank: full === base ? 2 : 3 }];
   });
   return ranked
-    .filter((item) => item.rank < 2 || nearMatches.size === 1)
+    .filter((item) => includeAmbiguous || item.rank < 2 || nearMatches.size === 1)
     .sort((a, b) => a.rank - b.rank);
 }
