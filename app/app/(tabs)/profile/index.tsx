@@ -4,7 +4,8 @@ import { DECK_CLEARANCE } from '@/components/music/UnifiedBottomDeck';
 import { ProfileIdentity } from '@/components/profile/ProfileIdentity';
 import { SettingsGroup, SettingsRow } from '@/components/profile/SettingsGroup';
 import { UpdateCard } from '@/components/profile/UpdateCard';
-import { TabHeader, useTopBarScroll } from '@/components/ui/AppHeader';
+import { TabHeaderSlot } from '@/components/shell/TabHeaderHost';
+import { useTopBarScroll } from '@/components/ui/AppHeader';
 import { ConfirmSheet } from '@/components/ui/ConfirmSheet';
 import PressableScale from '@/components/ui/PressableScale';
 import { TabSafeAreaView } from '@/components/ui/TabSafeAreaView';
@@ -120,7 +121,7 @@ export default function ProfileScreen() {
   const doLogout = useCallback(() => void logout(), [logout]);
 
   const header = (
-    <TabHeader
+    <TabHeaderSlot
       back
       title='Profile'
       scrollY={scrollY}

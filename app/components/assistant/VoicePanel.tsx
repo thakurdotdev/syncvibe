@@ -1,141 +1,150 @@
-import type { ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { Feather } from '@expo/vector-icons';
+import Animated, { FadeInDown, useReducedMotion, type SharedValue } from 'react-native-reanimated';
 import { useTheme } from '@/context/ThemeContext';
 import { typography } from '@/theme/typography';
-import { Button } from '@/components/ui/button';
 import { usePlayerStore } from '@/stores/playerStore';
-import { control } from '@/lib/assistant/actions';
 import type { useAssistant } from '@/lib/assistant/useAssistant';
-import { Halo } from './Halo';
+import { Halo, type Mode } from './Halo';
 
+type Assistant = ReturnType<typeof useAssistant>;
 const captions = {
-  idle: 'Tap the orb to speak',
-  finishing: 'Finishing…',
-  starting: 'Getting ready…',
-  listening: 'Listening…',
-  thinking: 'Working on it…',
-  saving: 'Saving playlist…',
+  idle: '',
+  finishing: 'Thinking',
+  starting: 'Getting ready',
+  listening: 'Listening',
+  thinking: 'Thinking',
+  saving: 'Saving playlist',
   choices: 'Choose a recipient',
   choosing: 'Say a name or number',
   readback: 'Confirm message',
   confirming: 'Say “send” or “cancel”',
-  sending: 'Sending…',
+  sending: 'Sending',
   done: 'SyncVibe',
 };
+export function useVoiceMode({ plan, phase, busy, error }: Assistant): Mode {
+  const playback = usePlayerStore((s) => {
+    if (
+      phase !== 'done' ||
+      plan?.kind !== 'music' ||
+      s.activePlayerMode === 'group' ||
+      !plan.songs.some((song) => song.id === s.currentSong?.id)
+    )
+      return null;
+    return s.isPlaying ? 'playing' : 'paused';
+  });
+  if (error) return 'error';
+  if (phase === 'listening' || phase === 'choosing' || phase === 'confirming') return 'listening';
+  if (busy) return 'working';
+  return playback ?? 'idle';
+}
 
+const reveal = FadeInDown.duration(180).withInitialValues({ transform: [{ translateY: 6 }] });
 export function VoicePanel({
   assistant,
-  info,
+  level,
+  mode,
+  onToggle,
 }: {
-  assistant: ReturnType<typeof useAssistant>;
-  info: ReactNode;
+  assistant: Assistant;
+  level: SharedValue<number>;
+  mode: Mode;
+  onToggle: () => void;
 }) {
   const { colors } = useTheme();
-  const { plan, phase, answer, busy, text, error, run } = assistant;
-  const song = usePlayerStore((s) => (s.activePlayerMode === 'group' ? null : s.currentSong));
-  const playing = usePlayerStore((s) => s.isPlaying);
-  const playback =
-    phase === 'done' &&
-    plan?.kind === 'music' &&
-    song &&
-    plan.songs.some((item) => item.id === song.id)
-      ? song
-      : null;
-  const listening = phase === 'listening' || phase === 'choosing' || phase === 'confirming';
-  const mode = playback
-    ? playing
-      ? 'playing'
-      : 'paused'
-    : listening
-      ? 'listening'
-      : busy
-        ? 'working'
-        : 'idle';
-  const status = playback ? (playing ? 'Now playing' : 'Paused') : captions[phase];
+  const reduce = useReducedMotion();
+  const { plan, phase, answer, busy, text, error, finishListening, speak } = assistant;
+  const playback = mode === 'playing' || mode === 'paused';
+  const result = !!plan && !busy;
+  const music = result && plan.kind === 'music';
+  const status = error
+    ? 'Try again'
+    : playback
+      ? mode === 'playing'
+        ? 'Now playing'
+        : 'Paused'
+      : music
+        ? 'Your selection'
+        : result
+          ? 'Review message'
+          : captions[phase];
+  const mix =
+    music && plan.songs.length > 1
+      ? plan.filters.playlist ||
+        [plan.filters.mood, ...plan.filters.artists].filter(Boolean).join(' · ') ||
+        plan.songs.length + ' songs'
+      : '';
   const prompt =
-    playback?.name ||
-    (phase !== 'idle' && answer) ||
-    text ||
-    (listening ? 'Go ahead…' : busy ? '' : 'What should I play?');
-  const example = 'Play romantic songs by Arijit Singh';
-  const showExample = !text && !answer && !busy && !error;
-  const hint =
-    playback?.subtitle ||
-    (assistant.finishListening
-      ? 'Tap the orb to finish'
-      : showExample
-        ? 'Try “' + example + '”'
-        : null);
-  const togglePlayback = () =>
-    void run(async (active) => {
-      if (!active() || !playback || usePlayerStore.getState().currentSong?.id !== playback.id)
-        return;
-      control(playing ? 'pause' : 'resume');
-      assistant.complete(answer);
-    });
-  const orbAction = playback ? togglePlayback : busy ? assistant.finishListening : assistant.speak;
-  const orbLabel = playback
-    ? playing
+    error ||
+    (result
+      ? mix
+      : phase === 'starting'
+        ? '…'
+        : answer || text || (busy ? '…' : 'What should I play?'));
+  const action = playback ? onToggle : busy ? finishListening : speak;
+  const label = playback
+    ? mode === 'playing'
       ? 'Pause playback'
       : 'Resume playback'
-    : assistant.finishListening
+    : finishListening
       ? 'Finish listening'
       : busy
         ? status
         : 'Start listening';
+  const hint = finishListening
+    ? 'Tap to finish'
+    : !busy && !result
+      ? error || answer || text
+        ? 'Tap to ask again'
+        : 'Tap to speak'
+      : null;
   return (
     <View style={styles.voice}>
-      <Halo mode={mode} active={assistant.visible} onPress={orbAction} label={orbLabel} />
-      <View style={styles.status}>
-        {listening && <View style={[styles.dot, { backgroundColor: colors.live }]} />}
-        <Text
-          accessibilityLiveRegion='polite'
-          style={[typography.labelMd, { color: colors.mutedForeground }]}
-        >
-          {status}
-        </Text>
-      </View>
-      <Text style={[styles.prompt, { color: colors.foreground }]}>{prompt}</Text>
-      {hint && <Text style={[styles.hint, { color: colors.mutedForeground }]}>{hint}</Text>}
-      <View style={styles.actions}>
-        <Button
-          variant='secondary'
-          style={styles.action}
-          title={busy ? 'Cancel' : showExample ? 'Try example' : 'Ask again'}
-          icon={
-            <Feather
-              name={busy ? 'x' : showExample ? 'play' : 'mic'}
-              size={17}
-              color={colors.secondaryForeground}
-            />
-          }
-          onPress={
-            busy
-              ? assistant.cancel
-              : showExample
-                ? () => assistant.submitText(example)
-                : assistant.speak
-          }
-        />
-        {!busy && <View style={styles.info}>{info}</View>}
-      </View>
+      <Halo
+        mode={mode}
+        level={level}
+        compact={result}
+        active={assistant.visible}
+        onPress={action}
+        label={label}
+      />
+      <Animated.View
+        key={mode}
+        entering={reduce ? undefined : reveal}
+        style={[styles.copy, !result && styles.transcript]}
+        accessibilityLiveRegion='polite'
+      >
+        {!!status && (
+          <Text style={[styles.status, { color: colors.mutedForeground }]}>{status}</Text>
+        )}
+        {!!prompt && (
+          <Text
+            numberOfLines={mix && !error ? 2 : undefined}
+            style={[
+              styles.prompt,
+              error || mix ? styles.small : null,
+              { color: colors.foreground },
+            ]}
+          >
+            {prompt}
+          </Text>
+        )}
+        {!!hint && (
+          <Text style={[typography.bodyMd, { color: colors.mutedForeground }]}>{hint}</Text>
+        )}
+      </Animated.View>
     </View>
   );
 }
 const styles = StyleSheet.create({
   voice: { alignItems: 'center', gap: 12 },
-  status: { flexDirection: 'row', alignItems: 'center', gap: 7 },
-  dot: { height: 7, width: 7, borderRadius: 4 },
-  prompt: { ...typography.displayMd, textAlign: 'center' },
-  hint: { ...typography.bodyMd, textAlign: 'center', maxWidth: 300 },
-  actions: {
-    alignSelf: 'stretch',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 8,
-    paddingHorizontal: 44,
+  transcript: { minHeight: 96 },
+  copy: { alignItems: 'center', maxWidth: 360, gap: 8 },
+  status: {
+    ...typography.labelSm,
+    textTransform: 'uppercase',
+    letterSpacing: 1.65,
+    textAlign: 'center',
   },
-  action: { borderRadius: 28, paddingHorizontal: 22 },
-  info: { position: 'absolute', right: 0 },
+  prompt: { ...typography.displayMd, fontSize: 26, lineHeight: 33, textAlign: 'center' },
+  small: { ...typography.headingLg },
 });

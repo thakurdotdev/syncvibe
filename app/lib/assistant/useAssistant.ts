@@ -102,7 +102,10 @@ export function useAssistant(
     setAnswer(message);
     setPhase('done');
   }
-  async function run(task: Task) {
+  async function run(
+    task: Task,
+    progress: 'starting' | 'saving' | 'sending' | 'playback' = 'starting'
+  ) {
     if (pending.current || !userId || !allowed || !focused || AppState.currentState !== 'active')
       return;
     Keyboard.dismiss();
@@ -110,7 +113,7 @@ export function useAssistant(
     pending.current = controller;
     const active = () => pending.current === controller;
     setError('');
-    setPhase('starting');
+    if (progress !== 'playback') setPhase(progress);
     try {
       if (!(await verify())) throw new Error('Assistant access unavailable.');
       if (active()) await task(active);

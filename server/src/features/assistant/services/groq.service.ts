@@ -3,6 +3,28 @@ import { decodeMood, withCatalog } from './catalog.mcp';
 
 type Call = { id: string; function: { name: string; arguments: string } };
 
+type Choice = { finish_reason: string; message: { content?: string; tool_calls?: Call[] } };
+export async function complete(payload: Record<string, unknown>, signal: AbortSignal) {
+  const key = process.env.GROQ_API_KEY;
+  if (!key || signal.aborted) return null;
+  const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+    method: 'POST',
+    redirect: 'error',
+    signal,
+    headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      model: 'openai/gpt-oss-20b',
+      temperature: 0,
+      reasoning_effort: 'low',
+      max_completion_tokens: 384,
+      ...payload,
+    }),
+  });
+  if (!response.ok) return null;
+  const body = (await response.json()) as { choices?: Choice[] };
+  return body.choices?.[0] ?? null;
+}
+
 export async function searchWithGroq(
   hints: string[],
   search: (mood: string) => Promise<boolean>,
@@ -26,28 +48,16 @@ export async function searchWithGroq(
     for (let attempt = 0; attempt < 2; attempt++) {
       let call: Call | undefined;
       try {
-        const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-          method: 'POST',
-          redirect: 'error',
-          signal,
-          headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            model: 'openai/gpt-oss-20b',
-            temperature: 0,
-            reasoning_effort: 'low',
-            max_completion_tokens: 384,
+        const choice = await complete(
+          {
             tools: tools.map(({ name, description, inputSchema }) => ({
               type: 'function',
               function: { name, description, parameters: inputSchema },
             })),
             messages,
-          }),
-        });
-        if (!response.ok) return previous;
-        const body = (await response.json()) as {
-          choices?: { finish_reason: string; message: { tool_calls?: Call[] } }[];
-        };
-        const choice = body.choices?.[0];
+          },
+          signal
+        );
         if (choice?.finish_reason !== 'tool_calls' || choice.message.tool_calls?.length !== 1)
           return previous;
         call = choice.message.tool_calls[0];

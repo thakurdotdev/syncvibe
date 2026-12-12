@@ -10,7 +10,8 @@ import {
 import { RightNow } from '@/components/music/home/RightNow';
 import { FriendsStrip } from '@/components/music/home/PersonalHome';
 import { DECK_CLEARANCE } from '@/components/music/UnifiedBottomDeck';
-import { TabHeader, useTopBarScroll } from '@/components/ui/AppHeader';
+import { TabHeaderSlot } from '@/components/shell/TabHeaderHost';
+import { useTopBarScroll } from '@/components/ui/AppHeader';
 import PressableScale from '@/components/ui/PressableScale';
 import { TabSafeAreaView } from '@/components/ui/TabSafeAreaView';
 import { useTheme } from '@/context/ThemeContext';
@@ -164,7 +165,7 @@ function HomeScreen() {
   return (
     <View style={styles.root}>
       <TabSafeAreaView edges={['top']} style={styles.root}>
-        <TabHeader title='Home' scrollY={scrollY} onTitlePress={scrollToTop} />
+        <TabHeaderSlot title='Home' scrollY={scrollY} onTitlePress={scrollToTop} />
 
         <Animated.ScrollView
           ref={listRef}

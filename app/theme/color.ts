@@ -571,3 +571,9 @@ export const isThemeChoice = (value: unknown): value is ThemeChoice =>
 /** A theme's palette. Material You falls back to Mono where the wallpaper's colours are missing. */
 export const paletteFor = (choice: ThemeChoice, materialYou: ColorPalette | null): ColorPalette =>
   choice === 'material' ? (materialYou ?? monoPalette) : colorPalettes[choice];
+
+// Artwork colors sampled from the voice orb. Surfaces and text follow the active palette.
+export const voiceGlow = {
+  live: ['#FF3DCB', '#4A7DFF', '#22D3EE'],
+  thinking: ['#A9A3FF', '#8FB4FF', '#C4C9FF'],
+} as const;

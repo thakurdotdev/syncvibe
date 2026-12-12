@@ -1,4 +1,6 @@
 import { SettingsGroup, SettingsRow } from '@/components/profile/SettingsGroup';
+import { usePlayerStore } from '@/stores/playerStore';
+import { TrackRow } from '@/components/music/detail/TrackRow';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useTheme } from '@/context/ThemeContext';
@@ -58,35 +60,38 @@ export function MusicPreview({
   music,
   busy,
   onPlay,
+  onAsk,
   onSave,
 }: {
   music: Music;
   busy: boolean;
-  onPlay: () => void;
+  onPlay: (index: number) => void;
+  onAsk: () => void;
   onSave: (name: string, alsoPlay: boolean) => void;
 }) {
   const { colors } = useTheme();
   const { songs, filters } = music;
   const [name, setName] = useState(filters.playlist ?? '');
   const [expanded, setExpanded] = useState(false);
+  const currentId = usePlayerStore((s) =>
+    s.activePlayerMode === 'group' ? undefined : s.currentSong?.id
+  );
+  const current = songs.findIndex((song) => song.id === currentId);
+  const start = expanded ? 0 : Math.max(0, Math.min(songs.length - 4, Math.floor(current / 4) * 4));
+  const visible = expanded ? songs : songs.slice(start, start + 4);
   const [saving, setSaving] = useState(Boolean(filters.playlist));
-  const description = [filters.title, ...filters.artists, filters.mood].filter(Boolean).join(' · ');
   return (
     <View style={styles.section}>
-      <Text style={[styles.heading, { color: colors.foreground }]}>
-        {songs.length} {songs.length === 1 ? 'match' : 'matches'}
-        {description ? ' · ' + description : ''}
-      </Text>
-      <SettingsGroup card>
-        {songs.slice(0, expanded ? songs.length : 4).map((song) => (
-          <SettingsRow icon='music' key={song.id} label={song.name} detail={song.subtitle} />
+      <View style={[styles.tracks, { backgroundColor: colors.card }]}>
+        {visible.map((song, index) => (
+          <TrackRow key={song.id} song={song} index={start + index} onPlay={onPlay} dropAlbum />
         ))}
-      </SettingsGroup>
+      </View>
       {songs.length > 4 && (
         <Button
           variant='ghost'
           size='sm'
-          title={expanded ? 'Show less' : 'Show all songs'}
+          title={expanded ? 'Show less' : 'Show all ' + songs.length + ' songs'}
           onPress={() => setExpanded(!expanded)}
         />
       )}
@@ -110,22 +115,33 @@ export function MusicPreview({
             disabled={busy || !name.trim()}
             onPress={() => onSave(name, false)}
           />
+          <Button title='Cancel' variant='ghost' size='sm' onPress={() => setSaving(false)} />
         </>
       ) : (
-        <>
-          <Button title='Play again' disabled={busy} onPress={onPlay} />
+        <View style={styles.actions}>
+          <Button
+            title='Ask again'
+            size='sm'
+            variant='default'
+            style={styles.pill}
+            onPress={onAsk}
+          />
           <Button
             title='Save as playlist'
+            size='sm'
+            style={styles.pill}
             variant='outline'
-            disabled={busy}
             onPress={() => setSaving(true)}
           />
-        </>
+        </View>
       )}
     </View>
   );
 }
 const styles = StyleSheet.create({
   section: { gap: 12 },
+  actions: { flexDirection: 'row', justifyContent: 'center', flexWrap: 'wrap', gap: 10 },
+  pill: { borderRadius: 24, minHeight: 44, paddingHorizontal: 18 },
+  tracks: { paddingVertical: 6, borderRadius: 22, marginHorizontal: -6 },
   heading: { fontSize: 18, fontWeight: '600' },
 });

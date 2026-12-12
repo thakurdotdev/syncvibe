@@ -18,7 +18,8 @@ import { CachedImage } from '@/components/ui/CachedImage';
 import Animated from 'react-native-reanimated';
 import { TabLoading } from '@/components/ui/TabLoading';
 import { TabSafeAreaView } from '@/components/ui/TabSafeAreaView';
-import { TabHeader, useTopBarScroll } from '@/components/ui/AppHeader';
+import { TabHeaderSlot } from '@/components/shell/TabHeaderHost';
+import { useTopBarScroll } from '@/components/ui/AppHeader';
 import { DECK_CLEARANCE } from '@/components/music/UnifiedBottomDeck';
 import PressableScale from '@/components/ui/PressableScale';
 import {
@@ -219,7 +220,7 @@ const PlaylistScreen = () => {
   return (
     <View style={styles.container}>
       <TabSafeAreaView edges={['top']} style={styles.container}>
-        <TabHeader title='Library' scrollY={scrollY} onTitlePress={scrollToTop} />
+        <TabHeaderSlot title='Library' scrollY={scrollY} onTitlePress={scrollToTop} />
 
         <Animated.FlatList
           ref={listRef}
