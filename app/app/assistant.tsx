@@ -4,13 +4,15 @@ import { SheetLayout } from '@/components/security/SheetLayout';
 import { HeaderIconButton, HeaderOrb, StackHeader } from '@/components/ui/AppHeader';
 import { SettingsGroup, SettingsRow } from '@/components/profile/SettingsGroup';
 import { MessagePreview, MusicPreview } from '@/components/assistant/Preview';
-import { VoicePanel } from '@/components/assistant/VoicePanel';
+import { VoiceAura, useVoiceLevel } from '@/components/assistant/VoiceAura';
+import { usePlayerStore } from '@/stores/playerStore';
+import { VoicePanel, useVoiceMode } from '@/components/assistant/VoicePanel';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useTheme } from '@/context/ThemeContext';
 import { useUser } from '@/context/UserContext';
 import { useAssistantAccess } from '@/lib/assistant/access';
-import { deliver, play, save } from '@/lib/assistant/actions';
+import { control, deliver, play, save } from '@/lib/assistant/actions';
 import { useAssistant } from '@/lib/assistant/useAssistant';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
@@ -67,29 +69,56 @@ export default function AssistantScreen() {
     return current.isSuccess && current.data.allowed;
   });
   const { plan, busy, typing, text, error, edit, run } = assistant;
+  const mode = useVoiceMode(assistant);
+  const level = useVoiceLevel(allowed && !typing && assistant.visible && mode === 'listening');
+  const fullScreen =
+    allowed &&
+    !typing &&
+    (!plan || busy || (plan.kind === 'music' && plan.songs.length === 1 && !plan.filters.playlist));
+  const playback = (index?: number) => {
+    if (plan?.kind !== 'music') return;
+    const current = usePlayerStore.getState().currentSong?.id;
+    const target = index === undefined ? current : plan.songs[index]?.id;
+    if (!target) return;
+    void run(async () => {
+      const player = usePlayerStore.getState();
+      if (index === undefined && player.currentSong?.id !== target) return;
+      if (player.currentSong?.id === target) control(player.isPlaying ? 'pause' : 'resume');
+      else if (index !== undefined) play(plan.songs, index);
+      assistant.complete(assistant.answer);
+    }, 'playback');
+  };
   const toggle = () => {
     assistant.cancel();
     assistant.setTyping(!typing);
   };
   return (
     <View style={[styles.flex, { backgroundColor: colors.background }]}>
+      {allowed && !typing && <VoiceAura level={level} mode={mode} active={assistant.visible} />}
       <StackHeader
-        title='Ask SyncVibe'
+        title={typing || !allowed ? 'Ask SyncVibe' : undefined}
         right={
           busy ? (
             <HeaderOrb label='Cancel request' icon='close' onPress={assistant.cancel} />
           ) : allowed ? (
-            <HeaderOrb
-              label={typing ? 'Voice mode' : 'Type a request'}
-              icon={typing ? 'mic-outline' : 'keypad-outline'}
-              onPress={toggle}
-            />
+            <>
+              {!typing && <PrivacyInfo aiAvailable={access.data.aiAvailable} />}
+              <HeaderOrb
+                label={typing ? 'Voice mode' : 'Type a request'}
+                icon={typing ? 'mic-outline' : 'keypad-outline'}
+                onPress={toggle}
+              />
+            </>
           ) : undefined
         }
       />
       <KeyboardAwareScrollView
         keyboardShouldPersistTaps='handled'
-        contentContainerStyle={[styles.body, { paddingBottom: insets.bottom + 24 }]}
+        contentContainerStyle={[
+          styles.body,
+          fullScreen && styles.center,
+          { paddingBottom: insets.bottom + (fullScreen ? 64 : 24) },
+        ]}
       >
         {access.isPending ? (
           <ActivityIndicator color={colors.primary} />
@@ -134,11 +163,13 @@ export default function AssistantScreen() {
               </>
             ) : (
               <VoicePanel
+                level={level}
                 assistant={assistant}
-                info={<PrivacyInfo aiAvailable={access.data.aiAvailable} />}
+                mode={mode}
+                onToggle={() => playback()}
               />
             )}
-            {error && (
+            {typing && error && (
               <Text accessibilityLiveRegion='polite' style={{ color: colors.destructive }}>
                 {error}
               </Text>
@@ -153,7 +184,7 @@ export default function AssistantScreen() {
                       void run(async (active) => {
                         await deliver(person, draft, active);
                         if (active()) edit('');
-                      })
+                      }, 'sending')
                     }
                   />
                 )}
@@ -161,7 +192,8 @@ export default function AssistantScreen() {
                   <MusicPreview
                     music={plan}
                     busy={busy}
-                    onPlay={() => void run(async () => play(plan.songs))}
+                    onPlay={playback}
+                    onAsk={assistant.speak}
                     onSave={(name, alsoPlay) =>
                       void run(async (active) => {
                         await save(name, plan.songs);
@@ -169,7 +201,7 @@ export default function AssistantScreen() {
                         edit('');
                         assistant.complete('Saved ' + name);
                         if (alsoPlay) play(plan.songs);
-                      })
+                      }, 'saving')
                     }
                   />
                 )}
@@ -183,6 +215,7 @@ export default function AssistantScreen() {
 }
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  body: { paddingHorizontal: 20, gap: 16 },
+  body: { paddingHorizontal: 20, gap: 16, paddingTop: 12 },
+  center: { flexGrow: 1, justifyContent: 'center' },
   row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
 });

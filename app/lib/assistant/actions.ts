@@ -86,10 +86,12 @@ export function control(action: Extract<Plan, { kind: 'control' }>['action']) {
   else if (player.isPlaying !== (action === 'resume')) player.handlePlayPause();
 }
 
-export function play(songs: Song[]) {
+export function play(songs: Song[], index = 0) {
   const player = personalPlayer();
+  const song = songs[index];
+  if (!song) return;
   player.setPlaylist(songs);
-  player.playSong(songs[0]!);
+  player.playSong(song);
 }
 
 export async function save(name: string, songs: Song[]) {

@@ -25,7 +25,7 @@ class AssistantVoiceModule : Module() {
 
   override fun definition() = ModuleDefinition {
     Name("SyncVibeVoice")
-    Events("partial")
+    Events("partial", "level")
 
     AsyncFunction("listen") { locale: String, promise: Promise ->
       begin(promise) {
@@ -120,7 +120,15 @@ class AssistantVoiceModule : Module() {
 
       override fun onReadyForSpeech(params: Bundle?) {}
       override fun onBeginningOfSpeech() { started = true }
-      override fun onRmsChanged(rmsdB: Float) {}
+      // The recognizer already owns the mic. Send only a throttled loudness value.
+      private var lastMeterAt = 0L
+      override fun onRmsChanged(rmsdB: Float) {
+        if (pending !== promise || recognizer !== engine || !rmsdB.isFinite()) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastMeterAt < 80L) return
+        lastMeterAt = now
+        sendEvent("level", mapOf("value" to ((rmsdB + 2f) / 12f).coerceIn(0f, 1f)))
+      }
       override fun onBufferReceived(buffer: ByteArray?) {}
       override fun onEndOfSpeech() {}
       override fun onEvent(eventType: Int, params: Bundle?) {}
