@@ -161,6 +161,7 @@ export function readRequest(command: string): RequestDetails | null {
     return null;
   text = text
     .replace(/^some /i, '')
+    .replace(/\b(songs|tracks|music) of /i, '$1 by ')
     .replace(/\bsung by\b/i, 'by')
     .replace(/\bhip hop\b/i, 'hiphop');
   // A singular request can name either a title or a singer. Keep both lookup paths.
@@ -218,15 +219,16 @@ export function selectionFor(request: RequestDetails, facets: Facets) {
 export function localSelection(request: RequestDetails) {
   const { query, mood, language, personal } = request;
   if (personal) return selectionFor(request, { artists: [] });
-  const track = query.match(/^(.+?) by (.+)$/i);
-  if (track && !collection.test(track[1]!) && !mood && !language) {
-    return selectionFor(request, { artists: splitArtists(track[2]!), title: track[1] });
-  }
+  if (/\b(?:songs|tracks|music) by .+ for .+/i.test(query)) return null;
   if (
     /^(?:something |sounds like |in the mood |reminds me )/i.test(query) ||
     (collection.test(query) && /\b(?:vibes?|feeling|perfect for|gym|rainy|relaxing)\b/i.test(query))
   )
     return null;
+  const track = query.match(/^(.+?) by (.+)$/i);
+  if (track && !collection.test(track[1]!) && !mood && !language) {
+    return selectionFor(request, { artists: splitArtists(track[2]!), title: track[1] });
+  }
   if (!collection.test(query) && !mood && !language && !/\bby\b/i.test(query))
     return selectionFor(request, { artists: [], title: query });
   const names = query

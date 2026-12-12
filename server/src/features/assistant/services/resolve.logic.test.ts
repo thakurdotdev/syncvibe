@@ -2,7 +2,7 @@ import { it } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseMusic, validateSelection } from './music.logic';
 import { resolveMusic } from './resolve.logic';
-import { decodeMood } from './groq.service';
+import { decodeMood } from './catalog.mcp';
 
 it('combines artist, language, count and mood for a named playlist', () => {
   const plan = parseMusic(
@@ -256,7 +256,7 @@ it('keeps title playback and skips artist guessing with an explicit singer', asy
 });
 
 it('never transmits the transcript or identity fields at the provider boundary', async (t) => {
-  const { suggestMood } = await import('./groq.service');
+  const { searchWithGroq } = await import('./groq.service');
   const original = process.env.GROQ_API_KEY;
   process.env.GROQ_API_KEY = 'test-only';
   t.after(() => {
@@ -270,14 +270,30 @@ it('never transmits the transcript or identity fields at the provider boundary',
     assert.equal(options.redirect, 'error');
     assert.deepEqual(JSON.parse(payload.messages[1].content), {
       descriptors: ['evening', 'rainy'],
+      artistCount: 1,
     });
     assert.doesNotMatch(options.body, /Alice|123456|private@example/);
     return Response.json({
-      choices: [{ finish_reason: 'stop', message: { content: '{"mood":"chill"}' } }],
+      choices: [
+        {
+          finish_reason: 'tool_calls',
+          message: {
+            tool_calls: [
+              { id: 'call1', function: { name: 'search_catalog', arguments: '{"mood":"chill"}' } },
+            ],
+          },
+        },
+      ],
     });
   });
-  assert.equal(await suggestMood(['Alice', 'private@example.org', '123456']), null);
-  assert.equal(await suggestMood(['Alice', 'rainy evening', 'rainy', '123456']), 'chill');
+  assert.equal(
+    await searchWithGroq(['Alice', 'private@example.org', '123456'], async () => assert.fail(), 1),
+    null
+  );
+  assert.equal(
+    await searchWithGroq(['Alice', 'rainy evening', 'rainy', '123456'], async () => true, 1),
+    'chill'
+  );
   assert.equal(calls, 1);
 });
 
@@ -336,5 +352,163 @@ it('resolves singular song requests against artist credits and titles without se
     );
     assert.deepEqual(result?.songs, ['Hoshwalon Ko Khabar Kya'], text);
     assert.equal(result?.filters.limit, 1);
+  }
+});
+
+it('expands each short artist name independently for songs of multiple singers', async () => {
+  const result = await resolveMusic(
+    'play songs of arijit and arman',
+    async (filters) => filters.artists,
+    async () => assert.fail()
+  );
+  assert.deepEqual(result?.songs, ['Arijit Singh', 'Armaan Malik']);
+});
+
+it('runs two MCP searches on empty results and keeps catalog and user data local', async (t) => {
+  const { searchWithGroq } = await import('./groq.service');
+  t.mock.method(globalThis, 'fetch', async (_url, options) => {
+    const payload = JSON.parse(options.body);
+    assert.equal(payload.tools[0].function.name, 'search_catalog');
+    assert.doesNotMatch(options.body, /Arijit|Armaan|Malik|private-id|Singh/);
+    const retry = payload.messages.length > 2;
+    if (retry) assert.equal(payload.messages.at(-1).content, 'empty');
+    return Response.json({
+      choices: [
+        {
+          finish_reason: 'tool_calls',
+          message: {
+            tool_calls: [
+              {
+                id: 'call1',
+                function: {
+                  name: 'search_catalog',
+                  arguments: JSON.stringify({ mood: retry ? 'chill' : 'retro' }),
+                },
+              },
+            ],
+          },
+        },
+      ],
+    });
+  });
+  const old = process.env.GROQ_API_KEY;
+  process.env.GROQ_API_KEY = 'test-only';
+  t.after(() => {
+    if (old === undefined) delete process.env.GROQ_API_KEY;
+    else process.env.GROQ_API_KEY = old;
+  });
+  const attempts = [];
+  const result = await resolveMusic(
+    'Play ten Hindi songs of Arijit and Arman for a long night drive',
+    async (filters) => {
+      attempts.push(filters.mood);
+      assert.deepEqual(filters.artists, ['Arijit Singh', 'Armaan Malik']);
+      assert.equal(filters.language, 'hindi');
+      assert.equal(filters.limit, 10);
+      return filters.mood === 'chill' ? ['private-id'] : [];
+    },
+    searchWithGroq
+  );
+  assert.deepEqual(attempts, ['retro', 'chill']);
+  assert.deepEqual(result?.songs, ['private-id']);
+});
+
+it('balances artists, skips shared titles and fills gaps from available songs', async () => {
+  const { interleave } = await import('./mix.logic');
+  assert.deepEqual(
+    interleave(
+      [
+        ['duet', 'A', 'B', 'C'],
+        ['duet', 'D'],
+      ],
+      4,
+      (x) => x
+    ),
+    ['duet', 'D', 'A', 'B']
+  );
+  assert.deepEqual(
+    interleave([[], ['D']], 4, (x) => x),
+    ['D']
+  );
+});
+
+it('routes contextual music requests to the tool before searching for invented artists', async () => {
+  for (const text of [
+    'Play mellow night drive music by Arijit',
+    'Play something mellow for a night drive by Arijit',
+  ]) {
+    const result = await resolveMusic(
+      text,
+      async (filters) => {
+        assert.equal(filters.mood, 'chill');
+        assert.deepEqual(filters.artists, ['Arijit Singh']);
+        return [1];
+      },
+      async (hints, search, count) => {
+        assert.equal(count, 1);
+        assert.deepEqual(hints, ['drive', 'mellow', 'night']);
+        await search('chill');
+        return 'chill';
+      }
+    );
+    assert.deepEqual(result?.songs, [1]);
+  }
+});
+
+it('rejects untrusted tools, extra arguments and provider failures before catalog access', async (t) => {
+  const { searchWithGroq } = await import('./groq.service');
+  const old = process.env.GROQ_API_KEY;
+  process.env.GROQ_API_KEY = 'test-only';
+  t.after(() => {
+    if (old === undefined) delete process.env.GROQ_API_KEY;
+    else process.env.GROQ_API_KEY = old;
+  });
+  let calls = 0;
+  const responses = [
+    { name: 'send_message', arguments: '{"mood":"sad"}' },
+    { name: 'search_catalog', arguments: '{"mood":"sad","userId":2}' },
+  ];
+  t.mock.method(globalThis, 'fetch', async () => {
+    const fn = responses.shift();
+    if (!fn) throw new Error('offline');
+    return Response.json({
+      choices: [
+        { finish_reason: 'tool_calls', message: { tool_calls: [{ id: 'call', function: fn }] } },
+      ],
+    });
+  });
+  for (let i = 0; i < 3; i++)
+    assert.equal(
+      await searchWithGroq(
+        ['drive'],
+        async () => {
+          calls++;
+          return true;
+        },
+        0
+      ),
+      null
+    );
+  assert.equal(calls, 0);
+});
+
+it('keeps public artist references in free-form requests without exposing them to the model', async () => {
+  for (const text of [
+    'Play Arijit and Arman for a long night drive',
+    'Play a mix of Arijit and Arman for a long night drive',
+    'Play upbeat songs by Arijit and Arman',
+  ]) {
+    const result = await resolveMusic(
+      text,
+      async (filters) => filters.artists,
+      async (hints, search, count) => {
+        assert.equal(count, 2);
+        assert.doesNotMatch(hints.join(' '), /arijit|arman/i);
+        await search('party');
+        return 'party';
+      }
+    );
+    assert.deepEqual(result?.songs, ['Arijit Singh', 'Armaan Malik'], text);
+    assert.equal(result?.filters.mood, 'party');
   }
 });
