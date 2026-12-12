@@ -64,6 +64,11 @@ export function validateSelection(input: unknown): Selection | null {
 
 export function parseMusic(command: string): Selection | null {
   let text = command.trim().replace(/[.!?]+$/, '');
+  // A named playlist without filters uses the same picks as “play something for me”.
+  const named = text.match(/^(?:create|make) (?:a )?playlist (?:named|called) (.+?) and play it$/i);
+  if (named && !/\b(?:with|of|for|by)\b/i.test(named[1]!)) {
+    return validateSelection({ personal: true, playlist: named[1] });
+  }
   const create = text.match(
     /^(?:create|make) (?:a )?playlist(?: (?:named|called) (.+?))? (?:of|with|for) (.+)$/i
   );

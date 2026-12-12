@@ -67,3 +67,9 @@ it('preserves an explicit listening history window', () => {
   assert.equal(plan?.excludeRecentDays, 30);
   assert.deepEqual(plan?.artists, ['Arijit Singh']);
 });
+
+it('uses personal recommendations for a named mix without filters', () => {
+  const mix = parseMusic('Make a playlist called Midnight Love and play it.');
+  assert.equal(mix?.playlist, 'Midnight Love');
+  assert.equal(mix?.personal, true);
+});
