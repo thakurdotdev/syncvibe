@@ -20,6 +20,7 @@ export type AdminPermission =
   | 'audit.view'
   | 'app.crashes'
   | 'app.releases'
+  | 'assistant.manage'
   | 'music.manage';
 
 /** What the signed-in account may see in the portal, from its profile. */
