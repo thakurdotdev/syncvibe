@@ -3,12 +3,33 @@ import sequelize from '@/utils/sequelize';
 import { loadProfile } from '../../music/services/listener.service';
 import { getRecommendationsForUser } from '../../music/services/recommendation.service';
 import { moodByKey } from '../../music/services/moods';
-import { cleanTitle } from '../../music/services/play-next.scoring';
+import { normalize, cleanTitle } from '../../music/services/play-next.scoring';
 import { withoutBlockedArtists } from '../../music/services/artist-block.logic';
 import { interleave } from './mix.logic';
 import type { Selection } from './music.logic';
 
+// Speech recognition and catalog transliterations differ on the glide in Jia/Jiya.
+function titleSpellings(title: string) {
+  const original = normalize(title);
+  const alternate = original.replace(/\bjiy?a\b/g, (word) => (word === 'jia' ? 'jiya' : 'jia'));
+  return alternate === original ? [original] : [original, alternate];
+}
+
 type SongData = Record<string, unknown>;
+
+function hasPerformer(song: SongData, artist: string) {
+  const map = song.artist_map as SongData | undefined;
+  const matches = (credits: unknown, primary: boolean) =>
+    Array.isArray(credits) &&
+    credits.some((credit) => {
+      const role = normalize(String(credit?.role ?? ''));
+      return (
+        normalize(String(credit?.name ?? '')) === normalize(artist) &&
+        (role.includes('singer') || (primary && !/lyricist|actor|starring/.test(role)))
+      );
+    });
+  return matches(map?.primary_artists, true) || matches(map?.artists, false);
+}
 
 // Artist, title and spelling attempts share one profile, scoped to this request.
 export function musicSelector(userId: number) {
@@ -53,7 +74,8 @@ export async function selectMusic(
     ))`);
   }
   if (filters.language) conditions.push('s.language = :language');
-  if (filters.title) conditions.push('s.name ILIKE :title');
+  const titles = filters.title ? titleSpellings(filters.title) : [];
+  if (titles.length) conditions.push('s.name ILIKE ANY(ARRAY[:titles])');
   if (mood)
     conditions.push(`EXISTS (
       SELECT 1 FROM editorial_playlist_songs ps
@@ -64,7 +86,8 @@ export async function selectMusic(
     sequelize.query<{ songData: SongData }>(
       `
       SELECT s."songData" FROM songs s WHERE ${conditions.join(' AND ')}
-      ORDER BY CASE WHEN s."songData"->>'play_count' ~ '^[0-9]+$' THEN (s."songData"->>'play_count')::bigint ELSE 0 END DESC, s.id
+      ORDER BY ${titles.length ? 'CASE WHEN lower(s.name) = :original THEN 0 WHEN lower(s.name) IN (:exactTitles) THEN 1 ELSE 2 END,' : ''}
+      CASE WHEN s."songData"->>'play_count' ~ '^[0-9]+$' THEN (s."songData"->>'play_count')::bigint ELSE 0 END DESC, s.id
       LIMIT 300`,
       {
         type: QueryTypes.SELECT,
@@ -75,7 +98,9 @@ export async function selectMusic(
               ? filters.artists
               : filters.artists.map((name) => '%' + name + '%'),
           language: filters.language,
-          title: '%' + filters.title + '%',
+          original: titles[0] ?? null,
+          exactTitles: titles,
+          titles: titles.map((title) => title + '%'),
           pattern: mood ? mood.pattern : null,
         },
       }
@@ -93,8 +118,19 @@ export async function selectMusic(
     rows.map((row) => row.songData),
     profile.dislikes.artistIds
   );
-  return songs
-    .filter((song) => {
+  // Check the actual playable payload, since indexed names and credits can be stale.
+  const candidates = songs.flatMap((song) => {
+    if (match === 'exactArtist' && !hasPerformer(song, filters.artists[0]!)) return [];
+    if (!titles.length) return [{ song, rank: 0 }];
+    const name = normalize(String(song.name ?? song.title ?? ''));
+    const exact = titles.indexOf(name);
+    const base = titles.indexOf(cleanTitle(name));
+    if (exact < 0 && base < 0) return [];
+    return [{ song, rank: exact >= 0 ? exact : titles.length + base }];
+  });
+  if (titles.length) candidates.sort((a, b) => a.rank - b.rank);
+  return candidates
+    .filter(({ song }) => {
       const id = String(song.id);
       const title = cleanTitle(String(song.name ?? song.title ?? ''));
       if (
@@ -109,6 +145,11 @@ export async function selectMusic(
       seen.add(title);
       return true;
     })
-    .sort((a, b) => Number(recent.has(String(a.id))) - Number(recent.has(String(b.id))))
+    .sort(
+      (a, b) =>
+        a.rank - b.rank ||
+        Number(recent.has(String(a.song.id))) - Number(recent.has(String(b.song.id)))
+    )
+    .map(({ song }) => song)
     .slice(0, filters.limit);
 }

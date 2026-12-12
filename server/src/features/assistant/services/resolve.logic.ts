@@ -137,13 +137,19 @@ export async function resolveMusic<T>(
     if (!local) return null;
   }
   if (local.title && !local.artists.length && local.title === request.query) {
-    const artist = selectionFor(request, {
-      artists: [aliases.get(local.title.toLowerCase()) ?? local.title],
-    });
+    const knownArtist = publicArtists.get(local.title.toLowerCase());
+    // A title can also appear in a different song's credits. Only a known
+    // artist should take precedence over a matching track.
+    if (!knownArtist) {
+      const songs = await select(local);
+      if (songs.length) return { filters: local, songs };
+    }
+    const artist = selectionFor(request, { artists: [knownArtist ?? local.title] });
     if (artist) {
       const songs = await select(artist, 'exactArtist');
       if (songs.length) return { filters: artist, songs };
     }
+    if (!knownArtist) return { filters: local, songs: [] };
   }
   const songs = await select(local);
   if (!songs.length && local.artists.length) {
