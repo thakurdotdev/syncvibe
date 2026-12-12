@@ -14,7 +14,8 @@ import {
   type Draft,
   type Music,
 } from './actions';
-import { autoPlaylist, confirmation } from './commands';
+import { autoPlaylist } from './commands';
+import { reviewDraft } from './recipients';
 import { consumeVoiceRequest, listen, microphone } from './speech';
 
 type Phase =
@@ -23,6 +24,8 @@ type Phase =
   | 'listening'
   | 'thinking'
   | 'saving'
+  | 'choices'
+  | 'choosing'
   | 'readback'
   | 'confirming'
   | 'sending'
@@ -106,40 +109,39 @@ export function useAssistant(
   }
 
   async function confirmDraft(draft: Draft, request: string, active: Active) {
-    const person = draft.people[0];
-    if (!voice || !person || draft.people.length !== 1) return;
+    const speaker = voice;
+    if (!speaker) return;
     const hindi = /[\u0900-\u097f]/.test(request);
     const locale = hindi ? 'hi-IN' : 'en-IN';
-    const recipient = person.name + ' (@' + person.username + ')';
-    const question = hindi
-      ? recipient + ' को ' + (draft.song?.name ?? draft.body) + ' भेजें?'
-      : (draft.song ? 'Share ' + draft.song.name : 'Send ' + draft.body) + ' to ' + recipient + '?';
-    setPhase('readback');
-    setAnswer(question);
-    let reply;
+    let result;
     try {
-      const spoken = await voice.speak(question, locale);
-      if (!active() || !spoken) return;
-      setPhase('confirming');
-      reply = confirmation(await listen(locale, () => {}));
+      result = await reviewDraft(draft, hindi, async (question, step) => {
+        if (!active()) return null;
+        setPhase(step === 'choose' ? 'choices' : 'readback');
+        setAnswer(question);
+        const spoken = await speaker.speak(question, locale);
+        if (!active() || !spoken) return null;
+        setPhase(step === 'choose' ? 'choosing' : 'confirming');
+        return listen(locale, () => {});
+      });
     } catch {
       if (active()) setError('Voice confirmation unavailable. Review the draft below.');
       return;
     }
     if (!active()) return;
-    if (reply === 'cancel') {
-      setPlan(null);
+    if (result.action === 'cancel') {
+      edit('');
       complete('Canceled');
       return;
     }
-    if (reply !== 'send') {
+    if (result.action !== 'send') {
       setError('Nothing sent. Review the draft below.');
       return;
     }
     await checkAccess();
     if (!active()) return;
     setPhase('sending');
-    await deliver(person, draft, active);
+    await deliver(result.person, draft, active);
     if (active()) edit('');
   }
 

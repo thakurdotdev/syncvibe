@@ -30,6 +30,8 @@ const captions = {
   listening: 'Listening…',
   thinking: 'Working on it…',
   saving: 'Saving playlist…',
+  choices: 'Choose a recipient',
+  choosing: 'Say a name or number',
   readback: 'Confirm message',
   confirming: 'Say “send” or “cancel”',
   sending: 'Sending…',
@@ -78,9 +80,14 @@ export default function AssistantScreen() {
   const { plan, phase, answer, busy, typing, text, error, edit, run } = assistant;
   const message = plan?.kind === 'draft' || /^(send|share) /i.test(text);
   const palette: Palette = message ? 'message' : /playlist/i.test(text) ? 'playlist' : 'music';
-  const listening = phase === 'listening' || phase === 'confirming';
+  const listening = phase === 'listening' || phase === 'choosing' || phase === 'confirming';
   const showResult =
-    phase === 'done' || phase === 'readback' || phase === 'confirming' || phase === 'sending';
+    phase === 'choices' ||
+    phase === 'choosing' ||
+    phase === 'done' ||
+    phase === 'readback' ||
+    phase === 'confirming' ||
+    phase === 'sending';
   const prompt = showResult ? answer : text;
   const toggle = () => {
     assistant.cancel();

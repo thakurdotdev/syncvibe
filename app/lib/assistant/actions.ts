@@ -1,3 +1,4 @@
+import { rankRecipients, type FollowLists } from './recipients';
 import { getAccess } from './access';
 import { localCommand, type LocalCommand } from './commands';
 import { api } from '@/utils/hooks/useApi';
@@ -37,9 +38,18 @@ export async function prepare(
     });
     const people = data.users.filter((person) => String(person.userid) !== String(userId));
     if (!people.length) throw new Error('No matching people. Check the name.');
+    // Ranking is optional. A slow follow lookup must not block choosing a recipient.
+    const lists =
+      people.length > 1
+        ? await api
+            .get<FollowLists>('/api/user/followlist/' + userId, { timeout: 1200 })
+            .then((r) => r.data)
+            .catch(() => undefined)
+        : undefined;
+    const { meId, conversations } = useChatStore.getState();
     return {
       kind: 'draft',
-      people,
+      people: rankRecipients(people, String(meId) === String(userId) ? conversations : [], lists),
       body: command.kind === 'message' ? command.body : '',
       song: song ?? undefined,
     };
@@ -85,7 +95,9 @@ export async function save(name: string, songs: Song[]) {
 }
 
 export async function deliver(person: PersonResult, draft: Draft, active: () => boolean) {
-  const { id } = await openConversationWith(person.userid);
+  const { id, peer, blocked } = await openConversationWith(person.userid);
+  if (blocked || String(peer.userid) !== String(person.userid))
+    throw new Error('Unable to message this recipient.');
   if (!active()) return;
   if (!useChatStore.getState().threads[id]) await loadThread(id);
   if (!active()) return;

@@ -1,0 +1,120 @@
+import assert from 'node:assert/strict';
+import { it } from 'node:test';
+import { rankRecipients, reviewDraft } from './recipients.ts';
+
+const sharma = { userid: 1, name: 'Pankaj Sharma', username: 'p_sharma' };
+const kumar = { userid: 2, name: 'Pankaj Kumar', username: 'pkumar' };
+const other = { userid: 3, name: 'Pankaj Kumar', username: 'pankaj3' };
+const fourth = { userid: 4, name: 'Pankaj Roy', username: 'proy' };
+const draft = { people: [sharma, kumar], body: 'Hi' };
+
+async function conversation(replies, request = draft, hindi = false) {
+  const questions = [];
+  const result = await reviewDraft(request, hindi, async (text, step) => {
+    questions.push({ text, step });
+    return replies[questions.length - 1] ?? null;
+  });
+  return { result, questions };
+}
+
+it('orders existing chats by recency, then mutual follows, without changing the search list', () => {
+  const people = [sharma, kumar, other, fourth];
+  const chats = [
+    { peer: other, lastMessageAt: '2026-01-01' },
+    { peer: fourth, lastMessageAt: '2026-01-02' },
+  ];
+  const lists = {
+    following: [{ followingDetail: kumar }, { followingDetail: sharma }],
+    followers: [{ followerDetail: { ...kumar, userid: '2' } }],
+  };
+  assert.deepEqual(rankRecipients(people, chats, lists), [fourth, other, kumar, sharma]);
+  assert.deepEqual(rankRecipients(people, chats), [fourth, other, sharma, kumar]);
+  assert.deepEqual(people, [sharma, kumar, other, fourth]);
+});
+
+it('reads only the recipient choices before asking for a fresh confirmation', async () => {
+  for (const answer of [
+    'the second one',
+    '2',
+    'Pankaj Kumar',
+    '@pkumar',
+    'at p kumar',
+    'dusra wala',
+  ]) {
+    const { questions, result } = await conversation([answer, 'yes']);
+    assert.deepEqual(
+      questions.map((q) => q.step),
+      ['choose', 'confirm']
+    );
+    assert.doesNotMatch(questions[0].text, /Hi/);
+    assert.equal(questions[1].text, 'Send Hi to Pankaj Kumar (@pkumar)?');
+    assert.deepEqual(result, { action: 'send', person: kumar });
+  }
+});
+
+it('uses Hindi choices and confirmation for song sharing', async () => {
+  const { questions, result } = await conversation(
+    ['दूसरा वाला', 'हाँ'],
+    { ...draft, song: { name: 'Tum Hi Ho' } },
+    true
+  );
+  assert.match(questions[1].text, /Tum Hi Ho भेजें/);
+  assert.deepEqual(result, { action: 'send', person: kumar });
+});
+
+it('reads handles for duplicate names and retries once without guessing', async () => {
+  const duplicates = { ...draft, people: [kumar, other] };
+  const { questions, result } = await conversation(['Pankaj Kumar', 'pankaj3', 'send'], duplicates);
+  assert.match(questions[0].text, /@pkumar/);
+  assert.match(questions[0].text, /@pankaj3/);
+  assert.deepEqual(
+    questions.map((q) => q.step),
+    ['choose', 'choose', 'confirm']
+  );
+  assert.deepEqual(result, { action: 'send', person: other });
+});
+
+it('only advances on more, numbering each spoken page from one', async () => {
+  const many = { ...draft, people: [sharma, kumar, other, fourth] };
+  const { questions, result } = await conversation(['more', 'first', 'send'], many);
+  assert.match(questions[1].text, /1\. Pankaj Roy/);
+  assert.deepEqual(result, { action: 'send', person: fourth });
+  const unclear = await conversation(['someone', 'someone', 'first', 'yes'], many);
+  assert.equal(unclear.questions.length, 2);
+  assert.equal(unclear.result.action, 'review');
+});
+
+it('never sends on a choice alone, premature approval, silence, or an unclear response', async () => {
+  for (const replies of [
+    ['first'],
+    ['yes', 'send'],
+    ['second', 'yes but wait'],
+    ['first and send', 'yes'],
+    [null],
+    ['third', 'third'],
+  ]) {
+    assert.equal((await conversation(replies)).result.action, 'review');
+  }
+  for (const replies of [['cancel'], ['first', 'no'], ['नहीं']]) {
+    assert.equal((await conversation(replies)).result.action, 'cancel');
+  }
+});
+
+it('still confirms a sole recipient and asks nothing for an empty list', async () => {
+  const single = await conversation(['send'], { ...draft, people: [sharma] });
+  assert.deepEqual(
+    single.questions.map((q) => q.step),
+    ['confirm']
+  );
+  assert.deepEqual(single.result, { action: 'send', person: sharma });
+  const empty = await conversation([], { ...draft, people: [] });
+  assert.deepEqual(empty.questions, []);
+  assert.equal(empty.result.action, 'review');
+});
+
+it('requires manual review when two handles sound identical even after a numbered choice', async () => {
+  const ambiguous = { ...draft, people: [kumar, { ...other, username: 'p_kumar' }] };
+  const { questions, result } = await conversation(['first', 'yes'], ambiguous);
+  assert.equal(questions.length, 1);
+  assert.equal(result.action, 'review');
+});

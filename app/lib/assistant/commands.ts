@@ -19,9 +19,11 @@ export function localCommand(input: string): LocalCommand | null {
     return { kind: 'control', action: 'next' };
   if (/^(previous( song)?|pichla gaana|पिछला गाना)$/.test(key))
     return { kind: 'control', action: 'previous' };
-  const share = text.match(/^(?:send|share) (?:this|current) song (?:to|with) (.+)$/i);
+  // Speech services punctuate the final name. Keep punctuation inside the message.
+  const addressed = text.replace(/[.!?।]+$/, '');
+  const share = addressed.match(/^(?:send|share) (?:this|current) song (?:to|with) (.+)$/i);
   if (share) return { kind: 'share', recipient: share[1]!.trim() };
-  const send = text.match(/^send (.+) to (.+)$/i);
+  const send = addressed.match(/^send (.+) to (.+)$/i);
   if (send) return { kind: 'message', recipient: send[2]!.trim(), body: send[1]!.trim() };
   const hindi = text.match(/^(.+?) (?:ko (?:message karo|bhejo)|को (?:मैसेज करो|भेजो)) (.+)$/i);
   if (hindi) return { kind: 'message', recipient: hindi[1]!.trim(), body: hindi[2]!.trim() };
@@ -34,16 +36,6 @@ export function localCommand(input: string): LocalCommand | null {
   )
     return { kind: 'invalid' };
   return null;
-}
-
-export function confirmation(reply: string | null) {
-  const value = reply
-    ?.trim()
-    .toLowerCase()
-    .replace(/[.!?।]+$/, '');
-  if (value && /^(send|send it|bhejo|भेजो|भेज दो)$/.test(value)) return 'send';
-  if (value && /^(cancel|no|रद्द करो|नहीं)$/.test(value)) return 'cancel';
-  return 'unknown';
 }
 
 export const autoPlaylist = (text: string) =>
