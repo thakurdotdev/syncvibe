@@ -52,3 +52,18 @@ it('limits retries to one and preserves original filters and action', async () =
   assert.equal(result?.filters.mood, 'romantic');
   assert.equal(result?.filters.limit, 20);
 });
+
+it('keeps the song title separate from the singer', () => {
+  const plan = parseMusic('Play Tum Hi Ho by Arijit Singh');
+  assert.equal(plan?.title, 'Tum Hi Ho');
+  assert.deepEqual(plan?.artists, ['Arijit Singh']);
+  assert.equal(plan?.limit, 1);
+});
+
+it('preserves an explicit listening history window', () => {
+  const plan = parseMusic(
+    "Play Hindi songs by Arijit Singh that I haven't heard in the last 30 days"
+  );
+  assert.equal(plan?.excludeRecentDays, 30);
+  assert.deepEqual(plan?.artists, ['Arijit Singh']);
+});

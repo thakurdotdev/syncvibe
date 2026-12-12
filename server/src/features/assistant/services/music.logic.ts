@@ -76,6 +76,11 @@ export function parseMusic(command: string): Selection | null {
     .trim();
   if (/^(?:something based on my taste|my recommendations|something for me)$/i.test(text))
     return validateSelection({ personal: true, playlist });
+  const recent = text.match(
+    / (?:that )?i (?:haven't|have not) (?:heard|played) in the last (\d+) days$/i
+  );
+  const excludeRecentDays = recent ? Number(recent[1]) : undefined;
+  if (recent) text = text.slice(0, recent.index);
   if (/\b(?:except|without|not|recently|similar|but|last|from|avoid|excluding)\b/i.test(text))
     return null;
   const count = text.match(/^([0-9]+) /);
@@ -85,6 +90,16 @@ export function parseMusic(command: string): Selection | null {
   const language = text.match(
     /\b(hindi|english|punjabi|tamil|bengali|marathi|telugu|malayalam|kannada)\b/i
   )?.[1];
+  const track = text.match(/^(.+?) by (.+)$/i);
+  if (track && !/\b(songs?|music|gaane|gane)\b/i.test(track[1]!) && !mood && !language) {
+    return validateSelection({
+      title: track[1],
+      artists: [track[2]],
+      limit: 1,
+      playlist,
+      excludeRecentDays,
+    });
+  }
   const artistRequest = /\b(songs|music|gaane|gane|ke|by)\b/i.test(text);
   const remaining = text
     .slice(count?.[0].length ?? 0)
@@ -100,6 +115,7 @@ export function parseMusic(command: string): Selection | null {
     title,
     mood,
     language,
+    excludeRecentDays,
     limit: count ? Number(count[1]) : title ? 1 : 20,
     playlist,
   });
