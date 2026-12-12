@@ -42,7 +42,7 @@ function PrivacyInfo({ aiAvailable }: { aiAvailable: boolean }) {
             'Compatible phones switch between English and Hindi as you speak. Otherwise, Hindi is used on Hindi devices and English on other devices.',
             'Your phone may process speech online. The assistant reads recipient names aloud for confirmation. Message text stays on screen.',
             aiAvailable
-              ? 'SyncVibe searches its catalog. For unclear moods, it may send music keywords to Groq.'
+              ? 'SyncVibe searches its catalog. Groq may rank matches using music keywords and public song titles, artists and albums. SyncVibe does not send your full voice request to Groq.'
               : null,
           ]
             .filter(Boolean)
