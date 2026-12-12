@@ -40,6 +40,12 @@ class AssistantVoiceModule : Module() {
       begin(promise) { speak(text, locale, promise) }
     }.runOnQueue(Queues.MAIN)
 
+    // Keep the promise alive until onResults. Partial text must never execute a command.
+    AsyncFunction("stopListening") {
+      recognizer?.stopListening()
+      Unit
+    }.runOnQueue(Queues.MAIN)
+
     AsyncFunction("cancel") { finish(null) }.runOnQueue(Queues.MAIN)
     OnActivityEntersBackground { main.post { finish(null) } }
     OnDestroy { main.post { finish(null) } }

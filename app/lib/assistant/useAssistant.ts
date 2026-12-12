@@ -38,6 +38,7 @@ type Phase =
   | 'idle'
   | 'starting'
   | 'listening'
+  | 'finishing'
   | 'thinking'
   | 'saving'
   | 'choices'
@@ -242,8 +243,19 @@ export function useAssistant(
     return () => cancelAnimationFrame(frame);
   }, [allowed, focused, foreground, userId]);
 
-  function submit() {
-    const value = text.trim();
+  function finishListening() {
+    const request = pending.current;
+    if (!request || phase !== 'listening' || !voice?.stopListening) return;
+    setPhase('finishing');
+    void voice.stopListening().catch(() => {
+      if (pending.current === request) {
+        cancel();
+        setError('Couldn’t finish listening. Please try again.');
+      }
+    });
+  }
+  function submitText(input: string) {
+    const value = input.trim();
     if (!value) return;
     void run(async (active) => {
       edit(value);
@@ -261,7 +273,9 @@ export function useAssistant(
     edit,
     setTyping,
     run,
-    submit,
+    submit: () => submitText(text),
+    submitText,
+    finishListening: phase === 'listening' && voice?.stopListening ? finishListening : undefined,
     speak,
     cancel,
     complete,
