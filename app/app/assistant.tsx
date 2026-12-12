@@ -1,4 +1,7 @@
-import { HeaderOrb, StackHeader } from '@/components/ui/AppHeader';
+import { useState } from 'react';
+import SwipeableModal from '@/components/SwipeableModal';
+import { SheetLayout } from '@/components/security/SheetLayout';
+import { HeaderIconButton, HeaderOrb, StackHeader } from '@/components/ui/AppHeader';
 import { SettingsGroup, SettingsRow } from '@/components/profile/SettingsGroup';
 import { MessagePreview, MusicPreview } from '@/components/assistant/Preview';
 import { Opal, VoiceStatus, type Palette } from '@/components/assistant/Opal';
@@ -10,7 +13,6 @@ import { useUser } from '@/context/UserContext';
 import { useAssistantAccess } from '@/lib/assistant/access';
 import { deliver, play, save } from '@/lib/assistant/actions';
 import { useAssistant } from '@/lib/assistant/useAssistant';
-import { typography } from '@/theme/typography';
 import { Feather } from '@expo/vector-icons';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
@@ -39,6 +41,37 @@ const captions = {
   done: 'SyncVibe',
 };
 
+function PrivacyInfo({ aiAvailable }: { aiAvailable: boolean }) {
+  const [open, setOpen] = useState(false);
+  const close = () => setOpen(false);
+  return (
+    <>
+      <HeaderIconButton
+        icon='information-circle-outline'
+        label='How the assistant handles requests'
+        tone='plain'
+        onPress={() => setOpen(true)}
+      />
+      <SwipeableModal isVisible={open} onClose={close} maxHeight='80%'>
+        <SheetLayout
+          icon='shield'
+          title='Assistant privacy'
+          description={[
+            'Your phone may process speech online. The assistant may read messages aloud so you can confirm before sending.',
+            aiAvailable
+              ? 'When a music search needs help, SyncVibe may send the music description to Groq.'
+              : null,
+          ]
+            .filter(Boolean)
+            .join('\n\n')}
+        >
+          <Button title='Done' onPress={close} />
+        </SheetLayout>
+      </SwipeableModal>
+    </>
+  );
+}
+
 export default function AssistantScreen() {
   const { colors } = useTheme();
   const { user } = useUser();
@@ -58,7 +91,7 @@ export default function AssistantScreen() {
     assistant.setTyping(!typing);
   };
   return (
-    <View style={[styles.root, { backgroundColor: colors.background }]}>
+    <View style={[styles.flex, { backgroundColor: colors.background }]}>
       <StackHeader
         title={!busy ? 'Voice assistant' : undefined}
         leading={
@@ -106,11 +139,16 @@ export default function AssistantScreen() {
                   returnKeyType='go'
                   onSubmitEditing={assistant.submit}
                 />
-                <Button
-                  title='Continue'
-                  disabled={busy || !text.trim()}
-                  onPress={assistant.submit}
-                />
+                <View style={styles.row}>
+                  <View style={styles.flex}>
+                    <Button
+                      title='Continue'
+                      disabled={busy || !text.trim()}
+                      onPress={assistant.submit}
+                    />
+                  </View>
+                  <PrivacyInfo aiAvailable={access.data.aiAvailable} />
+                </View>
                 <SettingsGroup title='Try a request' card>
                   {examples.map((example) => (
                     <SettingsRow
@@ -174,24 +212,17 @@ export default function AssistantScreen() {
                   />
                 )}
                 {!typing && (
-                  <Segmented
-                    options={locales}
-                    value={assistant.locale}
-                    onChange={assistant.setLocale}
-                    accessibilityLabel='Recognition language'
-                  />
-                )}
-                {(!typing || access.data.aiAvailable) && (
-                  <Text style={[styles.notice, { color: colors.mutedForeground }]}>
-                    {!typing &&
-                      'Your phone may process speech online. Messages may be read aloud for confirmation.'}
-                    {access.data.aiAvailable && (
-                      <>
-                        {!typing && '\n'}
-                        Music searches may use Groq.
-                      </>
-                    )}
-                  </Text>
+                  <View style={styles.row}>
+                    <View style={styles.flex}>
+                      <Segmented
+                        options={locales}
+                        value={assistant.locale}
+                        onChange={assistant.setLocale}
+                        accessibilityLabel='Recognition language'
+                      />
+                    </View>
+                    <PrivacyInfo aiAvailable={access.data.aiAvailable} />
+                  </View>
                 )}
               </>
             )}
@@ -202,7 +233,7 @@ export default function AssistantScreen() {
   );
 }
 const styles = StyleSheet.create({
-  root: { flex: 1 },
+  flex: { flex: 1 },
   body: { paddingHorizontal: 20, gap: 16 },
-  notice: { ...typography.caption, textAlign: 'center', paddingHorizontal: 12, lineHeight: 18 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
 });
