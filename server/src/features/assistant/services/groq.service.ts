@@ -1,59 +1,89 @@
-import { MOODS } from '../../music/services/moods';
 import { moodHints } from './privacy.logic';
+import { decodeMood, withCatalog } from './catalog.mcp';
 
-const moods = MOODS.map((m) => m.key);
-const schema = {
-  type: 'object',
-  additionalProperties: false,
-  required: ['mood'],
-  properties: { mood: { type: 'string', enum: ['', ...moods] } },
-};
+type Call = { id: string; function: { name: string; arguments: string } };
 
-export function decodeMood(content: string) {
-  try {
-    const data: unknown = JSON.parse(content);
-    if (!data || typeof data !== 'object' || !('mood' in data) || Object.keys(data).length !== 1)
-      return null;
-    return typeof data.mood === 'string' && moods.includes(data.mood) ? data.mood : null;
-  } catch {
-    return null;
-  }
-}
-
-export async function suggestMood(hints: string[]): Promise<string | null> {
+export async function searchWithGroq(
+  hints: string[],
+  search: (mood: string) => Promise<boolean>,
+  artistCount: number
+) {
   const key = process.env.GROQ_API_KEY;
-  // Rebuild the allowlist at the network boundary even if a future caller supplies raw text.
   const descriptors = moodHints(hints.join(' '));
   if (!key || !descriptors.length) return null;
-  const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-    method: 'POST',
-    redirect: 'error',
-    headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
-    signal: AbortSignal.timeout(3500),
-    body: JSON.stringify({
-      model: 'openai/gpt-oss-20b',
-      temperature: 0,
-      reasoning_effort: 'low',
-      max_completion_tokens: 384,
-      response_format: {
-        type: 'json_schema',
-        json_schema: { name: 'music_mood', strict: true, schema },
+  const signal = AbortSignal.timeout(4500);
+  return withCatalog(search, async (client) => {
+    const { tools } = await client.listTools();
+    const messages: unknown[] = [
+      {
+        role: 'system',
+        content:
+          'Search for the closest mood matching these music keywords. Artists are already bound locally. On empty results try one different relevant mood. If unsure, abstain.',
       },
-      messages: [
+      { role: 'user', content: JSON.stringify({ descriptors, artistCount }) },
+    ];
+    let previous: string | null = null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      let call: Call | undefined;
+      try {
+        const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+          method: 'POST',
+          redirect: 'error',
+          signal,
+          headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            model: 'openai/gpt-oss-20b',
+            temperature: 0,
+            reasoning_effort: 'low',
+            max_completion_tokens: 384,
+            tools: tools.map(({ name, description, inputSchema }) => ({
+              type: 'function',
+              function: { name, description, parameters: inputSchema },
+            })),
+            messages,
+          }),
+        });
+        if (!response.ok) return previous;
+        const body = (await response.json()) as {
+          choices?: { finish_reason: string; message: { tool_calls?: Call[] } }[];
+        };
+        const choice = body.choices?.[0];
+        if (choice?.finish_reason !== 'tool_calls' || choice.message.tool_calls?.length !== 1)
+          return previous;
+        call = choice.message.tool_calls[0];
+      } catch {
+        return previous;
+      }
+      if (
+        !call?.function ||
+        call.function.name !== 'search_catalog' ||
+        typeof call.id !== 'string' ||
+        typeof call.function.arguments !== 'string'
+      )
+        return previous;
+      const mood = decodeMood(call.function.arguments);
+      if (!mood || mood === previous || signal.aborted) return previous;
+      const result = await client.callTool({ name: call.function.name, arguments: { mood } });
+      if (result.isError) throw new Error('Catalog unavailable');
+      const item = Array.isArray(result.content) && result.content[0];
+      if (item?.text === 'found') return mood;
+      if (item?.text !== 'empty') return null;
+      previous = mood;
+      messages.push(
         {
-          role: 'system',
-          content:
-            'Choose the closest music mood from the supplied keywords. Use an empty string if unsure.',
+          role: 'assistant',
+          content: null,
+          tool_calls: [
+            {
+              id: call.id,
+              type: 'function',
+              function: { name: 'search_catalog', arguments: JSON.stringify({ mood }) },
+            },
+          ],
         },
-        { role: 'user', content: JSON.stringify({ descriptors }) },
-      ],
-    }),
+        { role: 'tool', tool_call_id: call.id, content: 'empty' }
+      );
+    }
+    return previous;
   });
-  if (!response.ok) throw new Error('Music interpretation unavailable');
-  const body = (await response.json()) as {
-    choices?: { message?: { content?: string }; finish_reason?: string }[];
-  };
-  const choice = body.choices?.[0];
-  if (choice?.finish_reason !== 'stop' || !choice.message?.content) return null;
-  return decodeMood(choice.message.content);
 }

@@ -3,7 +3,11 @@ import { localSelection, readRequest, selectionFor, type Selection } from './mus
 import { POPULAR_ARTISTS } from '../../music/services/popular-artists';
 import { moodHints, privateRequest } from './privacy.logic';
 
-type Suggest = (hints: string[]) => Promise<string | null>;
+type CatalogSearch = (
+  hints: string[],
+  search: (mood: string) => Promise<boolean>,
+  artistCount: number
+) => Promise<string | null>;
 // Match whole keywords so a short pattern such as "rap" cannot match unrelated words.
 const localMoods = MOODS.map(({ key, pattern }) => ({
   key,
@@ -17,9 +21,17 @@ function knownMood(hints: string[]) {
   return matches.length === 1 ? matches[0]!.key : undefined;
 }
 
+const shortNames = new Map([
+  ['arijit', 'Arijit Singh'],
+  ['arman', 'Armaan Malik'],
+  ['armaan', 'Armaan Malik'],
+  ['arman malik', 'Armaan Malik'],
+]);
 const aliases = new Map([
+  ...shortNames,
   ['अरिजीत सिंह', 'Arijit Singh'],
   ['अरिजित सिंह', 'Arijit Singh'],
+  ['जगजीत सिंह', 'Jagjit Singh'],
   ['श्रेया घोषाल', 'Shreya Ghoshal'],
   ['सोनू निगम', 'Sonu Nigam'],
   ['आतिफ असलम', 'Atif Aslam'],
@@ -55,37 +67,79 @@ function plausible(original: string, proposal: string) {
 }
 
 function artistName(name: string) {
-  const alias = aliases.get(name);
+  const alias = aliases.get(name.toLowerCase());
   if (alias) return alias;
   const matches = POPULAR_ARTISTS.filter((artist) => plausible(name, artist.name));
   return matches.length === 1 ? matches[0]!.name : name;
 }
 
+const publicArtists = new Map([
+  ...POPULAR_ARTISTS.map(({ name }) => [name.toLowerCase(), name] as const),
+  ...aliases,
+]);
+
+// Recognize public credits anywhere in free-form descriptions, without forwarding names.
+function mentionedArtists(text: string) {
+  const words = ' ' + text.toLowerCase().replace(/[, &]+/g, ' ') + ' ';
+  const names = new Set<string>();
+  for (const [key, name] of publicArtists) {
+    if (words.includes(' ' + key + ' ')) names.add(name);
+  }
+  return [...names];
+}
+
 export async function resolveMusic<T>(
   text: string,
   select: (filters: Selection, match?: 'exactArtist') => Promise<T[]>,
-  suggest?: Suggest
+  searchWithAI?: CatalogSearch
 ) {
   if (text.length > 300 || privateRequest(text)) return null;
   const request = readRequest(text);
   if (!request) return null;
-  let local = localSelection(request);
+  // Descriptions like "mellow night drive music by ..." look like artist names
+  // to a literal search. Keep the credits local and route the context separately.
+  const by = request.query.match(/\bby (.+?)(?= for |$)/i);
+  const description = by ? request.query.replace(by[0], '') : request.query;
+  const descriptors = moodHints(description);
+  const mentioned = !by && descriptors.length ? mentionedArtists(description) : [];
+  const descriptive =
+    !request.mood &&
+    ((/\b(?:songs|tracks|music)\b/i.test(description) && descriptors.length >= (by ? 1 : 2)) ||
+      (mentioned.length > 0 && descriptors.length >= 2));
+  let local = descriptive ? null : localSelection(request);
+  if (local?.artists.length)
+    local = {
+      ...local,
+      artists: local.artists.map((name) => shortNames.get(name.toLowerCase()) ?? name),
+    };
   if (!local) {
-    // Remove named artists before reducing the description to public keywords.
-    const by = request.query.match(/\bby (.+?)(?= for |$)/i);
-    const description = by ? request.query.replace(by[0], '') : request.query;
     const occasion = description.match(/^(.+?) for (.+)$/i);
-    const prefix = occasion && localSelection({ ...request, query: occasion[1]! });
+    const prefix = !by && occasion ? localSelection({ ...request, query: occasion[1]! }) : null;
     const hints = moodHints(prefix?.artists.length ? occasion![2]! : description);
     if (!hints.length || (!by && /\bby\b/i.test(request.query))) return null;
-    const mood = request.mood ?? knownMood(hints) ?? (await suggest?.(hints));
+    const credits = by ? by[1]!.split(/\s+(?:and|aur|&)\s+|,\s*/i) : prefix?.artists;
+    const artists = credits?.length ? credits.map(artistName) : mentioned;
+    if (artists.length > 4) return null;
+    const results = new Map<string, { filters: Selection; songs: T[] }>();
+    const search = async (mood: string) => {
+      const filters = selectionFor(request, { artists, mood });
+      if (!filters) return false;
+      const songs = await select(filters);
+      results.set(mood, { filters, songs });
+      return songs.length > 0;
+    };
+    const mood =
+      request.mood ?? knownMood(hints) ?? (await searchWithAI?.(hints, search, artists.length));
     if (!mood) return null;
-    const artists = by ? by[1]!.split(/\s+(?:and|aur|&)\s+|,\s*/i) : (prefix?.artists ?? []);
+    const found = results.get(mood);
+    if (found) return found;
     local = selectionFor(request, { artists, mood });
     if (!local) return null;
   }
   if (local.title && !local.artists.length && local.title === request.query) {
-    const artist = selectionFor(request, { artists: [aliases.get(local.title) ?? local.title] });
+    const artist = selectionFor(request, {
+      artists: [aliases.get(local.title.toLowerCase()) ?? local.title],
+    });
     if (artist) {
       const songs = await select(artist, 'exactArtist');
       if (songs.length) return { filters: artist, songs };

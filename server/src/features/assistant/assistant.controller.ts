@@ -1,4 +1,4 @@
-import { suggestMood } from './services/groq.service';
+import { searchWithGroq } from './services/groq.service';
 import { resolveMusic } from './services/resolve.logic';
 import { musicSelector } from './services/select.service';
 import type { RequestHandler } from 'express';
@@ -39,7 +39,7 @@ export const music: RequestHandler = async (req, res) => {
     const result = await resolveMusic(
       text,
       musicSelector(req.user!.userid),
-      req.body?.useAI === true && process.env.GROQ_API_KEY ? suggestMood : undefined
+      req.body?.useAI === true && process.env.GROQ_API_KEY ? searchWithGroq : undefined
     );
     if (!result) {
       res.status(422).json({ message: 'Try a song title, artist or mood.' });

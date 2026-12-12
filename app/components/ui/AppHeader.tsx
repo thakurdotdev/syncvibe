@@ -1,3 +1,4 @@
+import { HaloIcon } from '@/components/assistant/HaloIcon';
 import { useAssistantAccess } from '@/lib/assistant/access';
 import { requestVoice } from '@/lib/assistant/speech';
 import { useTheme } from '@/context/ThemeContext';
@@ -171,26 +172,18 @@ function askByVoice() {
   router.push('/assistant');
 }
 
-export function HeaderAsk({ inline = false }: { inline?: boolean }) {
+export function HeaderAsk() {
   const access = useAssistantAccess();
-  const { colors } = useTheme();
   if (!access.isSuccess || !access.data.allowed) return null;
-  if (!inline)
-    return <HeaderOrb icon='mic-outline' label='Ask SyncVibe by voice' onPress={askByVoice} />;
   return (
     <PressableScale
       onPress={askByVoice}
       scaleTo={BUTTON_PRESS_SCALE}
       accessibilityRole='button'
       accessibilityLabel='Ask SyncVibe by voice'
-      style={styles.askTarget}
+      style={styles.orb}
     >
-      <View style={[styles.ask, { backgroundColor: colors.raised }]}>
-        <Ionicons name='mic-outline' size={16} color={colors.foreground} />
-        <Text numberOfLines={1} style={[typography.labelMd, { color: colors.foreground }]}>
-          Ask
-        </Text>
-      </View>
+      <HaloIcon />
     </PressableScale>
   );
 }
@@ -513,7 +506,7 @@ export const TabHeader = memo(function TabHeader({
           </GestureDetector>
         )}
 
-        {search === 'link' && <HeaderAsk inline />}
+        {search === 'link' && <HeaderAsk />}
         {action && !searching ? (
           <PressableScale
             onPress={action.onPress}
@@ -685,15 +678,6 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   pullText: { ...typography.labelMd },
-  askTarget: { height: ORB, justifyContent: 'center' },
-  ask: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    height: 34,
-    paddingHorizontal: 10,
-    borderRadius: 17,
-  },
   action: {
     width: 34,
     height: 34,

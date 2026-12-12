@@ -5,6 +5,7 @@ import { getRecommendationsForUser } from '../../music/services/recommendation.s
 import { moodByKey } from '../../music/services/moods';
 import { cleanTitle } from '../../music/services/play-next.scoring';
 import { withoutBlockedArtists } from '../../music/services/artist-block.logic';
+import { interleave } from './mix.logic';
 import type { Selection } from './music.logic';
 
 type SongData = Record<string, unknown>;
@@ -13,8 +14,19 @@ type SongData = Record<string, unknown>;
 export function musicSelector(userId: number) {
   let profile: ReturnType<typeof loadProfile> | undefined;
   const getProfile = () => (profile ??= loadProfile(userId));
-  return (filters: Selection, match?: 'exactArtist') =>
-    selectMusic(userId, filters, match, getProfile);
+  return async (filters: Selection, match?: 'exactArtist') => {
+    if (filters.artists.length < 2 || filters.title)
+      return selectMusic(userId, filters, match, getProfile);
+    // At most four artists. Limit per artist before combining so one popular artist cannot crowd out the rest.
+    const groups = await Promise.all(
+      [...new Set(filters.artists)].map((artist) =>
+        selectMusic(userId, { ...filters, artists: [artist] }, match, getProfile)
+      )
+    );
+    return interleave(groups, filters.limit, (song) =>
+      cleanTitle(String(song.name ?? song.title ?? ''))
+    );
+  };
 }
 
 export async function selectMusic(
