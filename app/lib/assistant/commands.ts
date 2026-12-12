@@ -28,7 +28,7 @@ export function localCommand(input: string): LocalCommand | null {
   if (/\b(send|text|message|share|bhejo)\b|भेज|मैसेज/i.test(text)) return { kind: 'invalid' };
   // Unknown dictation stays on the phone. Only recognizable music requests can reach Groq.
   if (
-    !/^(?:play|make|create|recommend|suggest|find|listen|put on)\b|\b(?:gaane|gane|bajao|chalao|songs?|music|playlist)\b|गान[ेा]|बजाओ|चलाओ|प्लेलिस्ट/i.test(
+    !/^(?:(?:please|can you|could you) )*(?:play|make|create|recommend|suggest|find|listen|put on)\b|\b(?:gaane|gane|bajao|chalao|songs?|music|playlist)\b|गान[ेा]|बजाओ|चलाओ|प्लेलिस्ट/i.test(
       text
     )
   )
@@ -47,4 +47,6 @@ export function confirmation(reply: string | null) {
 }
 
 export const autoPlaylist = (text: string) =>
-  /^(?:make|create) (?:a )?playlist\b.* and play (?:it|the playlist)[.!?]*$/i.test(text.trim());
+  /^(?:(?:please|can you|could you) )*(?:make|create) (?:a )?playlist\b.* and play (?:it|the playlist)(?: please)?[.!?]*$/i.test(
+    text.trim()
+  );
