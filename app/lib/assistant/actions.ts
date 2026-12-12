@@ -14,7 +14,7 @@ export type Music = {
   filters: { playlist?: string; limit: number; artists: string[]; mood?: string; title?: string };
 };
 export type Draft = { kind: 'draft'; people: PersonResult[]; body: string; song?: Song };
-export type Plan = Music | Draft | Extract<LocalCommand, { kind: 'control' }>;
+export type Plan = Music | Draft | Extract<LocalCommand, { kind: 'control' | 'timer' }>;
 
 export async function checkAccess() {
   if (!(await getAccess()).allowed) throw new Error('Assistant access is restricted to admins.');
@@ -27,8 +27,9 @@ export async function prepare(
 ): Promise<Plan> {
   const command = localCommand(text);
   if (command) {
-    if (command.kind === 'invalid') throw new Error('Try “Send hi to Pankaj”.');
-    if (command.kind === 'control') return command;
+    if (command.kind === 'invalid')
+      throw new Error('Try “Play romantic songs” or “Send hi to Pankaj”.');
+    if (command.kind === 'control' || command.kind === 'timer') return command;
     const song = command.kind === 'share' ? usePlayerStore.getState().currentSong : null;
     if (command.kind === 'share' && !song) throw new Error('Play a song first.');
     const { data } = await api.get<{ users: PersonResult[] }>('/api/user/search', {

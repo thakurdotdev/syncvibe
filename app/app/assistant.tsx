@@ -18,6 +18,7 @@ import {
   type Music,
   type Draft,
 } from '@/lib/assistant/actions';
+import { clearSleepTimer, setSleepTimerMinutes } from '@/stores/sleepTimerStore';
 import { listen } from '@/lib/assistant/speech';
 import { Feather } from '@expo/vector-icons';
 import axios from 'axios';
@@ -41,6 +42,7 @@ const examples = [
   'Play something based on my taste',
   'Send hi to Pankaj',
   'Send this song to Pankaj',
+  'Set a sleep timer for 30 minutes',
 ];
 const locales = [
   { value: 'en-IN', label: 'English (India)' },
@@ -106,6 +108,16 @@ export default function AssistantScreen() {
       setPlan(null);
       const result = await prepare(text.trim(), ai && !!access.data?.aiAvailable, user!.userid);
       if (!active()) return;
+      if (result.kind === 'timer') {
+        if (result.minutes) setSleepTimerMinutes(result.minutes);
+        else clearSleepTimer();
+        toast(
+          result.minutes
+            ? 'Sleep timer set for ' + result.minutes + ' minutes'
+            : 'Sleep timer canceled'
+        );
+        return;
+      }
       if (result.kind === 'control') {
         control(result.action);
         toast('Playback updated');
