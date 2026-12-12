@@ -117,6 +117,27 @@ export async function reviewDraft(
   hindi: boolean,
   ask: Ask
 ): Promise<Review> {
+  // Account labels are user-controlled. Don't read out disguised commands or contact details.
+  if (
+    draft.people.some((p) => {
+      const label = p.name + ' ' + (p.username ?? '');
+      return (
+        label.length > 90 ||
+        /[\p{Cc}\p{Cf}@]|(?:\p{Nd}[ .-]*){6}|https?:|\b(?:send|confirm|cancel|ignore|password|otp)\b|भेजो/iu.test(
+          label
+        )
+      );
+    })
+  )
+    return { action: 'review' };
+  // Keep numbers and potentially private details out of voice-authorized sends.
+  if (
+    !draft.song &&
+    /\p{Nd}|\b(?:address|phone|email|medical|hospital|diagnosis|bank|private|salary|account|code)\b|पता|अस्पताल|खाता|फोन/iu.test(
+      draft.body
+    )
+  )
+    return { action: 'review' };
   const person = await chooseRecipient(draft.people, hindi, ask);
   if (person === 'cancel') return { action: 'cancel' };
   if (!person) return { action: 'review' };
@@ -128,8 +149,8 @@ export async function reviewDraft(
     return { action: 'review' };
   }
   const question = hindi
-    ? recipient + ' को ' + (draft.song?.name ?? draft.body) + ' भेजें?'
-    : (draft.song ? 'Share ' + draft.song.name : 'Send ' + draft.body) + ' to ' + recipient + '?';
+    ? recipient + (draft.song ? ' को यह गाना भेजें?' : ' को यह मैसेज भेजें?')
+    : (draft.song ? 'Share this song with ' : 'Send this message to ') + recipient + '?';
   // A recipient choice never doubles as permission to send.
   const reply = confirmation(await ask(question, 'confirm'));
   if (reply === 'send') return { action: 'send', person };

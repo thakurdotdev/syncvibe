@@ -55,9 +55,9 @@ function PrivacyInfo({ aiAvailable }: { aiAvailable: boolean }) {
           title='Voice and privacy'
           description={[
             'Compatible phones switch between English and Hindi as you speak. Otherwise, Hindi is used on Hindi devices and English on other devices.',
-            'Your phone may process speech online. The assistant may read messages aloud so you can confirm before sending.',
+            'Your phone may process speech online. The assistant reads recipient names aloud for confirmation. Message text stays on screen.',
             aiAvailable
-              ? 'When a music search needs help, SyncVibe may send the music description to Groq.'
+              ? 'SyncVibe searches its catalog. For unclear moods, it may send music keywords to Groq.'
               : null,
           ]
             .filter(Boolean)
@@ -76,7 +76,11 @@ export default function AssistantScreen() {
   const access = useAssistantAccess();
   const insets = useSafeAreaInsets();
   const allowed = access.isSuccess && access.data.allowed;
-  const assistant = useAssistant(user?.userid, allowed, !!access.data?.aiAvailable);
+  const assistant = useAssistant(user?.userid, allowed, !!access.data?.aiAvailable, async () => {
+    // Join any access check already started when this screen gained focus.
+    const current = await access.refetch({ cancelRefetch: false, throwOnError: true });
+    return current.isSuccess && current.data.allowed;
+  });
   const { plan, phase, answer, busy, typing, text, error, edit, run } = assistant;
   const message = plan?.kind === 'draft' || /^(send|share) /i.test(text);
   const palette: Palette = message ? 'message' : /playlist/i.test(text) ? 'playlist' : 'music';

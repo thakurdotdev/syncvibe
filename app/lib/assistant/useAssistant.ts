@@ -14,9 +14,25 @@ import {
   type Draft,
   type Music,
 } from './actions';
-import { autoPlaylist } from './commands';
+import { autoPlaylist, privateInput } from './commands';
 import { reviewDraft } from './recipients';
 import { consumeVoiceRequest, listen, microphone } from './speech';
+
+// A backend or proxy error can contain the original input. Only display fixed messages.
+function requestError(status?: number) {
+  switch (status) {
+    case 403:
+      return 'Assistant access unavailable.';
+    case 404:
+      return 'No match found. Check the name.';
+    case 422:
+      return 'Try a song title, artist or mood.';
+    case 429:
+      return 'Too many requests. Try again in a minute.';
+    default:
+      return 'Request failed. Check your connection and try again.';
+  }
+}
 
 type Phase =
   | 'idle'
@@ -36,7 +52,8 @@ type Task = (active: Active) => Promise<void>;
 export function useAssistant(
   userId: number | string | undefined,
   allowed: boolean,
-  aiAvailable: boolean
+  aiAvailable: boolean,
+  verify: () => Promise<boolean>
 ) {
   const focused = useIsFocused();
   const [foreground, setForeground] = useState(AppState.currentState === 'active');
@@ -46,13 +63,17 @@ export function useAssistant(
   const [error, setError] = useState('');
   const [plan, setPlan] = useState<Music | Draft | null>(null);
   const [typing, setTyping] = useState(false);
-  const token = useRef(0);
-  const running = useRef(false);
+  const pending = useRef<AbortController | null>(null);
+
   const permissionPending = useRef(false);
 
   const cancel = useCallback(() => {
-    token.current++;
-    running.current = false;
+    pending.current?.abort();
+    pending.current = null;
+    setText('');
+    setPlan(null);
+    setAnswer('');
+    setError('');
     void voice?.cancel().catch(() => {});
     setPhase('idle');
   }, []);
@@ -81,28 +102,29 @@ export function useAssistant(
     setPhase('done');
   }
   async function run(task: Task) {
-    if (running.current || !userId || !allowed || !focused) return;
+    if (pending.current || !userId || !allowed || !focused || AppState.currentState !== 'active')
+      return;
     Keyboard.dismiss();
-    running.current = true;
-    const id = ++token.current;
-    const active = () => id === token.current;
+    const controller = new AbortController();
+    pending.current = controller;
+    const active = () => pending.current === controller;
     setError('');
     setPhase('starting');
     try {
-      await checkAccess();
+      if (!(await verify())) throw new Error('Assistant access unavailable.');
       if (active()) await task(active);
     } catch (e) {
       if (active())
         setError(
           axios.isAxiosError(e)
-            ? (e.response?.data?.message ?? 'Couldn’t connect. Try again.')
+            ? requestError(e.response?.status)
             : e instanceof Error
               ? e.message
               : 'Please try again.'
         );
     } finally {
       if (active()) {
-        running.current = false;
+        pending.current = null;
         setPhase((current) => (current === 'done' ? 'done' : 'idle'));
       }
     }
@@ -118,7 +140,9 @@ export function useAssistant(
       result = await reviewDraft(draft, hindi, async (question, step) => {
         if (!active()) return null;
         setPhase(step === 'choose' ? 'choices' : 'readback');
-        setAnswer(question);
+        setAnswer(
+          step === 'confirm' ? question + '\n' + (draft.song?.name ?? draft.body) : question
+        );
         const spoken = await speaker.speak(question, locale);
         if (!active() || !spoken) return null;
         setPhase(step === 'choose' ? 'choosing' : 'confirming');
@@ -147,7 +171,8 @@ export function useAssistant(
 
   async function execute(request: string, spoken: boolean, active: Active) {
     setPhase('thinking');
-    const result = await prepare(request, aiAvailable, userId!);
+    if (!pending.current) return;
+    const result = await prepare(request, aiAvailable, userId!, pending.current.signal);
     if (!active()) return;
     if (result.kind === 'timer') {
       if (result.minutes) setSleepTimerMinutes(result.minutes);
@@ -196,9 +221,13 @@ export function useAssistant(
       if (!active() || AppState.currentState !== 'active') return;
       setPhase('listening');
       const transcript = await listen('auto', (value) => {
-        if (active()) setText(value);
+        if (active()) setText(privateInput(value) ? '' : value);
       });
       if (!active() || !transcript) return;
+      if (privateInput(transcript)) {
+        edit('');
+        throw new Error('Try a shorter request without private details.');
+      }
       setText(transcript);
       await execute(transcript, true, active);
     });

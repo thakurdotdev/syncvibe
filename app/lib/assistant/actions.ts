@@ -1,6 +1,6 @@
 import { rankRecipients, type FollowLists } from './recipients';
 import { getAccess } from './access';
-import { localCommand, type LocalCommand } from './commands';
+import { localCommand, privateInput, type LocalCommand } from './commands';
 import { api } from '@/utils/hooks/useApi';
 import { usePlayerStore } from '@/stores/playerStore';
 import type { Song } from '@/types/song';
@@ -24,7 +24,8 @@ export async function checkAccess() {
 export async function prepare(
   text: string,
   useAI: boolean,
-  userId: number | string
+  userId: number | string,
+  signal: AbortSignal
 ): Promise<Plan> {
   const command = localCommand(text);
   if (command) {
@@ -35,26 +36,36 @@ export async function prepare(
     if (command.kind === 'share' && !song) throw new Error('Play a song first.');
     const { data } = await api.get<{ users: PersonResult[] }>('/api/user/search', {
       params: { name: command.recipient },
+      signal,
+      timeout: 5000,
     });
     const people = data.users.filter((person) => String(person.userid) !== String(userId));
     if (!people.length) throw new Error('No matching people. Check the name.');
     // Ranking is optional. A slow follow lookup must not block choosing a recipient.
+    const { meId, conversations } = useChatStore.getState();
+    const chats = String(meId) === String(userId) ? conversations : [];
+    const recentIds = new Set(
+      chats.filter((c) => !c.blocked && c.lastMessageAt).map((c) => String(c.peer.userid))
+    );
     const lists =
-      people.length > 1
+      people.filter((person) => !recentIds.has(String(person.userid))).length > 1
         ? await api
-            .get<FollowLists>('/api/user/followlist/' + userId, { timeout: 1200 })
+            .get<FollowLists>('/api/user/followlist/' + userId, { signal, timeout: 800 })
             .then((r) => r.data)
             .catch(() => undefined)
         : undefined;
-    const { meId, conversations } = useChatStore.getState();
     return {
       kind: 'draft',
-      people: rankRecipients(people, String(meId) === String(userId) ? conversations : [], lists),
+      people: rankRecipients(people, chats, lists),
       body: command.kind === 'message' ? command.body : '',
       song: song ?? undefined,
     };
   }
-  const { data } = await api.post<Omit<Music, 'kind'>>('/api/assistant/music', { text, useAI });
+  const { data } = await api.post<Omit<Music, 'kind'>>(
+    '/api/assistant/music',
+    { text, useAI },
+    { signal, timeout: 9000 }
+  );
   if (!data.songs.length)
     throw new Error('No matching songs. Try another spelling or fewer filters.');
   return { kind: 'music', ...data };
@@ -82,6 +93,8 @@ export function play(songs: Song[]) {
 }
 
 export async function save(name: string, songs: Song[]) {
+  if (!name.trim() || privateInput(name))
+    throw new Error('Choose a playlist name without private details.');
   await api.post('/api/playlist/create', {
     name: name.trim(),
     songs: songs.map((song) => song.id),
@@ -95,6 +108,8 @@ export async function save(name: string, songs: Song[]) {
 }
 
 export async function deliver(person: PersonResult, draft: Draft, active: () => boolean) {
+  if (!draft.song && privateInput(draft.body))
+    throw new Error('Keep private details out of assistant messages.');
   const { id, peer, blocked } = await openConversationWith(person.userid);
   if (blocked || String(peer.userid) !== String(person.userid))
     throw new Error('Unable to message this recipient.');

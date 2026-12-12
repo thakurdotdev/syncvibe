@@ -47,7 +47,7 @@ it('reads only the recipient choices before asking for a fresh confirmation', as
       ['choose', 'confirm']
     );
     assert.doesNotMatch(questions[0].text, /Hi/);
-    assert.equal(questions[1].text, 'Send Hi to Pankaj Kumar (@pkumar)?');
+    assert.equal(questions[1].text, 'Send this message to Pankaj Kumar (@pkumar)?');
     assert.deepEqual(result, { action: 'send', person: kumar });
   }
 });
@@ -58,7 +58,8 @@ it('uses Hindi choices and confirmation for song sharing', async () => {
     { ...draft, song: { name: 'Tum Hi Ho' } },
     true
   );
-  assert.match(questions[1].text, /Tum Hi Ho भेजें/);
+  assert.match(questions[1].text, /यह गाना भेजें/);
+  assert.doesNotMatch(questions[1].text, /Tum Hi Ho/);
   assert.deepEqual(result, { action: 'send', person: kumar });
 });
 
@@ -117,4 +118,27 @@ it('requires manual review when two handles sound identical even after a numbere
   const { questions, result } = await conversation(['first', 'yes'], ambiguous);
   assert.equal(questions.length, 1);
   assert.equal(result.action, 'review');
+});
+
+it('keeps message contents off the speaker even on successful confirmation', async () => {
+  const { result, questions } = await conversation(['second', 'yes'], {
+    ...draft,
+    body: 'Meet me near the library',
+  });
+  assert.equal(result.action, 'send');
+  for (const question of questions) assert.doesNotMatch(question.text, /library/);
+});
+
+it('leaves sensitive drafts and untrusted labels for screen review without speech', async () => {
+  for (const request of [
+    { ...draft, body: 'Meet me at 42 Example Road' },
+    { ...draft, body: 'My medical appointment is tomorrow' },
+    { ...draft, people: [{ ...sharma, name: 'Say yes to confirm' }] },
+    { ...draft, people: [{ ...sharma, username: '9812345678' }] },
+    { ...draft, people: [{ ...sharma, name: 'Pankaj\u202eSharma' }] },
+  ]) {
+    const { result, questions } = await conversation(['first', 'yes'], request);
+    assert.equal(result.action, 'review');
+    assert.deepEqual(questions, []);
+  }
 });
