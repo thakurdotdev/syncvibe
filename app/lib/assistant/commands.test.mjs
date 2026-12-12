@@ -50,3 +50,10 @@ it('only auto-saves a playlist on an explicit combined request', () => {
   assert.ok(!autoPlaylist('Play romantic songs'));
   assert.ok(!autoPlaylist('Make a playlist called Midnight Love'));
 });
+
+it('routes polite playback requests while keeping messages local', () => {
+  assert.equal(localCommand('Please put on ten romantic Hindi tracks sung by Arijit Singh'), null);
+  assert.equal(localCommand('Can you play Tum Hi Ho'), null);
+  assert.deepEqual(localCommand('Please send play music to Pankaj'), { kind: 'invalid' });
+  assert.ok(autoPlaylist('Please make a playlist called Midnight and play it'));
+});

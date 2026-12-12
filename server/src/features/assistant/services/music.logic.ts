@@ -1,3 +1,5 @@
+import { LANGUAGES } from '../../music/services/taste.logic';
+import { numberOf, takeCount } from './quantity.logic';
 import { moodByKey } from '../../music/services/moods';
 
 export interface Selection {
@@ -35,7 +37,11 @@ export function validateSelection(input: unknown): Selection | null {
   } = value;
   if (!Array.isArray(artists) || artists.length > 4 || !artists.every(validText)) return null;
   if (title !== undefined && !validText(title)) return null;
-  if (language !== undefined && !validText(language)) return null;
+  if (
+    language !== undefined &&
+    (!validText(language) || !LANGUAGES.some((l) => l === language.toLowerCase()))
+  )
+    return null;
   if (playlist !== undefined && !validText(playlist)) return null;
   if (mood !== undefined && (!validText(mood) || !moodByKey(mood))) return null;
   if (typeof limit !== 'number' || !Number.isInteger(limit) || limit < 1 || limit > 50) return null;
@@ -62,66 +68,163 @@ export function validateSelection(input: unknown): Selection | null {
   };
 }
 
-export function parseMusic(command: string): Selection | null {
-  let text = command.trim().replace(/[.!?]+$/, '');
-  // A named playlist without filters uses the same picks as “play something for me”.
-  const named = text.match(/^(?:create|make) (?:a )?playlist (?:named|called) (.+?) and play it$/i);
-  if (named && !/\b(?:with|of|for|by)\b/i.test(named[1]!)) {
-    return validateSelection({ personal: true, playlist: named[1] });
-  }
-  const create = text.match(
-    /^(?:create|make) (?:a )?playlist(?: (?:named|called) (.+?))? (?:of|with|for) (.+)$/i
-  );
-  const playlist = create ? (create[1] ?? 'My mix') : undefined;
-  if (create) text = create[2]!.replace(/ and play (?:it|the playlist)$/i, '');
-  else if (!/^play /i.test(text) && !/(?:chalao|bajao)$/i.test(text)) return null;
-  text = text
-    .replace(/^play /i, '')
-    .replace(/ (?:chalao|bajao)$/i, '')
-    .trim();
-  if (/^(?:something based on my taste|my recommendations|something for me)$/i.test(text))
-    return validateSelection({ personal: true, playlist });
-  const recent = text.match(
-    / (?:that )?i (?:haven't|have not) (?:heard|played) in the last (\d+) days$/i
-  );
-  const excludeRecentDays = recent ? Number(recent[1]) : undefined;
-  if (recent) text = text.slice(0, recent.index);
-  if (/\b(?:except|without|not|recently|similar|but|last|from|avoid|excluding)\b/i.test(text))
+export type Facets = Pick<Selection, 'artists' | 'title' | 'language' | 'mood'>;
+export interface RequestDetails {
+  query: string;
+  count?: number;
+  playlist?: string;
+  excludeRecentDays?: number;
+  mood?: string;
+  language?: string;
+  personal?: boolean;
+}
+
+const languagePattern = new RegExp('\\b(' + LANGUAGES.join('|') + ')\\b', 'i');
+const moodPattern = /\b(romantic|sad|party|chill|workout|retro|hiphop|devotional)\b/i;
+const collection = /\b(songs|tracks|music|gaane|gane|tunes)\b/i;
+const splitArtists = (names: string) => names.split(/\s+(?:and|aur|&)\s+|,\s*/i).filter(Boolean);
+
+const hindiWords: Record<string, string> = {
+  के: 'ke',
+  की: 'ki',
+  और: 'aur',
+  गाने: 'gaane',
+  गीत: 'gaane',
+  रोमांटिक: 'romantic',
+  रोमांटिक़: 'romantic',
+  हिंदी: 'hindi',
+  हिन्दी: 'hindi',
+  पंजाबी: 'punjabi',
+  सैड: 'sad',
+  पार्टी: 'party',
+};
+
+function normalize(text: string) {
+  return text
+    .normalize('NFKC')
+    .replace(/[०-९]/g, (d) => String(d.charCodeAt(0) - 0x966))
+    .replace(/[’]/g, "'")
+    .trim()
+    .replace(/[.!?।]+$/, '')
+    .split(/\s+/)
+    .map((word) => (Object.hasOwn(hindiWords, word) ? hindiWords[word] : word))
+    .join(' ');
+}
+
+// Interpret actions and hard constraints before any provider call. Only the music query leaves the server.
+export function readRequest(command: string): RequestDetails | null {
+  let text = normalize(command)
+    .replace(/^(?:please |can you |could you )+/i, '')
+    .replace(/ please$/i, '');
+  if (
+    !text ||
+    /\b(send|message|share|bhejo|delete|remove|except|without|avoid|excluding|similar)\b|मैसेज|भेज/i.test(
+      text
+    )
+  )
     return null;
-  const count = text.match(/^([0-9]+) /);
-  const mood = text
-    .match(/\b(romantic|sad|party|chill|workout|retro|hiphop|devotional)\b/i)?.[1]
-    ?.toLowerCase();
-  const language = text.match(
-    /\b(hindi|english|punjabi|tamil|bengali|marathi|telugu|malayalam|kannada)\b/i
-  )?.[1];
-  const track = text.match(/^(.+?) by (.+)$/i);
-  if (track && !/\b(songs?|music|gaane|gane)\b/i.test(track[1]!) && !mood && !language) {
-    return validateSelection({
-      title: track[1],
-      artists: [track[2]],
-      limit: 1,
-      playlist,
-      excludeRecentDays,
-    });
+  let playlist: string | undefined;
+  if (/^(?:create|make) (?:a )?playlist /i.test(text)) {
+    text = text
+      .replace(/^(?:create|make) (?:a )?playlist /i, '')
+      .replace(/ and play (?:it|the playlist)$/i, '');
+    const named = text.match(/^(?:named|called) (.+?)(?: (?:of|with|for) (.+))?$/i);
+    if (named) {
+      playlist = named[1];
+      if (!validText(playlist)) return null;
+      if (!named[2]) return { query: '', playlist, personal: true };
+      text = named[2];
+    } else if (/^(of|with|for) /i.test(text)) {
+      playlist = 'My mix';
+      text = text.replace(/^(of|with|for) /i, '');
+    } else return null;
+  } else {
+    const prefix = /^(?:play(?: me)?|put on|recommend|suggest|find|queue|listen to) /i;
+    const suffix = / (?:chalao|bajao|बजाओ|चलाओ)$/i;
+    if (!prefix.test(text) && !suffix.test(text) && !collection.test(text)) return null;
+    text = text.replace(prefix, '').replace(suffix, '');
   }
-  const artistRequest = /\b(songs|music|gaane|gane|ke|by)\b/i.test(text);
-  const remaining = text
-    .slice(count?.[0].length ?? 0)
-    .replace(/\b(songs?|music|gaane|gane|ke|by)\b/gi, ' ')
-    .replace(mood ? new RegExp('\\b' + mood + '\\b', 'i') : /^$/, ' ')
-    .replace(language ?? '', ' ')
+  if (/^(?:something based on my taste|my recommendations|something for me)$/i.test(text))
+    return { query: '', playlist, personal: true };
+  const recent = text.match(
+    / (?:that )?i (?:haven't|have not) (?:heard|played|listened to) in the last ([\w -]+?) days$/i
+  );
+  let excludeRecentDays: number | undefined;
+  if (recent) {
+    excludeRecentDays = numberOf(recent[1]!);
+    if (!excludeRecentDays || excludeRecentDays > 365) return null;
+    text = text.slice(0, recent.index);
+  }
+  if (/\b(?:not|recently|last|excluding|but|from the|instead of|don't|never)\b/i.test(text))
+    return null;
+  text = text
+    .replace(/^some /i, '')
+    .replace(/\bsung by\b/i, 'by')
+    .replace(/\bhip hop\b/i, 'hiphop');
+  const { text: query, count } = collection.test(text)
+    ? takeCount(text)
+    : { text, count: undefined };
+  if (!query || (count !== undefined && (count < 1 || count > 50))) return null;
+  if (!excludeRecentDays && /^(?:songs|tracks|music|gaane|gane|tunes)$/i.test(query))
+    return { query: '', count, playlist, personal: true };
+  if (
+    collection.test(query) &&
+    (takeCount(query).count !== undefined || /\b(?:or|from)\b/i.test(query))
+  )
+    return null;
+  if (
+    [moodPattern, languagePattern].some(
+      (pattern) => (query.match(new RegExp(pattern, 'gi'))?.length ?? 0) > 1
+    )
+  )
+    return null;
+  const mood = query.match(moodPattern)?.[1]?.toLowerCase();
+  const language = query.match(languagePattern)?.[1]?.toLowerCase();
+  return { query, count, playlist, excludeRecentDays, mood, language };
+}
+
+export function selectionFor(request: RequestDetails, facets: Facets) {
+  return validateSelection({
+    artists: facets.artists,
+    title: facets.title,
+    mood: request.mood ?? facets.mood,
+    language: request.language ?? facets.language,
+    playlist: request.playlist,
+    personal: request.personal,
+    excludeRecentDays: request.excludeRecentDays,
+    limit: request.count ?? (facets.title ? 1 : 20),
+  });
+}
+
+export function localSelection(request: RequestDetails) {
+  const { query, mood, language, personal } = request;
+  if (personal) return selectionFor(request, { artists: [] });
+  const track = query.match(/^(.+?) by (.+)$/i);
+  if (track && !collection.test(track[1]!) && !mood && !language) {
+    return selectionFor(request, { artists: splitArtists(track[2]!), title: track[1] });
+  }
+  if (
+    /^(?:something |sounds like |in the mood |reminds me )/i.test(query) ||
+    (collection.test(query) && /\b(?:vibes?|feeling|perfect for|gym|rainy|relaxing)\b/i.test(query))
+  )
+    return null;
+  if (!collection.test(query) && !mood && !language && !/\bby\b/i.test(query))
+    return selectionFor(request, { artists: [], title: query });
+  const names = query
+    .replace(moodPattern, ' ')
+    .replace(languagePattern, ' ')
+    .replace(/\b(?:songs?|tracks?|tunes|music|gaane|gane|ke|ki|by|in|from)\b/gi, ' ')
     .replace(/\s+/g, ' ')
     .trim();
-  const title = !artistRequest && remaining ? remaining : undefined;
-  const artists = artistRequest && remaining ? remaining.split(/ (?:and|aur|&) /i) : [];
-  return validateSelection({
-    artists,
-    title,
-    mood,
-    language,
-    excludeRecentDays,
-    limit: count ? Number(count[1]) : title ? 1 : 20,
-    playlist,
+  if (/\b(?:for|with|and play|like)\b/i.test(names)) return null;
+  const artists = collection.test(query) || /\b(?:ke|by)\b/i.test(query);
+  return selectionFor(request, {
+    artists: artists ? splitArtists(names) : [],
+    title: !artists && names ? names : undefined,
   });
+}
+
+export function parseMusic(command: string) {
+  const request = readRequest(command);
+  return request ? localSelection(request) : null;
 }
