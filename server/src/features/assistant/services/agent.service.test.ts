@@ -188,3 +188,341 @@ it('recovers a direct play request during provider failure without retrying unre
   ])
     assert.equal(await assistantPlan(text, noSearch, signal()), null);
 });
+
+it('tries an exact album when the planner guesses a performer for a soundtrack', async (t) => {
+  provider(t, [call('search_music', { music: { artists: ['Dhurandhar'] }, play: true })]);
+  const plan = await assistantPlan(
+    'play Dhurandhar songs',
+    async (filters) => (filters.album === 'Dhurandhar' ? [{ id: 'track' }] : []),
+    signal()
+  );
+  assert.equal(plan?.kind, 'music');
+  if (plan?.kind === 'music') {
+    assert.equal(plan.filters.album, 'Dhurandhar');
+    assert.deepEqual(plan.filters.artists, []);
+    assert.equal(plan.preview, false);
+  }
+});
+
+it('plans music and sleep together through MCP with one complete user utterance', async (t) => {
+  const text = 'play Dhurandhar songs and at 10 minutes sleep timer';
+  const search = call('search_music', { music: { album: 'Dhurandhar' }, play: true });
+  const timer = call('timer', { minutes: 10 });
+  const requests = provider(
+    t,
+    [search, timer],
+    [timer, search],
+    [call('search_music', { music: { album: 'Dhurandhar' }, play: true, sleepMinutes: 10 })]
+  );
+  for (let i = 0; i < 3; i++) {
+    const result = await runPlan(
+      text,
+      async (filters) => {
+        assert.equal(filters.album, 'Dhurandhar');
+        return [{ id: 'track' }];
+      },
+      signal(),
+      async () => [],
+      undefined,
+      true
+    );
+    assert.equal(JSON.parse(requests[i]!).messages[1].content, text);
+    assert.equal(result?.kind, 'music');
+    if (result?.kind === 'music') {
+      assert.equal(result.sleepMinutes, 10);
+      assert.equal(result.preview, false);
+    }
+  }
+});
+
+it('rejects unsafe batches before lookup and never sets a timer on empty results', async (t) => {
+  const search = call('search_music', { music: { album: 'Film' }, play: true });
+  const timer = call('timer', { minutes: 10 });
+  provider(
+    t,
+    [search, timer],
+    [search, call('draft_message', { recipient: 'Ana', body: 'Hi' })],
+    [search, call('timer', { minutes: 0 })],
+    [search, timer, timer],
+    [call('search_music', { music: { album: 'Film' }, play: false }), timer],
+    [search, timer]
+  );
+  for (let i = 0; i < 5; i++)
+    assert.equal(
+      await runPlan(
+        'play Film and stop after ten minutes',
+        noSearch,
+        signal(),
+        async () => [],
+        undefined,
+        i !== 0
+      ),
+      null
+    );
+  assert.equal(
+    await runPlan(
+      'play Film and stop after ten minutes',
+      async () => [],
+      signal(),
+      async () => [],
+      undefined,
+      true
+    ),
+    null
+  );
+});
+
+it('routes natural phrasing into structured message, playlist, queue and device actions', async (t) => {
+  const cases = [
+    [
+      'Please tell Priya Singh I might be a little late',
+      'draft_message',
+      { recipient: 'Priya Singh', body: 'I might be a little late' },
+      'message',
+    ],
+    [
+      'Could you shuffle my saved mix named Road Trip',
+      'saved_playlist',
+      { action: 'shuffle', name: 'Road Trip' },
+      'library',
+    ],
+    [
+      'I want to hear Sanam Re right after this',
+      'edit_queue',
+      { operation: 'next', title: 'Sanam Re' },
+      'queue',
+    ],
+    ['Switch over to my laptop', 'transfer_playback', { target: 'computer' }, 'device'],
+    ['Please start my routine', 'local_context', {}, 'context'],
+  ] as const;
+  provider(t, ...cases.map(([, name, args]) => [call(name, args)]));
+  for (const [text, , , kind] of cases)
+    assert.equal(
+      (await runPlan(text, noSearch, signal(), async () => [], undefined, true))?.kind,
+      kind
+    );
+});
+
+it('keeps filtered input away from the provider and rejects invented device names and mixed targets', async (t) => {
+  const requests = provider(
+    t,
+    [call('transfer_playback', { target: 'named', name: 'Unknown' })],
+    [call('edit_queue', { operation: 'remove', title: 'Hello', position: 1 })],
+    [call('saved_playlist', { action: 'play', latest: true, name: 'Drive' })],
+    []
+  );
+  const run = (text: string) => runPlan(text, noSearch, signal(), async () => [], undefined, true);
+  assert.deepEqual(await run('Play on my phone'), { kind: 'context' });
+  assert.equal(requests.length, 0);
+  for (const text of ['Move playback to laptop', 'Remove Hello', 'Play Drive', 'What is this?'])
+    assert.equal(await run(text), null);
+});
+it('allows device handling on a provider outage without accepting a tool abstention', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => {
+    throw new Error('offline');
+  });
+  assert.deepEqual(
+    await runPlan(
+      'Send hello to Chandan Kumar',
+      noSearch,
+      signal(),
+      async () => [],
+      undefined,
+      true
+    ),
+    { kind: 'context' }
+  );
+});
+
+it('restricts AI immediate-send classification to the private owner protocol', async (t) => {
+  const message = { recipient: 'Chandan Kumar', body: 'I am running late' };
+  const send = call('draft_message', { ...message, immediate: true });
+  const requests = provider(
+    t,
+    [send],
+    [send],
+    [call('draft_message', { ...message, immediate: false })],
+    [call('transfer_playback', { target: 'mobile' })]
+  );
+  const run = (text: string, owner: boolean) =>
+    runPlan(text, noSearch, signal(), async () => [], undefined, true, owner);
+  const text = 'Tell Chandan Kumar I am running late';
+  assert.equal(await run(text, false), null);
+  assert.deepEqual(await run(text, true), { kind: 'message', ...message, direct: true });
+  assert.deepEqual(await run('Draft a message to Chandan Kumar that I am running late', true), {
+    kind: 'message',
+    ...message,
+    direct: false,
+  });
+  assert.deepEqual(await run('switch to my phone', true), { kind: 'device', target: 'mobile' });
+  assert.deepEqual(await run('Send my OTP 123456 to Chandan Kumar', true), { kind: 'context' });
+  assert.deepEqual(await run('Tell Chandan Kumar my phone number', true), { kind: 'context' });
+  assert.equal(requests.length, 4);
+});
+
+it('uses real MCP lookup results in the next model turn before combining search, transfer and timer', async (t) => {
+  const requests = provider(
+    t,
+    [
+      { ...call('get_music_preferences', {}), id: 'prefs' },
+      { ...call('list_devices', {}), id: 'devices' },
+    ],
+    [call('get_listening_history', { daysAgo: 1 })],
+    [
+      call('timer', { minutes: 30 }),
+      call('transfer_playback', { target: 'computer' }),
+      call('search_music', {
+        play: true,
+        music: { likedOnly: true, excludeRecentDays: 7, language: 'hindi' },
+      }),
+    ]
+  );
+  const reads: string[] = [];
+  const result = await runPlan(
+    'Play my liked Hindi music except this week on my laptop for half an hour',
+    async (filters) => {
+      assert.equal(filters.excludeRecentDays, 7);
+      assert.equal(filters.likedOnly, true);
+      return [{ id: 'song' }];
+    },
+    signal(),
+    async () => [],
+    undefined,
+    true,
+    true,
+    async (name) => {
+      reads.push(name);
+      return name === 'list_devices' ? ['My laptop'] : ['hindi'];
+    }
+  );
+  assert.deepEqual(reads, ['get_music_preferences', 'list_devices', 'get_listening_history']);
+  assert.equal(requests.length, 3);
+  const second = JSON.parse(requests[1]!);
+  assert.deepEqual(
+    second.messages.slice(-2).map((m: { content: string }) => JSON.parse(m.content)),
+    [['hindi'], ['My laptop']]
+  );
+  assert.equal(result?.kind, 'music');
+  if (result?.kind === 'music') {
+    assert.equal(result.destination, 'computer');
+    assert.equal(result.sleepMinutes, 30);
+  }
+});
+it('prevents lookup loops, mixed reads and writes, client privilege escalation and cancellation', async (t) => {
+  const read = call('get_queue', {});
+  provider(t, [read], [read], [read], [read, call('control', { action: 'next' })], [read]);
+  let reads = 0;
+  const run = (owner: boolean, abort?: AbortController) =>
+    runPlan(
+      'Show my queue',
+      noSearch,
+      abort?.signal ?? signal(),
+      async () => [],
+      undefined,
+      true,
+      owner,
+      async () => {
+        reads++;
+        abort?.abort();
+        return ['Song'];
+      }
+    );
+  assert.equal(await run(false), null);
+  assert.equal(await run(true), null);
+  assert.equal(await run(true), null);
+  assert.equal(await run(true, new AbortController()), null);
+  assert.equal(reads, 2);
+});
+it('keeps inferred recent chat recipients in manual review, with no model-generated message', async (t) => {
+  provider(
+    t,
+    [call('get_recent_chats', {})],
+    [call('draft_message', { recipient: 'Chandan Kumar', body: 'I am late', immediate: true })]
+  );
+  const result = await runPlan(
+    'Tell my last chat I am late',
+    noSearch,
+    signal(),
+    async () => [],
+    undefined,
+    true,
+    true,
+    async () => ['Chandan Kumar']
+  );
+  assert.deepEqual(result, {
+    kind: 'message',
+    recipient: 'Chandan Kumar',
+    body: 'I am late',
+    direct: false,
+  });
+});
+it('returns only retrieved context and validates local actions before dispatch', async (t) => {
+  const cases = [
+    ['Volume halfway', 'set_volume', { percent: 50 }, 'volume'],
+    ['Forward ten seconds', 'seek_playback', { mode: 'forward', seconds: 10 }, 'seek'],
+    [
+      'Add this to Road Trip',
+      'manage_playlist',
+      { action: 'add', name: 'Road Trip' },
+      'playlist_edit',
+    ],
+    ['Run Night', 'manage_routine', { action: 'run', name: 'Night' }, 'routine'],
+    ['Make it Hindi', 'refine_selection', { field: 'language', value: 'hindi' }, 'follow'],
+    ['Too loud', 'set_volume', { percent: 110 }, undefined],
+    ['Remove from Trip', 'manage_playlist', { action: 'remove', name: 'Other' }, undefined],
+    ['Show room', 'show_context', { source: 'get_room_state' }, undefined],
+  ] as const;
+  provider(
+    t,
+    ...cases.map(([, name, args]) => [call(name, args)]),
+    [call('get_room_state', {})],
+    [call('show_context', { source: 'get_room_state' })]
+  );
+  const run = (text: string) =>
+    runPlan(
+      text,
+      noSearch,
+      signal(),
+      async () => [],
+      undefined,
+      true,
+      true,
+      async () => ['Late Night', 'Priya']
+    );
+  for (const [text, , , kind] of cases) assert.equal((await run(text))?.kind, kind, text);
+  assert.deepEqual(await run('Who is in this room?'), {
+    kind: 'answer',
+    message: 'Late Night · Priya',
+  });
+});
+
+it('isolates contact results and caps the number of context rounds', async (t) => {
+  const requests = provider(
+    t,
+    [call('get_recent_chats', {})],
+    [call('control', { action: 'pause' })],
+    [call('get_queue', {})],
+    [call('list_devices', {})],
+    [call('get_selection', {})],
+    [call('get_room_state', {})]
+  );
+  const reads: string[] = [];
+  const run = () =>
+    runPlan(
+      'What is my last chat?',
+      noSearch,
+      signal(),
+      async () => [],
+      undefined,
+      true,
+      true,
+      async (name) => {
+        reads.push(name);
+        return ['A'];
+      }
+    );
+  assert.equal(await run(), null);
+  assert.equal(await run(), null);
+  assert.equal(requests.length, 6);
+  assert.deepEqual(reads, ['get_recent_chats', 'get_queue', 'list_devices', 'get_selection']);
+});

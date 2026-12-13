@@ -56,6 +56,13 @@ interface ConnectedDevice extends DeviceInfo {
 const sessions = new Map<string, PlayerSession>();
 const loading = new Map<string, Promise<PlayerSession>>();
 const devices = new Map<string, Map<string, ConnectedDevice>>();
+// A remote timer belongs to this playback device and survives normal track changes.
+const sleepTimers = new Map<string, NodeJS.Timeout>();
+const sleepTargets = new Map<string, string>();
+function clearSleep(userId: string) {
+  cancelTimer(sleepTimers, userId);
+  sleepTargets.delete(userId);
+}
 const lostTimers = new Map<string, NodeJS.Timeout>();
 const evictTimers = new Map<string, NodeJS.Timeout>();
 /**
@@ -169,6 +176,11 @@ const publish = (io: Server, session: PlayerSession, change: Change): void => {
 
 const apply = (io: Server, session: PlayerSession, change: Change): void => {
   if (!changed(change)) return;
+  if (
+    sleepTargets.has(session.userId) &&
+    sleepTargets.get(session.userId) !== session.active?.deviceId
+  )
+    clearSleep(session.userId);
   commit(session, change);
   publish(io, session, change);
 };
@@ -303,6 +315,7 @@ export interface PlayerCommand {
   songs?: unknown[];
   song?: unknown;
   startIndex?: number;
+  minutes?: number;
   positionMs?: number;
   playing?: boolean;
   enabled?: boolean;
@@ -398,6 +411,36 @@ export const runCommand = async (
       return started(io, session, moved, play(session, now));
     }
 
+    case 'sleep': {
+      const duration = command.minutes;
+      if (duration === undefined || !Number.isInteger(duration) || duration < 0 || duration > 999)
+        return fail('invalid');
+      if (
+        !command.deviceId ||
+        command.deviceId !== session.active?.deviceId ||
+        !isOnline(userId, command.deviceId)
+      )
+        return fail('offline-device');
+      if (
+        duration &&
+        (!session.timeline.playing || !command.itemId || command.itemId !== session.currentId)
+      )
+        return fail('stale');
+      clearSleep(userId);
+      if (duration) {
+        const deviceId = command.deviceId;
+        const timer = setTimeout(() => {
+          if (sleepTimers.get(userId) !== timer) return;
+          clearSleep(userId);
+          if (sessions.get(userId) === session && session.active?.deviceId === deviceId)
+            apply(io, session, pause(session, Date.now()));
+        }, duration * 60000);
+        timer.unref?.();
+        sleepTimers.set(userId, timer);
+        sleepTargets.set(userId, deviceId);
+      }
+      return { ok: true };
+    }
     case 'pause':
       return done(io, session, pause(session, now));
 
@@ -424,6 +467,7 @@ export const runCommand = async (
       if (!Array.isArray(command.songs)) return fail('invalid');
       const change = load(session, command.songs, {}, now);
       if (typeof change === 'string') return fail(change);
+      clearSleep(userId);
       session.active = deviceInfo(target);
       return done(io, session, change);
     }
@@ -431,6 +475,7 @@ export const runCommand = async (
     case 'load': {
       const songs = Array.isArray(command.songs) ? command.songs : [command.song];
       if (!songs.some(isSong)) return fail('invalid');
+      clearSleep(userId);
       // Loading paused (a device bringing its old queue) doesn't need anyone to play it.
       const moved = command.playing !== false && ensureActive(session, caller, here, now);
       return started(
@@ -534,7 +579,8 @@ export const revsOf = async (userId: string) => {
 
 /** For tests: forget everything. */
 export const resetHub = (): void => {
-  for (const timers of [lostTimers, evictTimers]) {
+  sleepTargets.clear();
+  for (const timers of [lostTimers, evictTimers, sleepTimers]) {
     for (const timer of timers.values()) clearTimeout(timer);
     timers.clear();
   }

@@ -1,6 +1,6 @@
 import { it } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseMusic, validateSelection } from './music.logic';
+import { parseMusic, validateSelection, type Selection } from './music.logic';
 import { resolveMusic } from './resolve.logic';
 import { decodeMood } from './catalog.mcp';
 
@@ -511,4 +511,17 @@ it('keeps public artist references in free-form requests without exposing them t
     assert.deepEqual(result?.songs, ['Arijit Singh', 'Armaan Malik'], text);
     assert.equal(result?.filters.mood, 'party');
   }
+});
+
+it('falls back to a soundtrack for bare collections only after a performer miss', async () => {
+  const select = async (filters: Selection) => (filters.album === 'Dhurandhar' ? ['track'] : []);
+  const result = await resolveMusic('play Dhurandhar songs', select);
+  assert.deepEqual(result?.songs, ['track']);
+  assert.equal(result?.filters.album, 'Dhurandhar');
+  assert.deepEqual((await resolveMusic('play songs by Dhurandhar', select))?.songs, []);
+  assert.deepEqual(
+    (await resolveMusic('play Dhurandhar songs', async (f) => (f.album ? ['album'] : ['artist'])))
+      ?.songs,
+    ['artist']
+  );
 });
