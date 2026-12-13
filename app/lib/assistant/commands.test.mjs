@@ -118,6 +118,6 @@ it('routes free-form requests through AI actions only when globally enabled', ()
   }
   assert.equal(localCommand('Send my OTP 123456 to Rahul', true)?.kind, 'invalid');
   assert.deepEqual(localCommand('Pause', true), { kind: 'control', action: 'pause' });
-  assert.equal(localCommand('Send hi to Rahul', true), null);
+  assert.deepEqual(localCommand('Send hi to Rahul', true), localCommand('Send hi to Rahul'));
   assert.equal(localCommand('Send hi to Rahul')?.kind, 'message');
 });

@@ -185,8 +185,10 @@ export function voiceSafeDraft(draft: {
 export async function reviewDraft(
   draft: { people: PersonResult[]; body: string; song?: { name: string } },
   hindi: boolean,
-  ask: Ask
+  ask: Ask,
+  readBody = false
 ): Promise<Review> {
+  if (readBody && (draft.people.length !== 1 || draft.song)) return { action: 'review' };
   if (!voiceSafeDraft(draft)) return { action: 'review' };
   const selection = await chooseRecipient(draft.people, hindi, ask, !draft.song);
   if (selection === 'cancel') return { action: 'cancel' };
@@ -200,9 +202,13 @@ export async function reviewDraft(
     return { action: 'review' };
   }
   if (fullName && !draft.song) return { action: 'send', person };
-  const question = hindi
-    ? recipient + (draft.song ? ' को यह गाना भेजें?' : ' को यह मैसेज भेजें?')
-    : (draft.song ? 'Share this song with ' : 'Send this message to ') + recipient + '?';
+  const question = readBody
+    ? hindi
+      ? recipient + ' को “' + draft.body + '” भेजें?'
+      : 'Send “' + draft.body + '” to ' + recipient + '?'
+    : hindi
+      ? recipient + (draft.song ? ' को यह गाना भेजें?' : ' को यह मैसेज भेजें?')
+      : (draft.song ? 'Share this song with ' : 'Send this message to ') + recipient + '?';
   const reply = confirmation(await ask(question, 'confirm'));
   if (reply === 'send') return { action: 'send', person };
   return { action: reply === 'cancel' ? 'cancel' : 'review' };

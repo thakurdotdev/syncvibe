@@ -20,6 +20,7 @@ import {
   deliver,
   play,
   prepare,
+  prepareDraft,
   refineMusic,
   routineMusic,
   save,
@@ -35,6 +36,7 @@ import {
   localCommand,
   musicRequest,
   privateInput,
+  compareDictation,
   shouldPlay,
   titleAlternatives,
 } from './commands';
@@ -211,24 +213,47 @@ export function useAssistant(
     }
   }
 
-  async function confirmDraft(draft: Draft, request: string, active: Active) {
+  async function presentDraft(draft: Draft, request: string, input: InputQuality, active: Active) {
+    const exact = exactDraftRecipient(localCommand(request), draft);
+    const decision = decide(input, {
+      kind: 'draft',
+      voiceSafe: voiceSafeDraft(draft),
+      multiple: draft.people.length > 1,
+      exact: !!exact,
+    });
+    setPlan(draft);
+    if (decision.mode === 'ask') {
+      const review =
+        decision.reason === 'confirm-message' && exact ? { ...draft, people: [exact] } : draft;
+      await confirmDraft(review, request, active, input === 'wording');
+    }
+  }
+
+  async function confirmDraft(draft: Draft, request: string, active: Active, readBody: boolean) {
     const speaker = voice;
     if (!speaker) return;
     const hindi = /[\u0900-\u097f]/.test(request);
     const locale = hindi ? 'hi-IN' : 'en-IN';
     let result;
     try {
-      result = await reviewDraft(draft, hindi, async (question, step) => {
-        if (!active()) return null;
-        setPhase(step === 'choose' ? 'choices' : 'readback');
-        setAnswer(
-          step === 'confirm' ? question + '\n' + (draft.song?.name ?? draft.body) : question
-        );
-        const spoken = await speaker.speak(question, locale);
-        if (!active() || !spoken) return null;
-        setPhase(step === 'choose' ? 'choosing' : 'confirming');
-        return listen(locale, () => {});
-      });
+      result = await reviewDraft(
+        draft,
+        hindi,
+        async (question, step) => {
+          if (!active()) return null;
+          setPhase(step === 'choose' ? 'choices' : 'readback');
+          setAnswer(
+            step === 'confirm' && !readBody
+              ? question + '\n' + (draft.song?.name ?? draft.body)
+              : question
+          );
+          const spoken = await speaker.speak(question, locale);
+          if (!active() || !spoken) return null;
+          setPhase(step === 'choose' ? 'choosing' : 'confirming');
+          return listen(locale, () => {});
+        },
+        readBody
+      );
     } catch {
       if (active()) setError('Voice confirmation unavailable. Review the draft below.');
       return;
@@ -345,18 +370,36 @@ export function useAssistant(
     setPhase('thinking');
     if (!pending.current) return;
     if (privateInput(request)) throw new Error('Try a shorter request without private details.');
-    const authorize = (action: Action) => {
-      const decision = decide(input, action);
-      if (decision.mode === 'clarify')
-        throw new Error(
-          decision.reason === 'conflict'
-            ? 'I heard different requests. Please repeat or type the command.'
-            : 'I couldn’t hear that clearly. Please repeat or type the command.'
-        );
-      return decision;
-    };
-    // Reject uncertain input before changing memory, resolving a routine or contacting a provider.
-    if (authorize({ kind: 'request' }).mode !== 'execute') return;
+    const authorize = (action: Action) => decide(input, action);
+    // Keep dictated text opaque to music, room and routine handlers.
+    const literal = localCommand(request);
+    if (literal?.kind === 'message' || literal?.kind === 'share') {
+      const signal = pending.current.signal;
+      if (input === 'strong' && (await tryQuickMessage(request, input, userId!, signal, active))) {
+        if (active()) edit('');
+        return;
+      }
+      if (!active()) return;
+      let draft: Draft;
+      try {
+        draft = await prepareDraft(literal, userId!, signal);
+      } catch (cause) {
+        if (active()) setTyping(true);
+        throw cause;
+      }
+      if (active()) await presentDraft(draft, request, input, active);
+      return;
+    }
+    if (authorize({ kind: 'request' }).mode !== 'execute') {
+      if (choosing) {
+        setPlan(choosing);
+        setError('Tap a playlist or say its number.');
+      } else {
+        setTyping(true);
+        setError('Check what I heard before continuing.');
+      }
+      return;
+    }
     if (choosing) {
       const index = spokenChoiceIndex(request, true);
       if (index >= 0) {
@@ -536,29 +579,16 @@ export function useAssistant(
     if (!active()) return;
     if (minutes && (result.kind !== 'music' || remoteDeviceOf(sessionState())))
       throw new Error('Start music on this phone to use a sleep timer.');
-    const exact =
-      result.kind === 'draft' ? exactDraftRecipient(localCommand(request), result) : undefined;
+    if (result.kind === 'draft') return presentDraft(result, request, input, active);
     const decision = authorize(
       result.kind === 'music'
         ? { kind: 'music', autoplay: shouldPlay(command, result) }
-        : result.kind === 'draft'
-          ? {
-              kind: 'draft',
-              voiceSafe: voiceSafeDraft(result),
-              multiple: result.people.length > 1,
-              exact: !!exact,
-            }
-          : { kind: result.kind }
+        : { kind: result.kind }
     );
     if (decision.mode === 'review' || decision.mode === 'ask') {
       if (result.kind === 'timer' || result.kind === 'control' || result.kind === 'now_playing')
         return;
       setPlan(result);
-      if (result.kind === 'draft' && decision.mode === 'ask') {
-        const review =
-          decision.reason === 'confirm-message' && exact ? { ...result, people: [exact] } : result;
-        await confirmDraft(review, request, active);
-      }
       if (result.kind === 'music') {
         rememberMusic(result, false, follow?.kind === 'replay' ? prior?.savedAs : undefined);
         if (minutes) setError('Review the selection first. Timer not set.');
@@ -634,8 +664,11 @@ export function useAssistant(
       }
       if (!active() || AppState.currentState !== 'active') return;
       setPhase('listening');
+      let lastPartial = '';
       const results = await listenForRequest((value) => {
-        if (active()) setText(privateInput(value) ? '' : value);
+        if (!active()) return;
+        lastPartial = privateInput(value) ? '' : value;
+        setText(lastPartial);
       });
       const transcript = results?.[0]?.text;
       if (!active() || !transcript) return;
@@ -644,25 +677,27 @@ export function useAssistant(
         throw new Error('Try a shorter request without private details.');
       }
       setText(transcript);
-      const input = assessSpeech(results, (a, b) => {
-        if (choosing) {
-          const index = spokenChoiceIndex(a.text, true);
-          if (index >= 0) return index === spokenChoiceIndex(b.text, true);
-        }
-        return (
-          sameDeviceRequest(a.text, b.text, sessionState().devices) ??
-          titleAlternatives([a, b]).length > 0
-        );
-      });
-      if (input === 'strong' && pending.current) {
-        setPhase('thinking');
-        if (await tryQuickMessage(transcript, input, userId!, pending.current.signal, active)) {
-          if (active()) edit('');
-          return;
-        }
-        if (!active()) return;
-      }
-      if (choosing && (input === 'weak' || input === 'conflict')) setPlan(choosing);
+      const input = assessSpeech(
+        results,
+        (a, b) => {
+          if (choosing) {
+            const index = spokenChoiceIndex(a.text, true);
+            if (index >= 0) return index === spokenChoiceIndex(b.text, true);
+          }
+          const dictation = compareDictation(a.text, b.text);
+          if (dictation) return dictation;
+          const primary = localCommand(a.text);
+          if (primary?.kind === 'control') {
+            const alternative = localCommand(b.text);
+            return alternative?.kind === 'control' && alternative.action === primary.action;
+          }
+          return (
+            sameDeviceRequest(a.text, b.text, sessionState().devices) ??
+            titleAlternatives([a, b]).length > 0
+          );
+        },
+        lastPartial
+      );
       await execute(transcript, input, active, titleAlternatives(results), choosing);
     });
   }

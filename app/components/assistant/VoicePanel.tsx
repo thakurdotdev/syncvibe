@@ -80,7 +80,9 @@ export function VoicePanel({
   const prompt =
     error ||
     (result
-      ? mix
+      ? plan.kind === 'draft'
+        ? text
+        : mix
       : busy
         ? phase === 'starting'
           ? ''
