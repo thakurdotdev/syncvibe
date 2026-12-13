@@ -9,7 +9,7 @@ import {
 import { MOODS } from '../../music/services/moods';
 
 const moods = MOODS.map((m) => m.key);
-const tool: Tool = {
+export const moodTool: Tool = {
   name: 'search_catalog',
   description:
     'Find playable music for a mood. The host applies requested artists, language, count and history restrictions.',
@@ -34,8 +34,26 @@ export function decodeMood(content: string) {
 }
 
 // Each connection owns one authenticated search closure. No network listener or shared user state.
-export async function withCatalog<T>(
-  search: (mood: string) => Promise<boolean>,
+export async function withCatalog<T, Args extends Record<string, unknown>>(
+  tool: Tool,
+  decode: (content: string) => Args | null,
+  search: (args: Args) => Promise<boolean>,
+  run: (client: Client) => Promise<T>
+) {
+  return withTools(
+    [tool],
+    async (name, input) => {
+      const args = decode(JSON.stringify(input));
+      if (name !== tool.name || !args) throw new Error('Invalid music search');
+      return (await search(args)) ? 'found' : 'empty';
+    },
+    run
+  );
+}
+
+export async function withTools<T>(
+  tools: Tool[],
+  execute: (name: string, args: Record<string, unknown>) => Promise<string>,
   run: (client: Client) => Promise<T>
 ) {
   const server = new Server(
@@ -43,12 +61,10 @@ export async function withCatalog<T>(
     { capabilities: { tools: {} } }
   );
   const client = new Client({ name: 'syncvibe-assistant', version: '1' });
-  server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: [tool] }));
+  server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools }));
   server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
-    const mood = decodeMood(JSON.stringify(params.arguments ?? {}));
-    if (params.name !== tool.name || !mood) throw new Error('Invalid music search');
-    const found = await search(mood);
-    return { content: [{ type: 'text', text: found ? 'found' : 'empty' }] };
+    const text = await execute(params.name, params.arguments ?? {});
+    return { content: [{ type: 'text', text }] };
   });
   const [host, peer] = InMemoryTransport.createLinkedPair();
   try {

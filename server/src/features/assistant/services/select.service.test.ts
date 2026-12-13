@@ -30,6 +30,10 @@ it('plays Tinku Jia instead of Ye Dil Deewana even when Tinku Jiya appears in cr
   t.mock.method(db, 'query', async (_sql, { replacements }) => {
     if (_sql.startsWith('SET LOCAL')) return [];
     if (replacements.title) assert.match(_sql, /s\.name % :title/);
+    if (replacements.album) {
+      assert.match(_sql, /lower\(s."albumName"\) = lower\(:album\)/);
+      assert.match(_sql, /song_likes l WHERE l.song_ref_id = s.id AND l.user_id = :userId/);
+    }
     queries.push(replacements);
     return rows.map((songData) => ({ songData }));
   });
@@ -77,4 +81,68 @@ it('plays Tinku Jia instead of Ye Dil Deewana even when Tinku Jiya appears in cr
   };
   rows = [ghazal];
   assert.deepEqual((await resolveMusic('play Jagjit Singh song', select))?.songs, [ghazal]);
+  const recording = (id, name, role) => ({
+    id,
+    name: 'Hanuman Chalisa',
+    artist_map: { artists: [{ name, role }] },
+  });
+  const requested = { ...recording('hari', 'Hariharan', 'singer'), name: 'Shree Hanuman Chalisa' };
+  rows = [
+    recording('partial', 'Hariharan Kumar', 'singer'),
+    recording('credit', 'Hariharan', 'lyricist'),
+    requested,
+  ];
+  const command = 'play hanuman chalisha by hariharan';
+  assert.deepEqual((await resolveMusic(command, select))?.songs, [requested]);
+  assert.deepEqual(queries.at(-1).artists, ['hariharan']);
+  const secondRelease = { ...requested, id: 'compilation' };
+  rows.push(secondRelease);
+  const cold = (filters) =>
+    selectMusic(1, filters, undefined, profile, async () =>
+      assert.fail('verified releases need no model tie-break')
+    );
+  assert.deepEqual((await resolveMusic(command, cold))?.songs, [requested]);
+  rows.splice(-2);
+  assert.deepEqual((await resolveMusic(command, select))?.songs, []);
+  rows = [recording('other', 'Another', 'singer'), requested];
+  const personal = async () => ({
+    ...(await profile()),
+    listens: [{ songId: 'hari', liked: true, playedCount: 0, skipCount: 0, completionRate: 0 }],
+  });
+  assert.deepEqual(
+    await selectMusic(
+      1,
+      { title: 'Hanuman Chalisa', artists: [], limit: 1 },
+      undefined,
+      personal,
+      async () => [rows[0]]
+    ),
+    [requested]
+  );
+
+  const popular = { id: 'popular', name: 'Popular' };
+  const preferred = {
+    id: 'preferred',
+    name: 'Preferred',
+    language: 'hindi',
+    artist_map: { primary_artists: [{ id: 'fav', name: 'Favourite' }] },
+  };
+  rows = [popular, preferred];
+  const taste = async () => ({
+    ...(await profile()),
+    listens: [],
+    taste: { artists: [{ id: 'fav' }], languages: ['hindi'] },
+  });
+  assert.deepEqual(
+    await selectMusic(1, { artists: [], mood: 'chill', limit: 1 }, undefined, taste),
+    [preferred]
+  );
+  await selectMusic(
+    42,
+    { artists: [], likedOnly: true, album: 'Bhakti Sagar', limit: 10 },
+    undefined,
+    taste
+  );
+  assert.equal(queries.at(-1).userId, 42);
+  assert.equal(queries.at(-1).album, 'Bhakti Sagar');
 });

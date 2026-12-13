@@ -23,6 +23,9 @@ function knownMood(hints: string[]) {
 }
 
 const shortNames = new Map([
+  ['hari haran', 'Hariharan'],
+  ['हरिहरन', 'Hariharan'],
+  ['हरीहरन', 'Hariharan'],
   ['arijit', 'Arijit Singh'],
   ['arman', 'Armaan Malik'],
   ['armaan', 'Armaan Malik'],
@@ -30,8 +33,9 @@ const shortNames = new Map([
 ]);
 const aliases = new Map([
   ...shortNames,
-  ['अरिजीत सिंह', 'Arijit Singh'],
   ['अरिजित सिंह', 'Arijit Singh'],
+  ['अरिजीत सिंह', 'Arijit Singh'],
+  ['hariharan', 'Hariharan'],
   ['जगजीत सिंह', 'Jagjit Singh'],
   ['श्रेया घोषाल', 'Shreya Ghoshal'],
   ['सोनू निगम', 'Sonu Nigam'],
@@ -55,7 +59,7 @@ function plausible(original: string, proposal: string) {
   return closeSpelling(a, b);
 }
 
-function artistName(name: string) {
+export function artistName(name: string) {
   const alias = aliases.get(name.toLowerCase());
   if (alias) return alias;
   const matches = POPULAR_ARTISTS.filter((artist) => plausible(name, artist.name));
@@ -77,6 +81,14 @@ function mentionedArtists(text: string) {
   return [...names];
 }
 
+// Only rewrite possessives for known artists. A title can itself contain "ki".
+export function normalizeArtistFirst(request: NonNullable<ReturnType<typeof readRequest>>) {
+  const match = request.query.match(/^(.+?) (?:ki|ka) (.+)$/i);
+  if (!match || /\b(songs|music|tracks|gaane|gane)\b/i.test(request.query)) return;
+  const artist = publicArtists.get(match[1]!.toLowerCase());
+  if (artist) request.query = match[2] + ' by ' + artist;
+}
+
 export async function resolveMusic<T>(
   text: string,
   select: (filters: Selection, match?: 'exactArtist', hints?: string[]) => Promise<T[]>,
@@ -85,6 +97,7 @@ export async function resolveMusic<T>(
   if (text.length > 300 || privateRequest(text)) return null;
   const request = readRequest(text);
   if (!request) return null;
+  normalizeArtistFirst(request);
   // Descriptions like "mellow night drive music by ..." look like artist names
   // to a literal search. Keep the credits local and route the context separately.
   const by = request.query.match(/\bby (.+?)(?= for |$)/i);

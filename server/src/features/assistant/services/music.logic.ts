@@ -5,6 +5,8 @@ import { moodByKey } from '../../music/services/moods';
 export interface Selection {
   artists: string[];
   title?: string;
+  album?: string;
+  likedOnly?: boolean;
   mood?: string;
   language?: string;
   limit: number;
@@ -28,6 +30,8 @@ export function validateSelection(input: unknown): Selection | null {
   const {
     artists = [],
     title,
+    album,
+    likedOnly,
     mood,
     language,
     limit = 20,
@@ -36,6 +40,8 @@ export function validateSelection(input: unknown): Selection | null {
     personal,
   } = value;
   if (!Array.isArray(artists) || artists.length > 4 || !artists.every(validText)) return null;
+  if (album !== undefined && !validText(album)) return null;
+  if (likedOnly !== undefined && typeof likedOnly !== 'boolean') return null;
   if (title !== undefined && !validText(title)) return null;
   if (
     language !== undefined &&
@@ -54,11 +60,15 @@ export function validateSelection(input: unknown): Selection | null {
   )
     return null;
   if (personal !== undefined && typeof personal !== 'boolean') return null;
-  const filtered = Boolean(artists.length || title || mood || language || excludeRecentDays);
+  const filtered = Boolean(
+    artists.length || title || album || likedOnly || mood || language || excludeRecentDays
+  );
   if (personal ? filtered : !filtered) return null;
   return {
     artists: artists.map((a) => a.trim()),
     title,
+    album,
+    likedOnly,
     mood,
     language: language?.toLowerCase(),
     limit,
@@ -85,6 +95,9 @@ const collection = /\b(songs|tracks|music|gaane|gane|tunes)\b/i;
 const splitArtists = (names: string) => names.split(/\s+(?:and|aur|&)\s+|,\s*/i).filter(Boolean);
 
 const hindiWords: Record<string, string> = {
+  हनुमान: 'Hanuman',
+  चालीसा: 'Chalisa',
+  श्री: 'Shri',
   का: 'ka',
   गाना: 'gaana',
   के: 'ke',
@@ -113,8 +126,8 @@ function normalize(text: string) {
     .join(' ');
 }
 
-// Interpret actions and hard constraints before any provider call. Only the music query leaves the server.
-export function readRequest(command: string): RequestDetails | null {
+// Interpret actions and hard constraints before any provider call. Playlist names and history windows stay local.
+export function readRequest(command: string, planning = false): RequestDetails | null {
   let text = normalize(command)
     .replace(/^(?:please |can you |could you )+/i, '')
     .replace(/ please$/i, '');
@@ -157,8 +170,8 @@ export function readRequest(command: string): RequestDetails | null {
     if (!excludeRecentDays || excludeRecentDays > 365) return null;
     text = text.slice(0, recent.index);
   }
-  if (/\b(?:not|recently|last|excluding|but|from the|instead of|don't|never)\b/i.test(text))
-    return null;
+  if (/\b(?:not|recently|last|excluding|but|instead of|don't|never)\b/i.test(text)) return null;
+  if (!planning && /\bfrom the\b/i.test(text)) return null;
   text = text
     .replace(/^some /i, '')
     .replace(/\b(songs|tracks|music) of /i, '$1 by ')
@@ -182,7 +195,9 @@ export function readRequest(command: string): RequestDetails | null {
     return { query: '', count, playlist, personal: true };
   if (
     collection.test(query) &&
-    (takeCount(query).count !== undefined || /\b(?:or|from)\b/i.test(query))
+    (takeCount(query).count !== undefined ||
+      /\bor\b/i.test(query) ||
+      (!planning && /\bfrom\b/i.test(query)))
   )
     return null;
   if (

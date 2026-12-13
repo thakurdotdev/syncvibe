@@ -1,16 +1,20 @@
+import { listSavedRooms } from '../rooms/services/saved-rooms.service';
+import { assistantPlan } from './services/agent.service';
 import { boundedInt } from '@/utils/helpers';
 import { privateRequest } from './services/privacy.logic';
 import { catalogRanker } from './services/ranking.service';
-import { searchWithGroq } from './services/groq.service';
+import { planMusic } from './services/planner.service';
 import { resolveMusic } from './services/resolve.logic';
 import { searchAssistantCatalog, musicSelector } from './services/select.service';
 import type { RequestHandler } from 'express';
 import { accessFor, setAccess } from './services/access.service';
 
 export const getAccess: RequestHandler = async (req, res) => {
-  res
-    .set('Cache-Control', 'private, no-store')
-    .json({ ...(await accessFor(req.user!)), aiAvailable: Boolean(process.env.GROQ_API_KEY) });
+  res.set('Cache-Control', 'private, no-store').json({
+    ...(await accessFor(req.user!)),
+    aiAvailable: Boolean(process.env.GROQ_API_KEY),
+    agentAvailable: Boolean(process.env.GROQ_API_KEY),
+  });
 };
 
 export const updateAccess: RequestHandler = async (req, res) => {
@@ -40,10 +44,9 @@ export const music: RequestHandler = async (req, res) => {
   }
   try {
     const ai = req.body?.useAI === true && Boolean(process.env.GROQ_API_KEY);
-    const result = await resolveMusic(
+    const result = await (ai ? planMusic : resolveMusic)(
       text,
-      musicSelector(req.user!.userid, ai ? catalogRanker(AbortSignal.timeout(7200)) : undefined),
-      ai ? searchWithGroq : undefined
+      musicSelector(req.user!.userid, ai ? catalogRanker(AbortSignal.timeout(7200)) : undefined)
     );
     if (!result) {
       res.status(422).json({ message: 'Try a song title, artist or mood.' });
@@ -74,5 +77,36 @@ export const search: RequestHandler = async (req, res) => {
     res.json({ status: 'success', data: { songs, count: songs.length } });
   } catch {
     res.status(503).json({ message: 'Music search is unavailable. Try again shortly.' });
+  }
+};
+
+export const plan: RequestHandler = async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  const { text, shareRequest } = req.body ?? {};
+  if (typeof text !== 'string' || shareRequest !== true || !text.trim() || text.length > 300) {
+    res.status(400).json({ message: 'Invalid assistant request.' });
+    return;
+  }
+  if (!process.env.GROQ_API_KEY) {
+    res.sendStatus(503);
+    return;
+  }
+  const controller = new AbortController();
+  res.once('close', () => controller.abort());
+  const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]);
+  try {
+    const result = await assistantPlan(
+      text,
+      musicSelector(req.user!.userid, catalogRanker(signal)),
+      signal,
+      () => listSavedRooms(req.user!.userid)
+    );
+    if (!result) {
+      res.status(422).json({ message: 'No matching action or music.' });
+      return;
+    }
+    res.json(result);
+  } catch {
+    res.status(503).json({ message: 'Assistant unavailable.' });
   }
 };

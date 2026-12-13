@@ -25,7 +25,7 @@ function validRecipient(text: string) {
   );
 }
 
-export function localCommand(input: string): LocalCommand | null {
+export function localCommand(input: string, agentEnabled = false): LocalCommand | null {
   if (privateInput(input)) return { kind: 'invalid' };
   const text = input.trim();
   const key = text.toLowerCase().replace(/[.!?।]+$/, '');
@@ -40,6 +40,8 @@ export function localCommand(input: string): LocalCommand | null {
     return { kind: 'control', action: 'next' };
   if (/^(previous( song)?|pichla gaana|पिछला गाना)$/.test(key))
     return { kind: 'control', action: 'previous' };
+  // The global setting lets free-form requests bypass the basic command grammar.
+  if (agentEnabled) return null;
   // Speech services punctuate the final name. Keep punctuation inside the message.
   const addressed = text.replace(/[.!?।]+$/, '');
   const share = addressed.match(/^(?:send|share) (?:this|current) song (?:to|with) (.+)$/i);
@@ -57,7 +59,6 @@ export function localCommand(input: string): LocalCommand | null {
     )
   )
     return { kind: 'invalid' };
-  // Unknown dictation stays on the phone. Only recognizable music requests can reach Groq.
   if (
     !/^(?:(?:please|can you|could you) )*(?:play|(?:make|create) (?:a )?playlist|recommend|suggest|find|listen to|put on)\b|(?:^| )(?:gaane|gane|bajao|chalao|songs?|music|गाने|बजाओ|चलाओ)$/i.test(
       key

@@ -102,3 +102,22 @@ it('still accepts ordinary music, playback and personal requests', () => {
   ])
     assert.equal(localCommand(text), null, text);
 });
+
+it('routes free-form requests through AI actions only when globally enabled', () => {
+  for (const input of [
+    'create group music fun',
+    'Could you start a listening party named Road Trip?',
+    'Invite Rahul to the room',
+    'Make Pankaj co-host',
+    'What am I listening to?',
+    'Please message Rahul that I am running late',
+    'मस्ती नाम का रूम बनाओ',
+  ]) {
+    assert.equal(localCommand(input)?.kind, 'invalid', input);
+    assert.equal(localCommand(input, true), null, input);
+  }
+  assert.equal(localCommand('Send my OTP 123456 to Rahul', true)?.kind, 'invalid');
+  assert.deepEqual(localCommand('Pause', true), { kind: 'control', action: 'pause' });
+  assert.equal(localCommand('Send hi to Rahul', true), null);
+  assert.equal(localCommand('Send hi to Rahul')?.kind, 'message');
+});

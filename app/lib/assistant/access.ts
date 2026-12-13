@@ -1,10 +1,17 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { toast } from '@/context/ToastContext';
 import { useUser } from '@/context/UserContext';
 import { api } from '@/utils/hooks/useApi';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useFocusEffect } from 'expo-router';
 import { useCallback } from 'react';
 
-type Access = { allowed: boolean; everyone: boolean; aiAvailable: boolean };
+type Access = {
+  allowed: boolean;
+  everyone: boolean;
+  aiAvailable: boolean;
+  agentAvailable?: boolean;
+};
 const path = '/api/assistant/access';
 export async function getAccess() {
   return (await api.get<Access>(path, { timeout: 4500 })).data;
@@ -34,4 +41,30 @@ export function useChangeAccess() {
     mutationFn: (everyone: boolean) => api.put(path, { everyone }),
     onSuccess: () => client.invalidateQueries({ queryKey: ['assistant-access'] }),
   });
+}
+
+// One preference for all assistant entry points on this device, scoped to the listener.
+export function useAssistantMode() {
+  const { user } = useUser();
+  const client = useQueryClient();
+  const key = 'assistant-mode-v1:' + user?.userid;
+  const query = useQuery({
+    queryKey: [key],
+    enabled: !!user?.userid,
+    staleTime: Infinity,
+    retry: false,
+    queryFn: async () => (await AsyncStorage.getItem(key)) === 'agent',
+  });
+  const change = useMutation({
+    mutationFn: async (enabled: boolean) => AsyncStorage.setItem(key, enabled ? 'agent' : 'basic'),
+    onSuccess: (_, enabled) => {
+      client.setQueryData([key], enabled);
+    },
+    onError: () => toast('Could not save assistant settings.', { type: 'error' }),
+  });
+  return {
+    enabled: query.data === true,
+    loading: query.isPending || change.isPending,
+    setEnabled: change.mutate,
+  };
 }
