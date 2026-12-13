@@ -4,7 +4,13 @@ import { hostCommand, type HostPlan } from './host';
 import type { Refinement } from './conversation';
 import type { SavedRoom } from '@/api/rooms';
 import { useGroupSessionStore } from '@/stores/groupMusic/groupSessionStore';
-import { hasRecentReply, latestRecipient, rankRecipients, type FollowLists } from './recipients';
+import {
+  hasRecentReply,
+  latestRecipient,
+  rankRecipients,
+  voiceSafeDraft,
+  type FollowLists,
+} from './recipients';
 import { getAccess } from './access';
 import { decide, type InputQuality } from './decision';
 import { quickMessageCommand, localCommand, privateInput, type LocalCommand } from './commands';
@@ -118,7 +124,7 @@ async function prepareAgent(
   }
 }
 
-async function prepareDraft(
+export async function prepareDraft(
   command: DraftCommand,
   userId: number | string,
   signal: AbortSignal
@@ -291,7 +297,8 @@ export async function tryQuickMessage(
   active: () => boolean
 ) {
   const command = quickMessageCommand(text);
-  if (!command || input !== 'strong') return false;
+  if (!command || input !== 'strong' || !voiceSafeDraft({ people: [], body: command.body }))
+    return false;
   const current = () => {
     const { meId, conversations } = useChatStore.getState();
     return meId === Number(userId) ? latestRecipient(command.recipient, conversations) : null;

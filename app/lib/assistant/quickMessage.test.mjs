@@ -1,15 +1,20 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
-import { quickMessageCommand } from './commands.ts';
+import { localCommand, quickMessageCommand, compareDictation } from './commands.ts';
 import { assessSpeech } from './decision.ts';
-import { latestRecipient, hasRecentReply } from './recipients.ts';
+import { latestRecipient, hasRecentReply, voiceSafeDraft } from './recipients.ts';
 
-const quickMessage = (results) =>
-  assessSpeech(results) === 'strong' ? quickMessageCommand(results[0].text) : null;
+const quickMessage = (results) => {
+  const command =
+    assessSpeech(results, (a, b) => compareDictation(a.text, b.text)) === 'strong'
+      ? quickMessageCommand(results[0].text)
+      : null;
+  return command && voiceSafeDraft({ people: [], body: command.body }) ? command : null;
+};
 
 const text = 'Send hello to Chandan Thakur.';
 const first = { text, confidence: 0.95 };
-it('only skips review for clear literal greetings and everyday phrases', () => {
+it('accepts arbitrary dictation and keeps sensitive or ambiguous messages for review', () => {
   assert.deepEqual(quickMessage([first]), {
     kind: 'message',
     recipient: 'Chandan Thakur',
@@ -80,4 +85,77 @@ it('incoming, pending, old and cleared messages cannot establish a familiar chat
   ])
     assert.equal(hasRecentReply(latest, [{ ...sent, ...patch }], 1, now), false);
   assert.equal(hasRecentReply({ ...latest, clearedMessageId: 8 }, [sent], 1, now), false);
+});
+
+it('keeps farewell dictation local and preserves the spoken message', () => {
+  const request = 'send bye bye to chandan kumar';
+  const expected = { kind: 'message', body: 'bye bye', recipient: 'chandan kumar' };
+  for (const enabled of [true, false]) assert.deepEqual(localCommand(request, enabled), expected);
+  const primary = { text: request, confidence: 0.95 };
+  for (const body of ['bye bye', 'bye-bye', 'byebye']) {
+    const alt = { text: 'Send ' + body + ' to Chandan Kumar.', confidence: 0.9 };
+    assert.deepEqual(quickMessage([primary, alt]), expected);
+    assert.equal(quickMessage([alt]).body, body);
+  }
+  for (const text of [
+    'send bye bye to Chandan Singh',
+    'send buy buy to Chandan Kumar',
+    'send bye to Chandan Kumar',
+    'send bye bye to Chandan Kumar?',
+  ]) {
+    assert.equal(quickMessage([primary, { text, confidence: 0.9 }]), null);
+  }
+  for (const body of ['bye', 'goodbye', 'good bye', 'बाय बाय'])
+    assert.equal(quickMessageCommand('Send ' + body + ' to Chandan Kumar').body, body);
+  assert.equal(quickMessageCommand('send bye bye to chandan'), null);
+});
+
+it('treats arbitrary message content as text and preserves internal prepositions', () => {
+  for (const body of [
+    'Bring the blue notebook when you come back',
+    'I need to go to Delhi',
+    'kal milte hain yaar',
+    'तुम कैसे हो',
+    'play the next song when I arrive',
+    'I’ll bring snacks 🍕',
+    'Why did you leave?',
+  ]) {
+    const request = 'Send ' + body + ' to Chandan Kumar';
+    assert.deepEqual(quickMessage([{ text: request, confidence: 0.93 }]), {
+      kind: 'message',
+      body,
+      recipient: 'Chandan Kumar',
+    });
+  }
+});
+
+it('uses a stable final transcript for one-shot sends without overriding disagreement', () => {
+  const final = { text: 'Send bring the red bag to Chandan Kumar' };
+  const quality = (results, partial = final.text) =>
+    assessSpeech(results, (a, b) => compareDictation(a.text, b.text), partial);
+  assert.equal(quality([final]), 'strong');
+  assert.equal(quality([final], 'Send bring the red bag'), 'unscored');
+  assert.equal(quality([{ ...final, confidence: 0.33 }]), 'weak');
+  const changed = { text: 'Send bring the blue bag to Chandan Kumar' };
+  assert.equal(quality([final, changed]), 'wording');
+  assert.equal(
+    quality([final, changed, { text: 'Send bring the red bag to Chandan Singh' }]),
+    'conflict'
+  );
+  assert.equal(
+    quality([
+      { ...final, confidence: 0.95 },
+      { ...changed, confidence: 0.79 },
+    ]),
+    'strong'
+  );
+  assert.equal(
+    quality([
+      { ...final, confidence: 0.95 },
+      { ...changed, confidence: 0.91 },
+    ]),
+    'wording'
+  );
+  assert.equal(quality([final, { text: 'Cancel' }]), 'conflict');
+  assert.equal(quality([]), 'weak');
 });

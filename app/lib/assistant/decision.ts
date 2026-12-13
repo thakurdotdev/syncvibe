@@ -1,7 +1,14 @@
 import type { Recognition } from '@/modules/assistant-voice';
 import type { Plan } from './actions';
 
-export type InputQuality = 'typed' | 'strong' | 'ordinary' | 'unscored' | 'weak' | 'conflict';
+export type InputQuality =
+  | 'typed'
+  | 'strong'
+  | 'ordinary'
+  | 'unscored'
+  | 'weak'
+  | 'conflict'
+  | 'wording';
 const strong = 0.8;
 const minimum = 0.55;
 const competingGap = 0.2;
@@ -17,18 +24,29 @@ const valid = (score: number) => Number.isFinite(score) && score >= 0 && score <
 // Confidence belongs to one final utterance. Never carry it across turns or use a model's score.
 export function assessSpeech(
   results: readonly Recognition[],
-  equivalentRequest?: (a: Recognition, b: Recognition) => boolean
+  equivalentRequest?: (a: Recognition, b: Recognition) => boolean | 'wording',
+  lastPartial?: string
 ): InputQuality {
   const first = results[0];
   if (!first?.text.trim()) return 'weak';
   const score = first.confidence;
   if (score != null && (!valid(score) || score < minimum)) return 'weak';
+  // A matching live transcript supports the final result, but can never replace one.
+  const stable = !!lastPartial && comparable(lastPartial) === comparable(first.text);
+  const gap = stable && score != null && score >= strong ? 0.12 : competingGap;
+  let wording = false;
   for (const other of results.slice(1)) {
+    if (!other.text.trim()) continue;
     const alt = other.confidence;
-    if (alt != null && valid(alt) && score != null && alt < score - competingGap) continue;
+    if (alt != null && valid(alt) && (alt < minimum || (score != null && alt < score - gap)))
+      continue;
     if (comparable(first.text) === comparable(other.text)) continue;
-    if (!equivalentRequest?.(first, other)) return 'conflict';
+    const agreement = equivalentRequest?.(first, other);
+    if (!agreement) return 'conflict';
+    if (agreement === 'wording') wording = true;
   }
+  if (wording) return 'wording';
+  if (score == null && stable) return 'strong';
   return score == null ? 'unscored' : score >= strong ? 'strong' : 'ordinary';
 }
 
@@ -60,6 +78,14 @@ type Decision =
 
 // Keep reasons fixed and free of names and transcripts. New plan kinds must opt into execution.
 export function decide(input: InputQuality, action: Action): Decision {
+  if (input === 'wording') {
+    if (action.kind !== 'draft') return { mode: 'clarify', reason: 'conflict' };
+    return action.voiceSafe && action.exact
+      ? { mode: 'ask', reason: 'confirm-message' }
+      : { mode: 'review', reason: 'unverified-speech' };
+  }
+  if (action.kind === 'draft' && (input === 'weak' || input === 'conflict'))
+    return { mode: 'review', reason: 'unverified-speech' };
   if (input === 'weak' || input === 'conflict') return { mode: 'clarify', reason: input };
   switch (action.kind) {
     case 'quickMessage':

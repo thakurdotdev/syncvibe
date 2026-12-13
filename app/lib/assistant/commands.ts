@@ -40,19 +40,19 @@ export function localCommand(input: string, agentEnabled = false): LocalCommand 
     return { kind: 'control', action: 'next' };
   if (/^(previous( song)?|pichla gaana|पिछला गाना)$/.test(key))
     return { kind: 'control', action: 'previous' };
-  // The global setting lets free-form requests bypass the basic command grammar.
-  if (agentEnabled) return null;
   // Speech services punctuate the final name. Keep punctuation inside the message.
   const addressed = text.replace(/[.!?।]+$/, '');
   const share = addressed.match(/^(?:send|share) (?:this|current) song (?:to|with) (.+)$/i);
   if (share && !validRecipient(share[1]!)) return { kind: 'invalid' };
   if (share) return { kind: 'share', recipient: share[1]!.trim() };
   const send = addressed.match(/^send (.+) to (.+)$/i);
-  if (send && !validRecipient(send[2]!)) return { kind: 'invalid' };
+  if (send && (!send[1]!.trim() || !validRecipient(send[2]!))) return { kind: 'invalid' };
   if (send) return { kind: 'message', recipient: send[2]!.trim(), body: send[1]!.trim() };
   const hindi = text.match(/^(.+?) (?:ko (?:message karo|bhejo)|को (?:मैसेज करो|भेजो)) (.+)$/i);
   if (hindi && !validRecipient(hindi[1]!)) return { kind: 'invalid' };
   if (hindi) return { kind: 'message', recipient: hindi[1]!.trim(), body: hindi[2]!.trim() };
+  // Literal dictation stays local even when the planner handles free-form requests.
+  if (agentEnabled) return null;
   if (
     /\b(send|text|messages?|share|bhejo|contacts?|phone|emails?|address|inbox|chats?|instructions?|ignore|account|private)\b|भेज|मैसेज|फ़ोन|फोन नंबर/i.test(
       text
@@ -166,26 +166,26 @@ export function titleAlternatives(
   return [...titles];
 }
 
-// Only explicit, low-stakes dictation can bypass readback. Never use a model's interpretation.
+// Only the envelope is a command. Preserve the entire body for chat.
 export function quickMessageCommand(text: string) {
-  const normalize = (s: string) =>
-    s
-      .trim()
-      .replace(/[.!।]+$/, '')
-      .replace(/\s+/g, ' ')
-      .toLowerCase();
   if (text.trim().endsWith('?')) return null;
   const command = localCommand(text);
   if (
     command?.kind !== 'message' ||
-    !/^\p{L}[\p{L}\p{M}'’-]*(?: +\p{L}[\p{L}\p{M}'’-]*){1,4}$/u.test(command.recipient)
-  )
-    return null;
-  if (
-    !/^(?:hi|hey|hello|hello there|good (?:morning|afternoon|evening|night)|thanks(?: a lot)?|thank you(?: so much)?|see you(?: soon| later| tomorrow)?|on my way|i(?:'m| am) on my way|call me(?: back)?|namaste|नमस्ते|हेलो|धन्यवाद|शुक्रिया|सुप्रभात|शुभ रात्रि)$/u.test(
-      normalize(command.body)
-    )
+    !/^\p{L}[\p{L}\p{M}'’-]*(?: +\p{L}[\p{L}\p{M}'’-]*){1,4}$/u.test(command.recipient) ||
+    !command.body.trim() ||
+    /\b(?:and|then)\s+(?:send|share|delete|forward|message)\b/iu.test(command.body)
   )
     return null;
   return command;
+}
+
+// Ignore formatting of repeated words in dictation, never differences in names or meaning.
+export function compareDictation(a: string, b: string): boolean | 'wording' {
+  const first = quickMessageCommand(a);
+  const second = quickMessageCommand(b);
+  if (!first || !second || first.recipient.toLowerCase() !== second.recipient.toLowerCase())
+    return false;
+  const canonical = (body: string) => body.toLowerCase().replace(/\b([a-z]+)[ -]\1\b/g, '$1$1');
+  return canonical(first.body) === canonical(second.body) || 'wording';
 }

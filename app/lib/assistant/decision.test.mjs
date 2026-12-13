@@ -55,14 +55,9 @@ const direct = [
   'followUp',
 ];
 const rooms = ['host_room', 'invite', 'cohost', 'create_room', 'saved_rooms'];
-it('uncertainty takes precedence over every automatic action and review path', () => {
+it('uncertainty blocks automatic actions', () => {
   for (const quality of ['weak', 'conflict'])
-    for (const action of [
-      quick,
-      draft,
-      music,
-      ...[...direct, ...rooms].map((kind) => ({ kind })),
-    ]) {
+    for (const action of [quick, music, ...[...direct, ...rooms].map((kind) => ({ kind }))]) {
       assert.deepEqual(decide(quality, action), { mode: 'clarify', reason: quality });
     }
 });
@@ -129,4 +124,46 @@ it('uses an exact full name to skip the choice only, and still requires confirma
     }),
     undefined
   );
+});
+
+it('keeps the top transcript editable when hidden alternatives disagree', () => {
+  const first = { text: 'Send bring the red bag to Chandan Kumar', confidence: 0.94 };
+  for (const other of [
+    'Send bring the blue bag to Chandan Kumar',
+    'Send bring the red bag to Chandan Singh',
+    'Cancel',
+  ]) {
+    const quality = assessSpeech([first, { text: other }]);
+    assert.equal(quality, 'conflict');
+    assert.equal(decide(quality, quick).mode, 'clarify');
+    assert.equal(decide(quality, draft).mode, 'review');
+  }
+  assert.equal(decide('weak', draft).mode, 'review');
+  assert.equal(assessSpeech([first, { text: ' ' }]), 'strong');
+});
+
+it('reads uncertain wording only for one exact safe recipient and waits for explicit consent', async () => {
+  assert.equal(decide('wording', quick).mode, 'clarify');
+  assert.equal(decide('wording', draft).mode, 'review');
+  assert.equal(decide('wording', { ...draft, exact: true, voiceSafe: false }).mode, 'review');
+  assert.equal(decide('wording', { ...draft, exact: true }).mode, 'ask');
+  const message = { people: [{ name: 'Chandan Kumar' }], body: 'Bring the red bag' };
+  for (const [answer, action] of [
+    ['yes', 'send'],
+    ['no', 'cancel'],
+    [null, 'review'],
+    ['yes but wait', 'review'],
+  ]) {
+    const result = await reviewDraft(
+      message,
+      false,
+      async (question, step) => {
+        assert.equal(step, 'confirm');
+        assert.match(question, /Bring the red bag.*Chandan Kumar/);
+        return answer;
+      },
+      true
+    );
+    assert.equal(result.action, action);
+  }
 });

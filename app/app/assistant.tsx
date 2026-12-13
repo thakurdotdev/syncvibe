@@ -71,7 +71,8 @@ export default function AssistantScreen() {
     }, 'playback');
   };
   const toggle = () => {
-    assistant.cancel();
+    if (typing) assistant.cancel();
+    else assistant.edit(assistant.text);
     assistant.setTyping(!typing);
   };
   return (
@@ -201,7 +202,7 @@ export default function AssistantScreen() {
           icon='shield'
           title='Voice and privacy'
           description={[
-            'Your phone may process speech online. Compatible phones switch between English and Hindi. Clear spoken greetings and short phrases like “Send hello to Chandan Thakur” can send immediately to the most recent chat with that exact full name if you’ve messaged them in the past 30 days. Other messages go through review.',
+            'Your phone may process speech online. Compatible phones switch between English and Hindi. Clear spoken messages like “Send I’ll be there soon to Chandan Thakur” can send immediately to the most recent chat with that exact full name if you’ve messaged them in the past 30 days. Uncertain messages open for review. Check the recipient and edit the text before sending.',
             'This screen remembers your last music selection for five minutes. Say “start over” to clear it. Leaving the screen or putting the app in the background clears it too.',
             'Named routines keep music filters and an optional sleep timer on this phone for your account. Say “Remember this as my driving routine”, “Driving mode” or “Forget my driving routine”.',
             agent
