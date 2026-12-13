@@ -159,3 +159,28 @@ it('uses a stable final transcript for one-shot sends without overriding disagre
   assert.equal(quality([final, { text: 'Cancel' }]), 'conflict');
   assert.equal(quality([]), 'weak');
 });
+
+it('accepts an owner plan only when the instruction, full name and literal body agree', () => {
+  const message = { kind: 'message', recipient: 'Chandan Kumar', body: 'I am running late' };
+  for (const text of [
+    'Tell Chandan Kumar I am running late',
+    'Please message Chandan Kumar that I am running late',
+    'Chandan Kumar ko bolo I am running late',
+  ]) {
+    assert.deepEqual(quickMessageCommand(text, message), message);
+  }
+  for (const text of [
+    'Do not tell Chandan Kumar I am running late',
+    'Tell Chandan Kumar I am running late tomorrow?',
+    'Tell Chandan Kumar I am running lately',
+    'Tell Chandan Kumar I am running late because the train stopped',
+    'Draft a message to Chandan Kumar that I am running late',
+    'Tell Chandan Kumar and Priya I am running late',
+    'Tell Chandan Kumar I am on time',
+    'Send no I am running late to Chandan Kumar',
+    'Tell Chandan Kumarson I am running late',
+    'Chandan Kumar I am running late',
+  ]) {
+    assert.equal(quickMessageCommand(text, message), null, text);
+  }
+});

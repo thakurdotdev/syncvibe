@@ -25,7 +25,7 @@ export default function AssistantScreen() {
   const access = useAssistantAccess();
   const insets = useSafeAreaInsets();
   const allowed = access.isSuccess && access.data.allowed;
-  const preference = useAssistantMode();
+  const preference = useAssistantMode(access.data?.ownerMode);
   const [info, setInfo] = useState(false);
   const available = allowed && !!access.data?.agentAvailable;
   const agent = available && preference.enabled;
@@ -43,6 +43,7 @@ export default function AssistantScreen() {
     ready,
     !!access.data?.aiAvailable,
     agent,
+    agent && access.data?.ownerMode === true,
     async () => {
       // Join any access check already started when this screen gained focus.
       const current = await access.refetch({ cancelRefetch: false, throwOnError: true });
@@ -153,7 +154,18 @@ export default function AssistantScreen() {
                       ))}
                     </SettingsGroup>
                   )}
+                  {plan?.kind === 'change' && (
+                    <SettingsGroup title={plan.label} card>
+                      <SettingsRow
+                        icon='check'
+                        label={plan.button}
+                        onPress={() => assistant.confirmChange(plan)}
+                      />
+                      <SettingsRow icon='x' label='Cancel' onPress={assistant.cancel} />
+                    </SettingsGroup>
+                  )}
                   {plan &&
+                    plan.kind !== 'change' &&
                     plan.kind !== 'playlist_choice' &&
                     plan.kind !== 'music' &&
                     plan.kind !== 'draft' && <RoomPreview plan={plan} assistant={assistant} />}
@@ -205,6 +217,9 @@ export default function AssistantScreen() {
             'Your phone may process speech online. Compatible phones switch between English and Hindi. Clear spoken messages like “Send I’ll be there soon to Chandan Thakur” can send immediately to the most recent chat with that exact full name if you’ve messaged them in the past 30 days. Uncertain messages open for review. Check the recipient and edit the text before sending.',
             'This screen remembers your last music selection for five minutes. Say “start over” to clear it. Leaving the screen or putting the app in the background clears it too.',
             'Named routines keep music filters and an optional sleep timer on this phone for your account. Say “Remember this as my driving routine”, “Driving mode” or “Forget my driving routine”.',
+            agent && access.data?.ownerMode
+              ? 'Owner mode can share relevant music history, preferences, playlist names, chat partner names, room members, queue and device labels with Groq on request. It never shares chat history text. It can send clearly dictated messages to verified recent chats without asking first. It may read uncertain wording aloud for confirmation.'
+              : null,
             agent
               ? 'AI assistant actions are on. Full spoken and typed requests, including names and message drafts, can go to Groq. Avoid including private details.'
               : access.data?.aiAvailable
