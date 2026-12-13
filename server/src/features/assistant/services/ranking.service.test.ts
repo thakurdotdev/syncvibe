@@ -158,3 +158,30 @@ it('uses listening preferences only among equally good versions', async () => {
   assert.deepEqual(await choose('Tinku Jia', [track, remix]), [track]);
   assert.deepEqual(await choose('Tinku Jiya', [similar, favourite]), []);
 });
+
+it('uses one corroborated catalog spelling locally before asking a provider', async () => {
+  const original = { id: 'original', name: 'Channa Mereya' };
+  const select = (songs, titles) =>
+    chooseTitle(
+      'Chana Meriya',
+      songs,
+      async () => assert.fail('Unexpected AI request'),
+      undefined,
+      false,
+      titles
+    );
+  assert.deepEqual(await select([wrong, original], ['Channa Mereya']), [original]);
+  assert.deepEqual(await chooseTitle('Chana Meriya', [original]), []);
+  const exact = { id: 'exact', name: 'Chana Meriya' };
+  assert.deepEqual(await select([exact, original], ['Channa Mereya']), [exact]);
+  assert.deepEqual(await select([wrong], ['Ye Dil Deewana']), []);
+});
+
+it('does not resolve competing recordings or spellings by the order of alternatives', async () => {
+  const another = { ...track, id: 'duplicate' };
+  const choose = (songs, alternatives) =>
+    chooseTitle('Tinku Jiya', songs, async () => [], undefined, false, alternatives);
+  assert.deepEqual(await choose([track, similar], ['Tinku Jia', 'Tinku Jina']), []);
+  assert.deepEqual(await choose([track, another], ['Tinku Jia']), []);
+  assert.deepEqual(await choose([track, similar], ['Tinku Jina']), [similar]);
+});

@@ -121,6 +121,7 @@ export interface MusicGroup {
   /** Songs played lately, so autoplay doesn't bring them straight back. */
   recentSongIds: string[];
   settings: GroupSettings;
+  assistantMix: boolean;
   isFetchingRecommendations?: boolean;
   /** Waiting on recommendations before moving to the next song. */
   advancing?: boolean;
@@ -362,6 +363,7 @@ export const createGroupState = (data: CreateGroupData): MusicGroup => ({
   trackStartedAt: 0,
   rtt: new Map(),
   recentSongIds: [],
+  assistantMix: false,
   settings: {
     allowAnyoneToAdd: true,
     maxQueueSize: data.planLimits?.realtimeSyncEnabled ? 50 : 3,

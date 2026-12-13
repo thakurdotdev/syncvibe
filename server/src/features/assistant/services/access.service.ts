@@ -3,7 +3,7 @@ import { AdminAuditLog } from '@/models';
 import { AssistantAccess } from '@/models/assistant-access.model';
 import sequelize from '@/utils/sequelize';
 
-export async function accessFor(user: Express.User) {
+export async function accessFor(user: Pick<Express.User, 'email' | 'verified'>) {
   const setting = await AssistantAccess.findByPk(1);
   const everyone = setting?.get('everyone') === true;
   return { everyone, allowed: everyone || hasPermission(user, 'assistant.manage') };

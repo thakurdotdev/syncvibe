@@ -145,3 +145,46 @@ it('rejects unsupported, invented, malformed, multiple and sensitive requests be
   assert.equal(await assistantPlan('Play songs', noSearch, AbortSignal.abort()), null);
   assert.equal(requests.length, invalid.length);
 });
+
+it('keeps older clients in preview while conveying explicit playlist playback', async (t) => {
+  provider(
+    t,
+    ...[true, false].map((play) => [call('search_music', { music: {}, playlist: 'Drive', play })])
+  );
+  for (const play of [true, false]) {
+    const result = await assistantPlan(
+      'Make a playlist called Drive' + (play ? ' and play it' : ''),
+      async () => [{ id: 'track' }],
+      signal()
+    );
+    assert.equal(result?.kind, 'music');
+    assert.equal(result.preview, true);
+    assert.equal(!!result.playRequested, play);
+  }
+});
+
+it('recovers a direct play request during provider failure without retrying unrelated tasks', async (t) => {
+  provider(t);
+  t.mock.method(globalThis, 'fetch', async () => {
+    throw new Error('offline');
+  });
+  const result = await assistantPlan(
+    'Play Tum Hi Ho',
+    async (filters) => {
+      assert.match(filters.title ?? '', /^tum hi ho$/i);
+      return [{ id: 'track' }];
+    },
+    signal()
+  );
+  assert.equal(result?.kind, 'music');
+  assert.equal(result.preview, false);
+  for (const text of [
+    'Play music and invite Rahul',
+    'Send hi to Rahul',
+    'Play my messages',
+    'Play songs without vocals',
+    'Play music then stop',
+    'Find Tum Hi Ho',
+  ])
+    assert.equal(await assistantPlan(text, noSearch, signal()), null);
+});

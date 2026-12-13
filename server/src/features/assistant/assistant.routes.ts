@@ -4,6 +4,10 @@ import { requirePermission } from '@/middleware/admin.middleware';
 import { authMiddleware } from '@/middleware/auth.middleware';
 import {
   search,
+  routine,
+  refine,
+  mix,
+  saveMix,
   plan,
   music,
   getAccess,
@@ -24,4 +28,8 @@ const searchLimit = rateLimit({
 });
 assistantRouter.post('/assistant/plan', searchLimit, plan);
 assistantRouter.post('/assistant/music', searchLimit, music);
+assistantRouter.post('/assistant/routine', searchLimit, routine);
+assistantRouter.post('/assistant/mix', searchLimit, mix);
+assistantRouter.post('/assistant/playlist', searchLimit, saveMix);
+assistantRouter.post('/assistant/refine', searchLimit, refine);
 assistantRouter.post('/assistant/search', searchLimit, search);

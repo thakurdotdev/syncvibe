@@ -5,12 +5,14 @@ import {
   recordRoomCreated,
   recordRoomListening,
 } from '@/features/admin/services/room-analytics.service';
+import { sharedMix } from '@/features/assistant/services/host.service';
 import { effects } from './effects';
 import { savedSnapshotOf } from './saved-room';
 
 effects.recordRoomCreated = recordRoomCreated;
 effects.recordRoomListening = recordRoomListening;
 
+effects.sharedMix = sharedMix;
 effects.recommend = (options) => getPlayNextForRoom(options);
 
 effects.recordPlayed = async (group, queueItem) => {

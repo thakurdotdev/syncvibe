@@ -68,3 +68,14 @@ test('a room without its queue part, or unreadable, is handled', () => {
   assert.equal(deserializeRoom({ core: '{not json' }), null);
   assert.equal(deserializeRoom({ core: '{"id":5}' }), null);
 });
+
+test('assistant mixing survives a restart and stays off for older rooms', () => {
+  const group = room();
+  group.assistantMix = true;
+  const core = serializeCore(group);
+  const queue = serializeQueue(group);
+  assert.equal(deserializeRoom({ core, queue })?.assistantMix, true);
+  const legacy = JSON.parse(core);
+  delete legacy.assistantMix;
+  assert.equal(deserializeRoom({ core: JSON.stringify(legacy), queue })?.assistantMix, false);
+});

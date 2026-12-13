@@ -119,11 +119,19 @@ export async function chooseTitle(
   songs: Song[],
   rank?: Rank,
   preference?: ReadonlyMap<string, number>,
-  performerVerified = false
+  performerVerified = false,
+  alternatives: readonly string[] = []
 ) {
   const matches = rankTitles(title, songs, nameOf, true);
   const exact = matches.filter((match) => match.rank === 0);
   if (exact.length === 1) return [exact[0]!.song];
+  // A second recognition can corroborate a spelling already in the filtered catalog.
+  // Never replace an exact title or its base recording, or break a tie by speech order.
+  if (alternatives.length && !matches.some((item) => item.rank <= 1)) {
+    const spellings = new Set(alternatives.map(words));
+    const supported = matches.filter(({ song }) => spellings.has(words(nameOf(song))));
+    if (supported.length === 1) return [supported[0]!.song];
+  }
   // Let listening history resolve versions locally, never competing spellings.
   if (preference?.size) {
     const safe = rankTitles(title, songs, nameOf);
