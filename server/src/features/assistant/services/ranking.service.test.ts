@@ -144,3 +144,17 @@ it('runs MCP search, retries on empty, then ranks the mix once and keeps both si
   assert.deepEqual(result?.filters.artists, ['Arijit Singh', 'Armaan Malik']);
   assert.deepEqual(JSON.parse(calls[2].messages[1].content).descriptors, ['drive', 'night']);
 });
+
+it('uses listening preferences only among equally good versions', async () => {
+  const favourite = { ...track, id: 'liked' };
+  const remix = { ...track, id: 'remix', name: 'Tinku Jia (Remix)' };
+  const scores = new Map([
+    ['liked', 5],
+    ['remix', 10],
+  ]);
+  const choose = (title: string, songs: Record<string, unknown>[]) =>
+    chooseTitle(title, songs, async () => null, scores);
+  assert.deepEqual(await choose('Tinku Jia', [track, favourite, remix]), [favourite]);
+  assert.deepEqual(await choose('Tinku Jia', [track, remix]), [track]);
+  assert.deepEqual(await choose('Tinku Jiya', [similar, favourite]), []);
+});

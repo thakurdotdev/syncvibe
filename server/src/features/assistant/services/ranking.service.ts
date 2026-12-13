@@ -114,10 +114,27 @@ export function catalogRanker(signal: AbortSignal): Rank {
 
 const nameOf = (song: Song) => String(song.name ?? song.title ?? '');
 
-export async function chooseTitle(title: string, songs: Song[], rank?: Rank) {
+export async function chooseTitle(
+  title: string,
+  songs: Song[],
+  rank?: Rank,
+  preference?: ReadonlyMap<string, number>,
+  performerVerified = false
+) {
   const matches = rankTitles(title, songs, nameOf, true);
   const exact = matches.filter((match) => match.rank === 0);
   if (exact.length === 1) return [exact[0]!.song];
+  // Let listening history resolve versions locally, never competing spellings.
+  if (preference?.size) {
+    const safe = rankTitles(title, songs, nameOf);
+    const tied = safe.filter((item) => item.rank === safe[0]?.rank);
+    const score = (item: (typeof tied)[number]) => preference.get(String(item.song.id)) ?? 0;
+    tied.sort((a, b) => score(b) - score(a));
+    if (tied.length > 1 && score(tied[0]!) > score(tied[1]!)) return [tied[0]!.song];
+  }
+  // Multiple releases may share the verified singer and exact title. Keep catalog
+  // order when the listener has no preference, even if the ranker would abstain.
+  if (performerVerified && exact.length) return [exact[0]!.song];
   const pool = (exact.length ? exact : matches).map((match) => match.song);
   if (rank && pool.length) {
     const chosen = await rank(pool, { title });

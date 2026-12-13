@@ -1,5 +1,6 @@
+import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 import { moodHints } from './privacy.logic';
-import { decodeMood, withCatalog } from './catalog.mcp';
+import { decodeMood, moodTool, withCatalog } from './catalog.mcp';
 
 type Call = { id: string; function: { name: string; arguments: string } };
 
@@ -33,18 +34,40 @@ export async function searchWithGroq(
   const key = process.env.GROQ_API_KEY;
   const descriptors = moodHints(hints.join(' '));
   if (!key || !descriptors.length) return null;
+  const result = await runSearch(
+    moodTool,
+    { descriptors, artistCount },
+    'Search for the closest mood matching these music keywords. Artists are bound locally.',
+    (content) => {
+      const mood = decodeMood(content);
+      return mood ? { mood } : null;
+    },
+    ({ mood }) => search(mood)
+  );
+  return result?.mood ?? null;
+}
+
+export async function runSearch<Args extends Record<string, unknown>>(
+  tool: Tool,
+  request: Record<string, unknown>,
+  prompt: string,
+  decode: (content: string) => Args | null,
+  search: (args: Args) => Promise<boolean>,
+  retryMood = true
+) {
   const signal = AbortSignal.timeout(4500);
-  return withCatalog(search, async (client) => {
+  return withCatalog(tool, decode, search, async (client) => {
     const { tools } = await client.listTools();
     const messages: unknown[] = [
       {
         role: 'system',
         content:
-          'Search for the closest mood matching these music keywords. Artists are already bound locally. On empty results try one different relevant mood. If unsure, abstain.',
+          prompt +
+          ' On empty results try one different relevant mood only if inferred. Otherwise abstain.',
       },
-      { role: 'user', content: JSON.stringify({ descriptors, artistCount }) },
+      { role: 'user', content: JSON.stringify(request) },
     ];
-    let previous: string | null = null;
+    let previous: Args | null = null;
     for (let attempt = 0; attempt < 2; attempt++) {
       let call: Call | undefined;
       try {
@@ -71,14 +94,16 @@ export async function searchWithGroq(
         typeof call.function.arguments !== 'string'
       )
         return previous;
-      const mood = decodeMood(call.function.arguments);
-      if (!mood || mood === previous || signal.aborted) return previous;
-      const result = await client.callTool({ name: call.function.name, arguments: { mood } });
+      const args = decode(call.function.arguments);
+      if (!args || JSON.stringify(args) === JSON.stringify(previous) || signal.aborted)
+        return previous;
+      const result = await client.callTool({ name: call.function.name, arguments: args });
       if (result.isError) throw new Error('Catalog unavailable');
       const item = Array.isArray(result.content) && result.content[0];
-      if (item?.text === 'found') return mood;
+      if (item?.text === 'found') return args;
       if (item?.text !== 'empty') return null;
-      previous = mood;
+      if (!retryMood) return args;
+      previous = args;
       messages.push(
         {
           role: 'assistant',
@@ -87,7 +112,7 @@ export async function searchWithGroq(
             {
               id: call.id,
               type: 'function',
-              function: { name: 'search_catalog', arguments: JSON.stringify({ mood }) },
+              function: { name: 'search_catalog', arguments: JSON.stringify(args) },
             },
           ],
         },

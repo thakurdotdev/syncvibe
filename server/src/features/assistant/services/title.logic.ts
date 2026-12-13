@@ -8,6 +8,10 @@ export const words = (value: string) =>
     .replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ')
     .trim();
 
+// Catalog releases use both honorifics and alternate transliterations.
+const titleWords = (value: string) =>
+  words(value).replace(/^(?:shri |shree |sri )?hanuman chalish?a$/u, 'hanuman chalisa');
+
 // Trigram similarity is useful for discovery but too forgiving for autoplay.
 // Accept one spelling edit in a longer phrase only if the other words agree.
 function near(a: string, b: string) {
@@ -29,13 +33,13 @@ export function rankTitles<T>(
   nameOf: (song: T) => string,
   includeAmbiguous = false
 ) {
-  const wanted = words(query);
+  const wanted = titleWords(query);
   if (!wanted) return [];
   const nearMatches = new Set<string>();
   const ranked = songs.flatMap((song) => {
     const name = nameOf(song);
-    const full = words(name);
-    const base = words(cleanTitle(name));
+    const full = titleWords(name);
+    const base = titleWords(cleanTitle(name));
     if (full === wanted) return [{ song, rank: 0 }];
     if (base === wanted) return [{ song, rank: 1 }];
     if (!near(wanted, base)) {

@@ -5,7 +5,8 @@ import { loadProfile } from '../../music/services/listener.service';
 import { getRecommendationsForUser } from '../../music/services/recommendation.service';
 import { moodByKey } from '../../music/services/moods';
 import { normalize, cleanTitle } from '../../music/services/play-next.scoring';
-import { withoutBlockedArtists } from '../../music/services/artist-block.logic';
+import { artistIdsOf, withoutBlockedArtists } from '../../music/services/artist-block.logic';
+import { engagement, artistWeights } from '../../music/services/recommendation.scoring';
 import { interleave } from './mix.logic';
 import type { Selection } from './music.logic';
 import {
@@ -25,10 +26,15 @@ function hasPerformer(song: SongData, artist: string) {
       const role = normalize(String(credit?.role ?? ''));
       return (
         normalize(String(credit?.name ?? '')) === normalize(artist) &&
-        (role.includes('singer') || (primary && !/lyricist|actor|starring/.test(role)))
+        (/singer|vocalist/.test(role) ||
+          (primary && !/lyricist|actor|starring|composer|director|producer/.test(role)))
       );
     });
-  return matches(map?.primary_artists, true) || matches(map?.artists, false);
+  return (
+    matches(map?.primary_artists, true) ||
+    matches(map?.artists, false) ||
+    matches(song.artists, true)
+  );
 }
 
 // Artist, title and spelling attempts share one profile, scoped to this request.
@@ -74,9 +80,18 @@ export async function selectMusic(
 ): Promise<SongData[]> {
   if (filters.personal) return (await getRecommendationsForUser(userId, filters.limit)).songs;
   const mood = filters.mood && moodByKey(filters.mood);
-  // Apply artist and mood together before limiting. A general station caps each singer at two.
+  // Apply catalog constraints before the popularity cutoff.
   const conditions = [`s."songData" #>> '{download_url,0,link}' IS NOT NULL`];
-  if (filters.artists.length) {
+  if (filters.title && filters.artists.length) {
+    // The flattened artistNames column truncates credits after four entries.
+    conditions.push(`EXISTS (
+      SELECT 1 FROM jsonb_array_elements(
+        coalesce(s."songData"#>'{artist_map,primary_artists}', '[]'::jsonb) ||
+        coalesce(s."songData"#>'{artist_map,artists}', '[]'::jsonb) ||
+        coalesce(s."songData"->'artists', '[]'::jsonb)
+      ) a WHERE a->>'name' ILIKE ANY(ARRAY[:artists])
+    )`);
+  } else if (filters.artists.length) {
     // Song.extractArtistNames joins credits with ", ". Match whole entries for ambiguous names.
     const credit =
       match === 'exactArtist'
@@ -89,6 +104,11 @@ export async function selectMusic(
       ) a WHERE a->>'name' ILIKE ANY(ARRAY[:artists])
     ))`);
   }
+  if (filters.album) conditions.push('lower(s."albumName") = lower(:album)');
+  if (filters.likedOnly)
+    conditions.push(
+      'EXISTS (SELECT 1 FROM song_likes l WHERE l.song_ref_id = s.id AND l.user_id = :userId)'
+    );
   if (filters.language) conditions.push('s.language = :language');
   const title = filters.title && catalogMatch('title');
   if (title) conditions.push(title.predicate);
@@ -111,9 +131,11 @@ export async function selectMusic(
         replacements: {
           credit: filters.artists[0] ?? null,
           artists:
-            match === 'exactArtist'
+            match === 'exactArtist' || filters.title
               ? filters.artists
               : filters.artists.map((name) => '%' + name + '%'),
+          userId,
+          album: filters.album,
           language: filters.language,
           title: filters.title,
           pattern: mood ? mood.pattern : null,
@@ -132,6 +154,34 @@ export async function selectMusic(
     rows.map((row) => row.songData),
     profile.dislikes.artistIds
   );
+  // Choose the preferred recording before collapsing duplicate titles in a mix.
+  if (!filters.title) {
+    const weights = artistWeights(profile.listens, new Date());
+    const favourites = new Set(profile.taste?.artists.map((a) => a.id));
+    const listens = new Map(profile.listens.map((item) => [item.songId, item]));
+    const scores = new Map(
+      songs.map((song) => {
+        const id = String(song.id);
+        const listen = listens.get(id);
+        const primary = (song.artist_map as { primary_artists?: { name?: string }[] })
+          ?.primary_artists?.[0];
+        const affinity = weights.get(normalize(primary?.name)) ?? 0;
+        const preferred = artistIdsOf(song).some((id) => favourites.has(id));
+        const language =
+          profile.taste?.languages.includes(normalize(String(song.language ?? ''))) ?? false;
+        const history = listen?.liked
+          ? 2
+          : listen && listen.skipCount >= listen.playedCount
+            ? -2
+            : 0;
+        return [
+          song,
+          affinity + Number(preferred) + Number(language) + history - (recent.has(id) ? 6 : 0),
+        ];
+      })
+    );
+    songs.sort((a, b) => scores.get(b)! - scores.get(a)!);
+  }
   // Apply every listener restriction before building a provider shortlist.
   const eligible = songs.filter((song) => {
     const id = String(song.id);
@@ -145,16 +195,25 @@ export async function selectMusic(
     )
       return false;
     if (match === 'exactArtist' && !hasPerformer(song, filters.artists[0]!)) return false;
+    if (filters.title && !filters.artists.every((name) => hasPerformer(song, name))) return false;
     const key = filters.title ? id : title;
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
   });
-  if (filters.title)
-    return (await chooseTitle(filters.title, eligible, rank)).slice(0, filters.limit);
-  return eligible
-    .sort((a, b) => Number(recent.has(String(a.id))) - Number(recent.has(String(b.id))))
-    .slice(0, filters.limit);
+  if (filters.title) {
+    const preference = new Map(
+      profile.listens
+        .filter(
+          (item) => item.liked || (item.playedCount >= 2 && item.skipCount < item.playedCount)
+        )
+        .map((item) => [item.songId, engagement(item)])
+    );
+    return (
+      await chooseTitle(filters.title, eligible, rank, preference, filters.artists.length > 0)
+    ).slice(0, filters.limit);
+  }
+  return eligible.slice(0, filters.limit);
 }
 
 export async function searchAssistantCatalog(
