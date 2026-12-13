@@ -256,3 +256,24 @@ test('a device that still holds the current queue is not sent it again', async (
   const changed = await deviceHello(io, USER, { device: PHONE, socketId: 's-3', queue: known });
   assert.equal((changed.queue as { items: unknown[] }).items.length, 3);
 });
+
+test('a targeted playlist starts in one revision and never falls back to a different device', async () => {
+  const { io, events, last } = setup();
+  await deviceHello(io, USER, { device: PHONE, socketId: 'phone' });
+  await deviceHello(io, USER, { device: WEB, socketId: 'browser' });
+  await runCommand(io, USER, PHONE, { type: 'load', songs: [song('old')] });
+  const before = events('player:playback').length;
+  const request = {
+    type: 'load-on-device',
+    deviceId: WEB.deviceId,
+    songs: [song('first'), song('second')],
+  };
+  assert.equal((await runCommand(io, USER, PHONE, { ...request, deviceId: 'missing' })).ok, false);
+  assert.equal((await runCommand(io, USER, PHONE, { ...request, songs: [] })).ok, false);
+  assert.equal(events('player:playback').length, before);
+  assert.equal((await runCommand(io, USER, PHONE, request)).ok, true);
+  assert.equal(events('player:playback').length, before + 1);
+  assert.equal(last('player:playback').active.deviceId, WEB.deviceId);
+  assert.equal(last('player:playback').song.id, 'first');
+  assert.equal(last('player:playback').timeline.playing, true);
+});

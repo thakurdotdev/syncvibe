@@ -11,6 +11,7 @@ import PlaylistSong from './playlist-song.model';
 class Playlist extends Model<InferAttributes<Playlist>, InferCreationAttributes<Playlist>> {
   declare id: CreationOptional<number>;
   declare userId: number;
+  declare assistantRequestId: string | null;
   declare name: string;
   declare description: string | null;
   declare createdat: CreationOptional<Date>;
@@ -27,6 +28,7 @@ Playlist.init(
       type: DataTypes.INTEGER,
       allowNull: false,
     },
+    assistantRequestId: { type: DataTypes.UUID, allowNull: true, field: 'assistant_request_id' },
     name: {
       type: DataTypes.STRING(200),
       allowNull: false,
@@ -44,6 +46,7 @@ Playlist.init(
   {
     sequelize,
     modelName: 'Playlist',
+    defaultScope: { attributes: { exclude: ['assistantRequestId'] } },
     timestamps: false,
     tableName: 'playlists',
   }

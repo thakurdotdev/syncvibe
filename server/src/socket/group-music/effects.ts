@@ -8,6 +8,9 @@ import type { MusicGroup, QueueItem } from './state';
 export const effects = {
   recordRoomCreated: (_group: MusicGroup): void => {},
   recordRoomListening: (_io: Server, _group: MusicGroup): void => {},
+  sharedMix: async (
+    _options: import('@/features/assistant/services/host.service').MixOptions
+  ): Promise<Array<Record<string, unknown>>> => [],
   recommend: async (_options: {
     baseSongId: string;
     limit: number;

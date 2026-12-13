@@ -74,6 +74,36 @@ it('plays Tinku Jia instead of Ye Dil Deewana even when Tinku Jiya appears in cr
   );
   assert.deepEqual(shortlist, [track, remix]);
   assert.deepEqual(picked, [track]);
+  const alternate = {
+    id: 'eligible',
+    name: 'Channa Mereya',
+    artist_map: { primary_artists: [{ id: 'artist', name: 'Arijit Singh' }] },
+  };
+  const spoken = () =>
+    selectMusic(
+      1,
+      { artists: ['Arijit Singh'], title: 'Chana Meriya', limit: 1 },
+      undefined,
+      restricted,
+      async () => assert.fail('No external ranking needed'),
+      ['channa mereya']
+    );
+  rows = [
+    { ...alternate, id: 'disliked' },
+    {
+      ...alternate,
+      id: 'blocked',
+      artist_map: { primary_artists: [{ id: 'blocked-artist', name: 'Arijit Singh' }] },
+    },
+    {
+      ...alternate,
+      id: 'other-singer',
+      artist_map: { primary_artists: [{ id: 'other', name: 'Someone Else' }] },
+    },
+  ];
+  assert.deepEqual(await spoken(), []);
+  rows.push(alternate);
+  assert.deepEqual(await spoken(), [alternate]);
   const ghazal = {
     id: 'ghazal',
     name: 'Hoshwalon Ko Khabar Kya',

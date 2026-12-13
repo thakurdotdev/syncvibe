@@ -1,5 +1,5 @@
 import { StyleSheet, Text, View } from 'react-native';
-import Animated, { FadeInDown, useReducedMotion, type SharedValue } from 'react-native-reanimated';
+import type { SharedValue } from 'react-native-reanimated';
 import { useTheme } from '@/context/ThemeContext';
 import { typography } from '@/theme/typography';
 import { usePlayerStore } from '@/stores/playerStore';
@@ -10,7 +10,7 @@ type Assistant = ReturnType<typeof useAssistant>;
 const captions = {
   idle: '',
   finishing: 'Thinking',
-  starting: 'Getting ready',
+  starting: 'Working',
   listening: 'Listening',
   thinking: 'Thinking',
   saving: 'Saving playlist',
@@ -19,7 +19,7 @@ const captions = {
   readback: 'Confirm message',
   confirming: 'Say “send” or “cancel”',
   sending: 'Sending',
-  done: 'SyncVibe',
+  done: '',
 };
 export function useVoiceMode({ plan, phase, busy, error }: Assistant): Mode {
   const playback = usePlayerStore((s) => {
@@ -38,7 +38,6 @@ export function useVoiceMode({ plan, phase, busy, error }: Assistant): Mode {
   return playback ?? 'idle';
 }
 
-const reveal = FadeInDown.duration(180).withInitialValues({ transform: [{ translateY: 6 }] });
 export function VoicePanel({
   assistant,
   level,
@@ -51,24 +50,27 @@ export function VoicePanel({
   onToggle: () => void;
 }) {
   const { colors } = useTheme();
-  const reduce = useReducedMotion();
   const { plan, phase, answer, busy, text, error, finishListening, speak } = assistant;
   const playback = mode === 'playing' || mode === 'paused';
-  const result = !!plan && !busy;
+  const result = !!plan && assistant.showReview;
   const music = result && plan.kind === 'music';
   const status = error
-    ? 'Try again'
-    : playback
-      ? mode === 'playing'
-        ? 'Now playing'
-        : 'Paused'
-      : music
-        ? 'Your selection'
-        : result
-          ? plan.kind === 'draft'
-            ? 'Review message'
-            : 'Review room action'
-          : captions[phase];
+    ? ''
+    : busy
+      ? captions[phase]
+      : playback
+        ? mode === 'playing'
+          ? 'Now playing'
+          : 'Paused'
+        : music
+          ? 'Your selection'
+          : result
+            ? plan.kind === 'playlist_choice'
+              ? 'Choose a playlist'
+              : plan.kind === 'draft'
+                ? 'Review message'
+                : 'Review room action'
+            : captions[phase];
   const mix =
     music && plan.songs.length > 1
       ? plan.filters.playlist ||
@@ -79,9 +81,11 @@ export function VoicePanel({
     error ||
     (result
       ? mix
-      : phase === 'starting'
-        ? '…'
-        : answer || text || (busy ? '…' : 'What would you like to do?'));
+      : busy
+        ? phase === 'starting'
+          ? ''
+          : answer || text
+        : answer || text || 'What would you like to do?');
   const action = playback ? onToggle : busy ? finishListening : speak;
   const label = playback
     ? mode === 'playing'
@@ -92,13 +96,18 @@ export function VoicePanel({
       : busy
         ? status
         : 'Start listening';
-  const hint = finishListening
-    ? 'Tap to finish'
-    : !busy && !result
-      ? error || answer || text
-        ? 'Tap to ask again'
-        : 'Tap to speak'
-      : null;
+  const hint =
+    result && plan.kind === 'playlist_choice' && !busy
+      ? 'Choose a playlist or tap the mic and say its number.'
+      : music && !busy && !error && answer
+        ? answer
+        : finishListening
+          ? 'Tap to finish'
+          : !busy && !result
+            ? error || answer || text
+              ? 'Tap to ask again'
+              : 'Tap to speak'
+            : null;
   return (
     <View style={styles.voice}>
       <Halo
@@ -109,21 +118,16 @@ export function VoicePanel({
         onPress={action}
         label={label}
       />
-      <Animated.View
-        key={mode}
-        entering={reduce ? undefined : reveal}
-        style={[styles.copy, !result && styles.transcript]}
-        accessibilityLiveRegion='polite'
-      >
+      <View style={[styles.copy, !result && styles.transcript]} accessibilityLiveRegion='polite'>
         {!!status && (
           <Text style={[styles.status, { color: colors.mutedForeground }]}>{status}</Text>
         )}
         {!!prompt && (
           <Text
-            numberOfLines={mix && !error ? 2 : undefined}
+            numberOfLines={mix && !error ? 2 : phase === 'listening' ? 3 : undefined}
             style={[
               styles.prompt,
-              error || mix ? styles.small : null,
+              error || mix || prompt.length > 46 ? styles.small : null,
               { color: colors.foreground },
             ]}
           >
@@ -133,18 +137,17 @@ export function VoicePanel({
         {!!hint && (
           <Text style={[typography.bodyMd, { color: colors.mutedForeground }]}>{hint}</Text>
         )}
-      </Animated.View>
+      </View>
     </View>
   );
 }
 const styles = StyleSheet.create({
-  voice: { alignItems: 'center', gap: 12 },
-  transcript: { minHeight: 96 },
+  voice: { alignItems: 'center', gap: 8 },
+  transcript: { minHeight: 116 },
   copy: { alignItems: 'center', maxWidth: 360, gap: 8 },
   status: {
     ...typography.labelSm,
-    textTransform: 'uppercase',
-    letterSpacing: 1.65,
+    letterSpacing: 0.3,
     textAlign: 'center',
   },
   prompt: { ...typography.displayMd, fontSize: 26, lineHeight: 33, textAlign: 'center' },

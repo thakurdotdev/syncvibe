@@ -1,5 +1,6 @@
+import type { LocalCommand } from './commands';
 import type { PersonResult } from '@/queries/useSearch';
-import type { Conversation } from '@/stores/chatStore';
+import type { Conversation, ChatMessage } from '@/stores/chatStore';
 
 export type FollowLists = {
   following: { followingDetail: PersonResult | null }[];
@@ -43,6 +44,34 @@ const key = (value: string) =>
     .toLowerCase()
     .replace(/[^\p{L}\p{M}\p{N}]/gu, '');
 
+const words = (name: string) => name.normalize('NFKC').trim().toLowerCase().replace(/\s+/g, ' ');
+
+// A single exact match can go straight to readback, never straight to delivery.
+export function exactDraftRecipient(
+  command: LocalCommand | null,
+  draft: { people: PersonResult[]; body: string; song?: unknown }
+) {
+  if (command?.kind !== 'message' || draft.song || command.body !== draft.body) return;
+  const target = words(command.recipient);
+  if (!/^[\p{L}\p{M}'’-]+(?: [\p{L}\p{M}'’-]+)+$/u.test(target)) return;
+  const matches = draft.people.filter((p) => key(p.name) === key(target));
+  if (matches.length === 1 && words(matches[0]!.name) === target) return matches[0];
+}
+
+export function spokenChoiceIndex(reply: string, extended = false) {
+  const value = words(reply)
+    .replace(/[.!?।]+$/, '')
+    .trim();
+  const number = value
+    .replace(/^(?:the |number |option )/, '')
+    .replace(/ (?:one|wala|wali|वाला|वाली)$/, '');
+  const index = ordinals.findIndex((pattern) => pattern.test(number));
+  if (index >= 0 || !extended) return index;
+  if (/^(?:four|fourth|4th|चार)$/.test(number)) return 3;
+  if (/^(?:five|fifth|5th|पाँच)$/.test(number)) return 4;
+  return /^[1-9]\d*$/.test(number) ? Number(number) - 1 : -1;
+}
+
 function choice(reply: string, page: PersonResult[], people: PersonResult[]) {
   const value = reply
     .toLowerCase()
@@ -51,10 +80,7 @@ function choice(reply: string, page: PersonResult[], people: PersonResult[]) {
     .trim();
   if (/^(?:cancel|no|stop|रद्द करो|नहीं|कैंसल)$/.test(value)) return 'cancel';
   if (/^(?:more|next|show more|और|आगे|अगले)$/.test(value)) return 'more';
-  const number = value
-    .replace(/^(?:the |number |option )/, '')
-    .replace(/ (?:one|wala|wali|वाला|वाली)$/, '');
-  const index = ordinals.findIndex((pattern) => pattern.test(number));
+  const index = spokenChoiceIndex(value);
   if (index >= 0) return page[index] && { person: page[index], fullName: false };
   const handle = /^(?:@|at )/.test(value);
   const target = key(value.replace(/^at /, ''));
@@ -64,7 +90,6 @@ function choice(reply: string, page: PersonResult[], people: PersonResult[]) {
   );
   if (matches.length !== 1) return;
   const person = matches[0]!;
-  const words = (name: string) => name.normalize('NFKC').trim().toLowerCase().replace(/\s+/g, ' ');
   const fullName =
     !handle &&
     page.includes(person) &&
@@ -128,11 +153,11 @@ export function confirmation(reply: string | null) {
 
 type Review = { action: 'cancel' | 'review' } | { action: 'send'; person: PersonResult };
 
-export async function reviewDraft(
-  draft: { people: PersonResult[]; body: string; song?: { name: string } },
-  hindi: boolean,
-  ask: Ask
-): Promise<Review> {
+export function voiceSafeDraft(draft: {
+  people: PersonResult[];
+  body: string;
+  song?: { name: string };
+}) {
   // Account labels are user-controlled. Don't read out disguised commands or contact details.
   if (
     draft.people.some((p) => {
@@ -145,7 +170,7 @@ export async function reviewDraft(
       );
     })
   )
-    return { action: 'review' };
+    return false;
   // Keep numbers and potentially private details out of voice-authorized sends.
   if (
     !draft.song &&
@@ -153,7 +178,16 @@ export async function reviewDraft(
       draft.body
     )
   )
-    return { action: 'review' };
+    return false;
+  return true;
+}
+
+export async function reviewDraft(
+  draft: { people: PersonResult[]; body: string; song?: { name: string } },
+  hindi: boolean,
+  ask: Ask
+): Promise<Review> {
+  if (!voiceSafeDraft(draft)) return { action: 'review' };
   const selection = await chooseRecipient(draft.people, hindi, ask, !draft.song);
   if (selection === 'cancel') return { action: 'cancel' };
   if (!selection) return { action: 'review' };
@@ -172,4 +206,43 @@ export async function reviewDraft(
   const reply = confirmation(await ask(question, 'confirm'));
   if (reply === 'send') return { action: 'send', person };
   return { action: reply === 'cancel' ? 'cancel' : 'review' };
+}
+
+// Use message timestamps, never pin order or a search result's position. An unavailable
+// newest match must not silently redirect the message to an older namesake.
+export function latestRecipient(name: string, chats: Conversation[], now = Date.now()) {
+  const target = words(name);
+  const matches = chats
+    .filter((c) => words(c.peer.name) === target && c.lastMessageAt)
+    .map((chat) => ({ chat, time: Date.parse(chat.lastMessageAt!) }));
+  if (matches.some((m) => !Number.isFinite(m.time))) return null;
+  matches.sort((a, b) => b.time - a.time);
+  const latest = matches[0];
+  if (
+    !latest ||
+    latest.time === matches[1]?.time ||
+    latest.time > now + 60000 ||
+    now - latest.time > 30 * 86400000
+  )
+    return null;
+  const { chat } = latest;
+  if (chat.blocked || chat.archived || !chat.lastMessage?.id) return null;
+  return chat;
+}
+
+export function hasRecentReply(
+  chat: Conversation,
+  messages: ChatMessage[],
+  me: number,
+  now = Date.now()
+) {
+  return messages.some(
+    (m) =>
+      m.conversationId === chat.id &&
+      m.id != null &&
+      m.id > (chat.clearedMessageId ?? 0) &&
+      m.senderId === me &&
+      m.type === 'text' &&
+      Date.parse(m.createdAt) >= now - 30 * 86400000
+  );
 }

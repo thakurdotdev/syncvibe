@@ -56,6 +56,7 @@ export const serializeCore = (group: MusicGroup): string =>
     revs: group.revs,
     trackStartedAt: group.trackStartedAt,
     recentSongIds: group.recentSongIds,
+    assistantMix: group.assistantMix,
     settings: group.settings,
     maxMembers: group.maxMembers,
     features: group.features,
@@ -94,6 +95,7 @@ export const deserializeRoom = (stored: Record<string, string>): MusicGroup | nu
       trackStartedAt: core.trackStartedAt ?? 0,
       rtt: new Map(),
       recentSongIds: core.recentSongIds ?? [],
+      assistantMix: core.assistantMix === true,
       settings: {
         controlMode: 'everyone',
         fairQueue: false,

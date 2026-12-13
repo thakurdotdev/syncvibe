@@ -6,7 +6,6 @@ import Animated, {
   useReducedMotion,
 } from 'react-native-reanimated';
 import { OrbSurface } from './OrbSurface';
-import { voiceGlow } from '@/theme/color';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { CachedImage } from '@/components/ui/CachedImage';
 import PressableScale from '@/components/ui/PressableScale';
@@ -50,81 +49,15 @@ const layers = [
   layer(require('../../assets/assistant/halo-rim-b.webp'), -9400, 2600, 1, 0.65),
 ];
 
-const scale = (scaleX: number, scaleY = scaleX) => ({ transform: [{ scaleX }, { scaleY }] });
-const breathe = {
-  animationDuration: 4100,
-  animationName: { '0%': scale(1), '50%': scale(0.961), '100%': scale(1) },
-};
-const pulse = {
-  animationDuration: 1700,
-  animationName: {
-    '0%': scale(1),
-    '22%': scale(1.075, 1.035),
-    '43%': scale(0.99, 1.01),
-    '68%': scale(1.04, 1.085),
-    '85%': scale(1.02, 0.99),
-    '100%': scale(1),
-  },
-};
-const turn = {
-  animationName: {
-    from: { transform: [{ rotate: '0deg' }] },
-    to: { transform: [{ rotate: '360deg' }] },
-  },
-  animationDuration: 48000,
-  animationIterationCount: 'infinite',
-  animationTimingFunction: 'linear',
-} as const;
-const sweep = {
-  animationDuration: 5200,
-  animationTimingFunction: 'linear',
-  animationName: {
-    '0%': { transform: [{ rotate: '0deg' }, { scale: 0.96 }] },
-    '50%': { transform: [{ rotate: '180deg' }, { scale: 0.89 }] },
-    '100%': { transform: [{ rotate: '360deg' }, { scale: 0.96 }] },
-  },
-} as const;
-const loops = {
-  animationTimingFunction: 'ease-in-out',
-  animationIterationCount: 'infinite',
-} as const;
-const ripple = {
-  animationName: {
-    from: { opacity: 0, ...scale(0.25) },
-    '40%': { opacity: 0.45 },
-    to: { opacity: 0, ...scale(1.15) },
-  },
-  animationDuration: 1500,
-  animationIterationCount: 'infinite',
-  animationTimingFunction: 'ease-out',
-} as const;
-const release = {
-  animationName: { from: { opacity: 0.5, ...scale(1) }, to: { opacity: 0, ...scale(1.75) } },
-  animationDuration: 1000,
-  animationTimingFunction: 'ease-out',
-} as const;
-const shake = {
-  animationName: {
-    from: { transform: [{ translateX: 0 }] },
-    '20%': { transform: [{ translateX: -6 }] },
-    '45%': { transform: [{ translateX: 5 }] },
-    '70%': { transform: [{ translateX: -2 }] },
-    to: { transform: [{ translateX: 0 }] },
-  },
-  animationDuration: 300,
-} as const;
 export type Mode = 'idle' | 'listening' | 'working' | 'playing' | 'paused' | 'error';
-const icons = { idle: 'mic-outline', error: 'mic-off-outline', paused: 'play' } as const;
-const bars = [16, 29, 36, 25, 17].map((height, i) => ({
-  height,
-  movement: {
-    animationName: { from: { transform: [{ scaleY: 0.32 }] }, to: { transform: [{ scaleY: 1 }] } },
-    animationDuration: [370, 260, 410, 315, 385][i]!,
-    animationIterationCount: 'infinite',
-    animationDirection: 'alternate',
-    animationTimingFunction: 'ease-in-out',
-  } as const,
-}));
+const icons = {
+  idle: 'mic-outline',
+  error: 'mic-off-outline',
+  paused: 'play',
+  playing: 'pause',
+  working: 'ellipsis-horizontal',
+} as const;
+const bars = [12, 22, 30, 22, 12];
 
 const Artwork = memo(function Artwork({ animate }: { animate: boolean }) {
   return layers.map(({ source, still, motion }) => (
@@ -152,20 +85,19 @@ export const Halo = memo(function Halo({
   const { colors, theme } = useTheme();
   const { height, width } = useWindowDimensions();
   const size = compact
-    ? Math.min(138, width * 0.37, height * 0.19)
-    : Math.min(240, width * 0.55, height * 0.3);
+    ? Math.min(104, width * 0.31, height * 0.16)
+    : Math.min(208, width * 0.51, height * 0.27);
   const reduce = useReducedMotion();
-  const animate = active && !reduce;
   const thinking = mode === 'working';
-  const meter = mode === 'listening' || mode === 'playing';
-  const motion = thinking ? sweep : meter ? pulse : breathe;
+  const listening = mode === 'listening';
+  const animate = active && !reduce && (listening || thinking);
   const ink = theme === 'light' ? colors.background : colors.foreground;
-  const energy = useAnimatedStyle(() => ({ transform: [{ scale: 1 + level.get() * 0.09 }] }));
+  const energy = useAnimatedStyle(() => ({ transform: [{ scale: 1 + level.get() * 0.035 }] }));
   const amplitude = useAnimatedStyle(() => ({
     transform: [{ scaleY: mode === 'listening' && animate ? 0.55 + level.get() * 0.85 : 1 }],
   }));
   return (
-    <View style={[styles.stage, { height: size * 1.42 }]}>
+    <View style={[styles.stage, { height: size * (compact ? 1.18 : 1.32) }]}>
       <PressableScale
         disabled={!onPress}
         onPress={onPress}
@@ -173,21 +105,11 @@ export const Halo = memo(function Halo({
         accessibilityLabel={label}
         style={[styles.target, { width: size, height: size }]}
       >
-        <Animated.View
-          pointerEvents='none'
-          style={[styles.center, energy, animate && mode === 'error' && shake]}
-        >
-          <Animated.View
-            style={[
-              styles.art,
-              animate && mode !== 'error' && loops,
-              animate && mode !== 'error' && motion,
-            ]}
-          >
-            <Animated.View
+        <Animated.View pointerEvents='none' style={[styles.center, energy]}>
+          <View style={styles.art}>
+            <View
               style={[
                 styles.core,
-                animate && mode !== 'error' && turn,
                 {
                   backgroundColor: theme === 'light' ? colors.foreground : colors.background,
                   borderColor: colors.mutedForeground,
@@ -196,36 +118,17 @@ export const Halo = memo(function Halo({
               ]}
             >
               <OrbSurface thinking={thinking} muted={mode === 'error'} />
-            </Animated.View>
+            </View>
             {mode !== 'error' && <Artwork animate={animate} />}
-          </Animated.View>
-          {thinking &&
-            animate &&
-            [0, 750].map((delay) => (
-              <Animated.View
-                key={delay}
-                style={[
-                  styles.ring,
-                  { borderColor: voiceGlow.thinking[2] },
-                  ripple,
-                  { animationDelay: delay },
-                ]}
-              />
-            ))}
-          {mode === 'playing' && animate && (
-            <Animated.View style={[styles.ring, { borderColor: voiceGlow.live[1] }, release]} />
-          )}
-          {meter ? (
+          </View>
+          {listening ? (
             <Animated.View style={[styles.bars, amplitude]}>
-              {bars.map(({ height, movement }) => (
-                <Animated.View
-                  key={height}
-                  style={[styles.bar, { height, backgroundColor: ink }, animate && movement]}
-                />
+              {bars.map((height, index) => (
+                <View key={index} style={[styles.bar, { height, backgroundColor: ink }]} />
               ))}
             </Animated.View>
           ) : (
-            !thinking && <Ionicons name={icons[mode]} size={compact ? 26 : 36} color={ink} />
+            <Ionicons name={icons[mode]} size={compact ? 26 : 36} color={ink} />
           )}
         </Animated.View>
       </PressableScale>
@@ -244,14 +147,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   core: { width: '58%', height: '58%', borderRadius: 200 },
-  ring: {
-    position: 'absolute',
-    width: '100%',
-    height: '100%',
-    borderRadius: 200,
-    borderWidth: 2,
-    opacity: 0,
-  },
   bars: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   bar: { width: 5, borderRadius: 3 },
 });

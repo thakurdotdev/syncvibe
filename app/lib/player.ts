@@ -658,8 +658,11 @@ export const pauseRemotePlayback = () => {
 // ── Devices ─────────────────────────────────────────────────────────────────
 
 /** "Play here" or "play there". Starts playing if it was paused and you chose this phone. */
-export const transferTo = (deviceId: string) =>
-  send({ type: 'transfer', deviceId, playing: deviceId === session().deviceId });
+export const transferTo = (deviceId: string, options?: { resume?: boolean; quiet?: boolean }) =>
+  send(
+    { type: 'transfer', deviceId, playing: options?.resume ?? deviceId === session().deviceId },
+    { quiet: options?.quiet }
+  );
 
 // ── The connection ──────────────────────────────────────────────────────────
 
@@ -853,3 +856,27 @@ export const bindPlayerSocket = (newSocket: Socket) => {
     });
   };
 };
+
+// Voice edits need the acknowledgement. The normal button handlers are fire-and-forget.
+export async function editSharedQueue(
+  command:
+    | { type: 'add'; songs: Song[]; next: boolean }
+    | { type: 'remove' | 'reorder'; itemIds: string[] }
+) {
+  if (!session().live || inRoom()) throw new Error('The player changed. Check your queue.');
+  const reply = await send(command, { quiet: true });
+  if (!reply) throw new Error('No reply from the player. Check your queue before trying again.');
+  if (!reply.ok) throw new Error(reply.error || 'Couldn’t update the queue.');
+  if (command.type === 'add' && command.songs.length === 1 && reply.added !== 1)
+    throw new Error('The queue changed. Check the song before trying again.');
+}
+
+export async function playSharedPlaylist(songs: Song[], deviceId?: string) {
+  if (!session().live || inRoom()) throw new Error('Reconnect to your player first.');
+  const reply = await send(
+    { type: deviceId ? 'load-on-device' : 'load', songs, deviceId },
+    { quiet: true }
+  );
+  if (!reply?.ok)
+    throw new Error(reply?.error || 'Couldn’t confirm the playlist. Check your player.');
+}

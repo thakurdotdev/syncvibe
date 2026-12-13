@@ -102,6 +102,7 @@ const retireCurrent = (group: MusicGroup): void => {
 };
 
 const startItem = (io: Server, group: MusicGroup, item: QueueItem, action: string): void => {
+  const skipped = action === 'skip' ? group.current?.song : undefined;
   retireCurrent(group);
   const now = Date.now();
   item.status = 'playing';
@@ -119,8 +120,8 @@ const startItem = (io: Server, group: MusicGroup, item: QueueItem, action: strin
     addedBy: item.addedBy?.userName,
   });
   scheduleEnd(io, group);
-  // Based on the song just started, so what follows it sounds like it.
-  void ensureRecommendations(io, group);
+  if (group.assistantMix && skipped) refreshMix(io, group, skipped);
+  else void ensureRecommendations(io, group);
 };
 
 const stop = (io: Server, group: MusicGroup, action: string): void => {
@@ -187,6 +188,20 @@ export const startSeededRoom = (io: Server, group: MusicGroup): void => {
 
 // --- Autoplay ---
 
+// Coalesce membership changes during a lookup and discard its obsolete results.
+const changedMix = new WeakMap<MusicGroup, { skipped?: Record<string, unknown> }>();
+export function refreshMix(io: Server, group: MusicGroup, skipped?: Record<string, unknown>) {
+  if (!group.assistantMix || !group.settings.autoPlayRecommendations || !group.current) return;
+  changedMix.set(group, { skipped });
+  const picks = group.upcoming.filter((item) => !item.isAutoRecommended);
+  if (picks.length !== group.upcoming.length) {
+    group.upcoming = picks;
+    group.revs.queue++;
+    broadcastQueue(io, group, 'auto-recs');
+  }
+  void ensureRecommendations(io, group);
+}
+
 /**
  * Tops the queue up with songs like the one playing once it runs low. Returns whether any were
  * added.
@@ -205,17 +220,21 @@ export const ensureRecommendations = async (
     songIdOf(group.upcoming[group.upcoming.length - 1]?.song);
   if (!baseSongId) return false;
 
+  const update = changedMix.get(group);
+  changedMix.delete(group);
   group.isFetchingRecommendations = true;
   try {
     const queued = [group.current, ...group.upcoming]
       .map((item) => songIdOf(item?.song))
       .filter(Boolean);
-    const recs = await effects.recommend({
-      baseSongId,
-      limit: AUTO_RECOMMENDATIONS,
+    const options = {
       excludeSongIds: [...new Set([...queued, ...group.recentSongIds])],
       listenerIds: group.members.map((member) => Number(member.userId)).filter(Number.isInteger),
-    });
+    };
+    const recs = group.assistantMix
+      ? await effects.sharedMix({ ...options, limit: 2, skipped: update?.skipped })
+      : await effects.recommend({ ...options, baseSongId, limit: AUTO_RECOMMENDATIONS });
+    if (group.assistantMix && (changedMix.has(group) || !group.members.length)) return false;
     if (!isLive(group) || !group.settings.autoPlayRecommendations || !recs?.length) return false;
 
     const { added } = addSongs(group, recs, AUTOPLAY_MEMBER, { isAutoRecommended: true });
@@ -235,6 +254,8 @@ export const ensureRecommendations = async (
     return false;
   } finally {
     group.isFetchingRecommendations = false;
+    if (changedMix.has(group) && isLive(group) && group.members.length)
+      void ensureRecommendations(io, group, baseSongId);
   }
 };
 
@@ -256,6 +277,8 @@ export const advance = async (
 
   if (finished && group.upcoming.length === 0 && group.settings.autoPlayRecommendations) {
     group.advancing = true;
+    if (group.assistantMix && options.reason !== 'ended')
+      changedMix.set(group, { skipped: finished.song });
     try {
       await ensureRecommendations(io, group, songIdOf(finished.song));
     } finally {

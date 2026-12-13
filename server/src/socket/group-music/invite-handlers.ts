@@ -23,7 +23,10 @@ import { forgetFormer, formerOf, noteDeparture, settleRequest } from './former';
 import { handleMemberGone, metaChanged, transferHost } from './host';
 import { INVITE_TTL_MS, noteInvite, settleInvite } from './invites';
 import { touchRoom } from './room-store';
-import { seedRoom, startSeededRoom, type RoomSeed } from './engine';
+import { hostRequest } from '@/features/assistant/services/host.logic';
+import { openingSong } from '@/features/assistant/services/host.service';
+import { accessFor } from '@/features/assistant/services/access.service';
+import { refreshMix, seedRoom, startSeededRoom, type RoomSeed } from './engine';
 import { effects } from './effects';
 import { applySavedSettings } from './saved-room';
 import { sendPushNotification } from '../notification';
@@ -130,8 +133,10 @@ export const setupInviteHandlers = (io: Server, socket: Socket, userId?: string 
     if (group && inviteeId != null && settleInvite(group, inviteeId)) metaChanged(io, group);
   };
 
-  socket.on('create-music-group', async (data: CreateGroupSocketData) => {
+  const alreadyHosting = () => [...socket.rooms].some((room) => room.startsWith('music-group-'));
+  const create = async (data: CreateGroupSocketData, guests?: number[]) => {
     if (!isSelf(data?.createdBy)) return;
+    const startedAt = Date.now();
 
     const saved = data.savedRoomId
       ? await SavedRoom.findOne({
@@ -157,6 +162,7 @@ export const setupInviteHandlers = (io: Server, socket: Socket, userId?: string 
     }
 
     if (!allowCreate(String(userId))) {
+      if (guests) return { error: "You're starting rooms too often. Wait a few minutes." };
       socket.emit('error', { message: "You're starting rooms too often. Wait a few minutes." });
       return;
     }
@@ -168,6 +174,24 @@ export const setupInviteHandlers = (io: Server, socket: Socket, userId?: string 
       console.error('Failed to fetch plan limits:', err);
     }
 
+    if (guests) {
+      if (guests.length + 1 > (planLimits?.maxGroupMembers || 2))
+        return {
+          error:
+            'Your room limit is ' + (planLimits?.maxGroupMembers || 2) + ' people including you.',
+        };
+      const account = await User.findByPk(Number(userId), {
+        attributes: ['email', 'verified', 'isDeleted'],
+      });
+      if (!account || account.isDeleted || !(await accessFor(account)).allowed)
+        return { error: 'Assistant access unavailable.' };
+      const song = await openingSong(Number(userId), guests);
+      if (!song)
+        return {
+          error: 'Couldn’t prepare this guest list and mix. Check the names and try again.',
+        };
+      data.seed = { songs: [song], playing: true, positionMs: 0 };
+    }
     // Chosen after the waiting above, so two rooms opening together can't take the same code.
     const groupId = generateGroupId();
     const group = createGroupState({
@@ -203,6 +227,16 @@ export const setupInviteHandlers = (io: Server, socket: Socket, userId?: string 
       // How many of your songs came along, so the device can say if the room's limit left some out.
       const seeded = seed ? { count: seedRoom(group, seed, group.members[0]!) } : undefined;
 
+      if (guests) {
+        if (
+          Date.now() - startedAt > 15000 ||
+          !socket.connected ||
+          alreadyHosting() ||
+          !seeded?.count
+        )
+          return { error: 'Room state changed. Check your rooms.' };
+        group.assistantMix = true;
+      }
       musicGroups.set(groupId, group);
       effects.recordRoomCreated(group);
       touchRoom(group, 'core', 'queue');
@@ -212,6 +246,7 @@ export const setupInviteHandlers = (io: Server, socket: Socket, userId?: string 
       socket.data.deviceId = data.deviceId;
       socket.emit('group-created', {
         ...publicGroupOf(group),
+        ...(guests ? { assistantHosted: true } : {}),
         sync: joinPayloadOf(group).sync,
         ...(seeded ? { seeded } : {}),
       });
@@ -219,11 +254,13 @@ export const setupInviteHandlers = (io: Server, socket: Socket, userId?: string 
       startSeededRoom(io, group);
       // Marks the kept room as live now, so opening it again joins this one.
       if (saved) void effects.saveRoom(group, false);
+      return { groupId };
     } catch (err) {
       console.error('QR Code Generation Failed:', err);
       socket.emit('error', { message: 'QR Code generation failed' });
     }
-  });
+  };
+  socket.on('create-music-group', (data: CreateGroupSocketData) => create(data));
 
   /** Joining on purpose: by code, QR or invite. Takes the room over from your other devices. */
   const join = (data: JoinGroupSocketData): boolean => {
@@ -257,7 +294,10 @@ export const setupInviteHandlers = (io: Server, socket: Socket, userId?: string 
 
     trackUserGroup(data.userId, data.groupId);
     markMemberPresent(io, data.groupId, data.userId);
-    if (!existingMember) touchRoom(group, 'core');
+    if (!existingMember) {
+      touchRoom(group, 'core');
+      refreshMix(io, group);
+    }
     endInvite(data.groupId, data.userId);
 
     // Only to this device: sent to all of a user's devices, it pulled the others' screens and
@@ -333,6 +373,7 @@ export const setupInviteHandlers = (io: Server, socket: Socket, userId?: string 
       touchRoom(group, 'core');
       endInvite(data.groupId, data.userId);
 
+      if (existingMemberIndex === -1) refreshMix(io, group);
       socket.emit('group-rejoined', joinPayloadOf(group));
       tellMyRooms(io, data.userId);
     } else {
@@ -374,34 +415,37 @@ export const setupInviteHandlers = (io: Server, socket: Socket, userId?: string 
     }
   });
 
-  socket.on('send-group-invite', async (data: SendInviteSocketData) => {
+  const invite = async (data: SendInviteSocketData, batch = false) => {
+    const failed = (payload: { error: string }) => {
+      if (!batch) socket.emit('invite-error', payload);
+    };
     const { groupId, inviteeUserId } = data ?? {};
     const group = musicGroups.get(groupId);
 
     if (!group) {
-      socket.emit('invite-error', { error: 'Group not found' });
+      failed({ error: 'Group not found' });
       return;
     }
 
     const isMember = group.members.some((m) => String(m.userId) === String(userId));
     if (!isMember) {
-      socket.emit('invite-error', { error: 'You are not in this group' });
+      failed({ error: 'You are not in this group' });
       return;
     }
 
     const alreadyIn = group.members.some((m) => String(m.userId) === String(inviteeUserId));
     if (alreadyIn) {
-      socket.emit('invite-error', { error: 'User is already in the group' });
+      failed({ error: 'User is already in the group' });
       return;
     }
 
     if (group.members.length >= group.maxMembers) {
-      socket.emit('invite-error', { error: 'Group is full' });
+      failed({ error: 'Group is full' });
       return;
     }
 
     if (!allowInvite(String(userId))) {
-      socket.emit('invite-error', { error: "You're inviting too fast. Wait a moment." });
+      failed({ error: "You're inviting too fast. Wait a moment." });
       return;
     }
 
@@ -410,13 +454,13 @@ export const setupInviteHandlers = (io: Server, socket: Socket, userId?: string 
       User.findByPk(Number(id), { attributes: ['userid', 'name', 'profilepic'] }).catch(() => null);
     const [invitee, sender] = await Promise.all([account(inviteeUserId), account(userId)]);
     if (!invitee) {
-      socket.emit('invite-error', { error: 'User not found' });
+      failed({ error: 'User not found' });
       return;
     }
     // A block in chat covers rooms too: no invite either way. Whoever was blocked isn't told why.
     const block = await blockBetween(Number(userId), invitee.userid).catch(() => 'unknown');
     if (block) {
-      socket.emit('invite-error', {
+      failed({
         error:
           block === 'unknown'
             ? "Couldn't send the invite. Try again."
@@ -425,13 +469,25 @@ export const setupInviteHandlers = (io: Server, socket: Socket, userId?: string 
       return;
     }
 
+    if (
+      batch &&
+      (!socket.connected ||
+        musicGroups.get(groupId) !== group ||
+        !socket.rooms.has(roomOf(groupId)) ||
+        !isHost(group, userId) ||
+        findMember(group, inviteeUserId) ||
+        group.members.length >= group.maxMembers ||
+        group.removedIds.includes(String(inviteeUserId)))
+    )
+      return;
+
     // A host inviting someone they removed lets them back in; only the host, for a former co-host.
     if (group.removedIds.includes(String(inviteeUserId))) {
       const mayLetIn = formerOf(group, inviteeUserId)?.wasCoHost
         ? isHost(group, userId)
         : canManage(group, userId);
       if (!mayLetIn) {
-        socket.emit('invite-error', { error: 'Only a host can invite them back' });
+        failed({ error: 'Only a host can invite them back' });
         return;
       }
       group.removedIds = group.removedIds.filter((id) => id !== String(inviteeUserId));
@@ -484,6 +540,35 @@ export const setupInviteHandlers = (io: Server, socket: Socket, userId?: string 
       status: 'pending',
       expiresAt: new Date(invite.expiresAt),
     }).catch((err: Error) => console.error('Failed to persist invite:', err));
+    return true;
+  };
+  socket.on('send-group-invite', (data: SendInviteSocketData) => invite(data));
+
+  let hosting = false;
+  socket.on('assistant:host', async (input: unknown, reply: unknown) => {
+    if (typeof reply !== 'function' || userId == null) return;
+    const request = hostRequest(input, Number(userId));
+    if (!request || hosting || alreadyHosting())
+      return reply({ error: 'Check the guest list and leave any current room first.' });
+    hosting = true;
+    try {
+      const { name, deviceId, guestIds } = request;
+      const result = await create(
+        { name, deviceId, protocol: 2, createdBy: userId, userName: myProfile().userName },
+        guestIds
+      );
+      if (!result?.groupId)
+        return reply({ error: result?.error ?? 'Room creation failed. Check your rooms.' });
+      const groupId = result.groupId;
+      const outcomes = await Promise.all(
+        guestIds.map((inviteeUserId) => invite({ groupId, inviteeUserId }, true).catch(() => false))
+      );
+      reply({ groupId, failed: guestIds.filter((_, i) => !outcomes[i]) });
+    } catch {
+      reply({ error: 'Couldn’t confirm the room. Check your rooms before retrying.' });
+    } finally {
+      hosting = false;
+    }
   });
 
   socket.on('accept-group-invite', (data: AcceptInviteSocketData) => {

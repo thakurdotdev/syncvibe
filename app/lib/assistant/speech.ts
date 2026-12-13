@@ -1,5 +1,5 @@
 import { PermissionsAndroid, Platform } from 'react-native';
-import { voice } from '@/modules/assistant-voice';
+import { voice, type Recognition } from '@/modules/assistant-voice';
 
 // A route or deep link alone must never switch the microphone on.
 let requestedAt = 0;
@@ -20,14 +20,27 @@ export async function microphone() {
     throw new Error('Microphone access is off. Type a request or allow it in Android settings.');
 }
 
-export async function listen(locale: string, onPartial: (text: string) => void) {
+async function recognize<T>(onPartial: (text: string) => void, start: () => Promise<T>) {
   if (!voice) return null;
   const subscription = voice.addListener('partial', ({ text }) => onPartial(text));
   try {
-    return await voice.listen(locale);
+    return await start();
   } catch {
     throw new Error('Couldn’t hear that. Try again or type your request.');
   } finally {
     subscription.remove();
   }
+}
+
+// Recipient choices and confirmations always use the recognizer's first final result.
+export function listen(locale: string, onPartial: (text: string) => void) {
+  return recognize(onPartial, () => voice!.listen(locale));
+}
+
+export function listenForRequest(onPartial: (text: string) => void) {
+  return recognize<Recognition[] | null>(onPartial, async () => {
+    if (voice?.listenCandidates) return voice.listenCandidates();
+    const text = await voice?.listen('auto');
+    return text ? [{ text }] : null;
+  });
 }

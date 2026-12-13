@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { afterEach, beforeEach, mock, test } from 'node:test';
 import type { Server } from 'socket.io';
 import { runCommand, type RoomCommand } from './commands';
-import { seedRoom, startSeededRoom } from './engine';
+import { refreshMix, ensureRecommendations, seedRoom, startSeededRoom } from './engine';
 import { effects } from './effects';
 import { handleMemberGone } from './host';
 import { createGroupState, legacyRoomOf, musicGroups, syncRoomOf } from './state';
@@ -48,6 +48,7 @@ afterEach(() => {
   mock.timers.reset();
   musicGroups.clear();
   effects.recommend = async () => [];
+  effects.sharedMix = async () => [];
 });
 
 test('the timeline gives the same position to anyone who knows the time', () => {
@@ -431,4 +432,50 @@ test('approval: one person can only have a few songs waiting', async () => {
   assert.deepEqual(await cmd(2, { type: 'add-many', songs }), { ok: true, requestedCount: 5 });
   assert.equal((await cmd(2, { type: 'add', song: song('more') })).ok, false);
   assert.equal(group.requests.length, 5);
+});
+
+test('a guest arriving during a mix lookup discards stale picks and preserves requests', async () => {
+  const { group, io, cmd } = setup();
+  await cmd(1, { type: 'add', song: song('current') });
+  await cmd(2, { type: 'add', song: song('request') });
+  group.assistantMix = true;
+  group.settings.autoPlayRecommendations = true;
+  const listeners: number[][] = [];
+  effects.sharedMix = async ({ listenerIds }) => {
+    listeners.push(listenerIds);
+    return [song(listenerIds.length === 2 ? 'stale' : 'fresh')];
+  };
+  const pending = ensureRecommendations(io, group);
+  group.members.push({ userId: 3, userName: 'Jo' });
+  refreshMix(io, group);
+  assert.equal(await pending, false);
+  await Promise.resolve();
+  assert.deepEqual(listeners, [
+    [1, 2],
+    [1, 2, 3],
+  ]);
+  assert.deepEqual(
+    group.upcoming.map((i) => i.song.id),
+    ['request', 'fresh']
+  );
+});
+
+test('a skip replaces only future automatic songs and carries the previous song into ranking', async () => {
+  const { group, io, cmd } = setup();
+  await cmd(1, { type: 'add', song: song('current') });
+  group.assistantMix = true;
+  group.settings.autoPlayRecommendations = true;
+  const skips: unknown[] = [];
+  effects.sharedMix = async ({ skipped }) => {
+    skips.push(skipped?.id);
+    return skipped ? [song('replacement')] : [song('next'), song('old')];
+  };
+  await ensureRecommendations(io, group);
+  await cmd(1, { type: 'skip' });
+  assert.deepEqual(skips, [undefined, 'current']);
+  assert.equal(group.current?.song.id, 'next');
+  assert.deepEqual(
+    group.upcoming.map((i) => i.song.id),
+    ['replacement']
+  );
 });

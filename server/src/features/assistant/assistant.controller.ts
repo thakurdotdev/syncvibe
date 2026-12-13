@@ -4,8 +4,11 @@ import { boundedInt } from '@/utils/helpers';
 import { privateRequest } from './services/privacy.logic';
 import { catalogRanker } from './services/ranking.service';
 import { planMusic } from './services/planner.service';
+import { saveSelection } from './services/playlist.service';
+import { sequenceSelection } from './services/sequence.logic';
+import { refineSelection } from './services/refine.logic';
 import { resolveMusic } from './services/resolve.logic';
-import { searchAssistantCatalog, musicSelector } from './services/select.service';
+import { searchAssistantCatalog, musicSelector, selectRoutine } from './services/select.service';
 import type { RequestHandler } from 'express';
 import { accessFor, setAccess } from './services/access.service';
 
@@ -35,6 +38,18 @@ export const requireAccess: RequestHandler = async (req, res, next) => {
   next();
 };
 
+function titleAlternatives(value: unknown): string[] {
+  if (!Array.isArray(value) || value.length > 4) return [];
+  return value.filter(
+    (title): title is string =>
+      typeof title === 'string' &&
+      title.length >= 7 &&
+      title.length <= 80 &&
+      /^[\p{L}\p{M} '’-]+$/u.test(title) &&
+      !privateRequest(title)
+  );
+}
+
 export const music: RequestHandler = async (req, res) => {
   res.set('Cache-Control', 'private, no-store');
   const text = req.body?.text;
@@ -46,13 +61,86 @@ export const music: RequestHandler = async (req, res) => {
     const ai = req.body?.useAI === true && Boolean(process.env.GROQ_API_KEY);
     const result = await (ai ? planMusic : resolveMusic)(
       text,
-      musicSelector(req.user!.userid, ai ? catalogRanker(AbortSignal.timeout(7200)) : undefined)
+      musicSelector(
+        req.user!.userid,
+        ai ? catalogRanker(AbortSignal.timeout(7200)) : undefined,
+        titleAlternatives(req.body.titleAlternatives)
+      )
     );
     if (!result) {
       res.status(422).json({ message: 'Try a song title, artist or mood.' });
       return;
     }
     res.json(result);
+  } catch {
+    res.status(503).json({ message: 'Music search is unavailable. Try again shortly.' });
+  }
+};
+
+export const routine: RequestHandler = async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  try {
+    const result = await selectRoutine(req.user!.userid, req.body?.filters);
+    if (!result) {
+      res.status(422).json({ message: 'Invalid routine filters.' });
+      return;
+    }
+    res.json(result);
+  } catch {
+    res.status(503).json({ message: 'Routine music unavailable.' });
+  }
+};
+
+export const mix: RequestHandler = async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  const filters = sequenceSelection(req.body?.description);
+  if (!filters) {
+    res.status(422).json({ message: 'Unsupported music selection.' });
+    return;
+  }
+  try {
+    const songs = await musicSelector(req.user!.userid)(
+      filters,
+      filters.artists.length ? 'exactArtist' : undefined,
+      [],
+      true
+    );
+    res.json({ filters, songs });
+  } catch {
+    res.status(503).json({ message: 'Music search is unavailable.' });
+  }
+};
+
+export const saveMix: RequestHandler = async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  try {
+    const saved = await saveSelection(req.user!.userid, req.body);
+    if (!saved) {
+      res.status(422).json({ message: 'Could not save this selection.' });
+      return;
+    }
+    res.json(saved);
+  } catch {
+    res.status(503).json({ message: 'Playlist save unavailable.' });
+  }
+};
+
+export const refine: RequestHandler = async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  const filters = refineSelection(req.body?.filters, req.body?.change);
+  if (!filters) {
+    res.status(422).json({ message: 'Unsupported selection change.' });
+    return;
+  }
+  try {
+    const select = musicSelector(req.user!.userid);
+    const songs = await select(
+      filters,
+      filters.artists.length ? 'exactArtist' : undefined,
+      [],
+      req.body.change.field === 'artist'
+    );
+    res.json({ filters, songs });
   } catch {
     res.status(503).json({ message: 'Music search is unavailable. Try again shortly.' });
   }
@@ -95,11 +183,13 @@ export const plan: RequestHandler = async (req, res) => {
   res.once('close', () => controller.abort());
   const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]);
   try {
+    const titles = titleAlternatives(req.body.titleAlternatives);
     const result = await assistantPlan(
       text,
-      musicSelector(req.user!.userid, catalogRanker(signal)),
+      musicSelector(req.user!.userid, catalogRanker(signal), titles),
       signal,
-      () => listSavedRooms(req.user!.userid)
+      () => listSavedRooms(req.user!.userid),
+      musicSelector(req.user!.userid, undefined, titles)
     );
     if (!result) {
       res.status(422).json({ message: 'No matching action or music.' });

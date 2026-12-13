@@ -6,13 +6,13 @@ import { withTools } from './catalog.mcp';
 import { complete } from './groq.service';
 import { validateSelection, type Selection } from './music.logic';
 import { privateRequest } from './privacy.logic';
-import { artistName } from './resolve.logic';
+import { artistName, resolveMusic } from './resolve.logic';
 
 type RoomSummary = { id: number; name: string; songCount: number };
 type Song = Record<string, unknown>;
 type Select = (filters: Selection, match?: 'exactArtist') => Promise<Song[]>;
 type Plan =
-  | { kind: 'music'; filters: Selection; songs: Song[]; preview: boolean }
+  | { kind: 'music'; filters: Selection; songs: Song[]; preview: boolean; playRequested?: boolean }
   | { kind: 'create_room'; name?: string; songs: Song[] }
   | { kind: 'saved_rooms'; rooms: RoomSummary[] }
   | { kind: 'invite' | 'cohost'; person: string }
@@ -58,7 +58,7 @@ function tool(
 const tools = [
   tool(
     'search_music',
-    'Play or find songs for the listener, including liked songs, artist mixes, mood requests and recommendations. Set play=true for listening and false for browsing. Supply playlist only to draft a new playlist.',
+    'Play or find songs for the listener, including liked songs, artist mixes, mood requests and recommendations. Set play=true for listening and false for browsing. Supply playlist only to create a new playlist. For create-and-play requests include both playlist and play=true.',
     { music, play: { type: 'boolean' }, playlist: field },
     ['music', 'play']
   ),
@@ -108,7 +108,8 @@ export async function assistantPlan(
   text: string,
   select: Select,
   signal: AbortSignal,
-  savedRooms: () => Promise<RoomSummary[]>
+  savedRooms: () => Promise<RoomSummary[]>,
+  fallbackSelect: Select = select
 ): Promise<Plan | null> {
   if (!text.trim() || text.length > 300 || privateRequest(text, true) || signal.aborted)
     return null;
@@ -180,7 +181,13 @@ export async function assistantPlan(
         plan =
           name === 'create_room'
             ? { kind: name, name: roomName, songs }
-            : { kind: 'music', songs, filters, preview: args.play !== true || !!filters.playlist };
+            : {
+                kind: 'music',
+                songs,
+                filters,
+                preview: args.play !== true || !!filters.playlist,
+                ...(filters.playlist && args.play === true ? { playRequested: true } : {}),
+              };
         break;
       }
       default:
@@ -201,8 +208,21 @@ export async function assistantPlan(
           { role: 'user', content: text },
         ],
       },
-      signal
-    );
+      AbortSignal.any([signal, AbortSignal.timeout(5500)])
+    ).catch(() => null);
+    // Reserve time for a catalog lookup on provider failure. Never reinterpret an abstention.
+    if (
+      !choice &&
+      !signal.aborted &&
+      /^play [\p{L}\p{M}\p{N} '’.-]+$/iu.test(text.trim()) &&
+      !/\b(?:no|not|never|don['’]?t|without|unless|if|instead|later|nahi|mat|except|and|then|aur|send|share|invite|room|playlist|timer|pause|skip|next|previous|stop|volume|cancel|cohost)\b|मत|भेज|और/iu.test(
+        text
+      )
+    ) {
+      const result = await resolveMusic(text, fallbackSelect);
+      if (result?.songs.length && !result.filters.playlist && !signal.aborted)
+        return { kind: 'music' as const, ...result, preview: false };
+    }
     const calls = choice?.message?.tool_calls;
     if (signal.aborted || choice?.finish_reason !== 'tool_calls' || calls?.length !== 1)
       return null;

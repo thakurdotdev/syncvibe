@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { SettingsGroup, SettingsRow } from '@/components/profile/SettingsGroup';
 import { RoomPreview } from '@/components/assistant/RoomPreview';
 import SwipeableModal from '@/components/SwipeableModal';
 import { SheetLayout } from '@/components/security/SheetLayout';
@@ -48,13 +49,14 @@ export default function AssistantScreen() {
       return current.isSuccess && current.data.allowed;
     }
   );
-  const { plan, busy, typing, edit, run } = assistant;
+  const { plan, busy, typing, edit, run, showReview } = assistant;
   const mode = useVoiceMode(assistant);
-  const level = useVoiceLevel(allowed && !typing && assistant.visible && mode === 'listening');
+  const listening = allowed && !typing && assistant.visible && !info && mode === 'listening';
+  const level = useVoiceLevel(listening);
   const fullScreen =
     allowed &&
     !typing &&
-    (!plan || busy || (plan.kind === 'music' && plan.songs.length === 1 && !plan.filters.playlist));
+    (!showReview || (plan?.kind === 'music' && plan.songs.length === 1 && !plan.filters.playlist));
   const playback = (index?: number) => {
     if (plan?.kind !== 'music') return;
     const current = usePlayerStore.getState().currentSong?.id;
@@ -74,9 +76,9 @@ export default function AssistantScreen() {
   };
   return (
     <View style={[styles.flex, { backgroundColor: colors.background }]}>
-      {allowed && !typing && <VoiceAura level={level} mode={mode} active={assistant.visible} />}
+      {allowed && !typing && <VoiceAura listening={listening} />}
       <StackHeader
-        title={!allowed ? 'Ask SyncVibe' : undefined}
+        title={!allowed || typing ? 'Ask SyncVibe' : undefined}
         right={
           busy ? (
             <HeaderOrb label='Cancel request' icon='close' onPress={assistant.cancel} />
@@ -93,7 +95,7 @@ export default function AssistantScreen() {
         }
       />
       {typing && allowed ? (
-        <RequestComposer assistant={assistant} agent={agent} level={level} />
+        <RequestComposer assistant={assistant} agent={agent} />
       ) : (
         <KeyboardAwareScrollView
           keyboardShouldPersistTaps='handled'
@@ -117,11 +119,43 @@ export default function AssistantScreen() {
                 mode={mode}
                 onToggle={() => playback()}
               />
-              {!busy && (
-                <>
-                  {plan && plan.kind !== 'music' && plan.kind !== 'draft' && (
-                    <RoomPreview plan={plan} assistant={assistant} />
+              {showReview && (
+                <View
+                  pointerEvents={busy ? 'none' : 'auto'}
+                  importantForAccessibility={busy ? 'no-hide-descendants' : 'auto'}
+                >
+                  {plan?.kind === 'playlist_choice' && (
+                    <SettingsGroup
+                      card
+                      title={
+                        plan.request.action === 'queue'
+                          ? 'Add to queue'
+                          : plan.request.action === 'shuffle'
+                            ? 'Shuffle playlist'
+                            : 'Play playlist'
+                      }
+                    >
+                      {plan.matches.map((item, index) => (
+                        <SettingsRow
+                          key={item.id}
+                          icon='music'
+                          label={index + 1 + '. ' + item.name}
+                          detail={[
+                            item.songCount + (item.songCount === 1 ? ' song' : ' songs'),
+                            item.previewSongs?.[0]?.name,
+                            new Date(item.createdat).toLocaleDateString(),
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                          onPress={() => assistant.choosePlaylist(plan, item.id)}
+                        />
+                      ))}
+                    </SettingsGroup>
                   )}
+                  {plan &&
+                    plan.kind !== 'playlist_choice' &&
+                    plan.kind !== 'music' &&
+                    plan.kind !== 'draft' && <RoomPreview plan={plan} assistant={assistant} />}
                   {plan?.kind === 'draft' && (
                     <MessagePreview
                       draft={plan}
@@ -142,16 +176,17 @@ export default function AssistantScreen() {
                       onAsk={assistant.speak}
                       onSave={(name, alsoPlay) =>
                         void run(async (active) => {
-                          await save(name, plan.songs);
+                          await save(name, plan.songs, active);
                           if (!active()) return;
                           edit('');
+                          assistant.rememberMusic(plan, alsoPlay, name);
                           assistant.complete('Saved ' + name);
                           if (alsoPlay) play(plan.songs);
                         }, 'saving')
                       }
                     />
                   )}
-                </>
+                </View>
               )}
             </>
           )}
@@ -166,7 +201,9 @@ export default function AssistantScreen() {
           icon='shield'
           title='Voice and privacy'
           description={[
-            'Your phone may process speech online. Compatible phones switch between English and Hindi. Messages are reviewed before sending.',
+            'Your phone may process speech online. Compatible phones switch between English and Hindi. Clear spoken greetings and short phrases like “Send hello to Chandan Thakur” can send immediately to the most recent chat with that exact full name if you’ve messaged them in the past 30 days. Other messages go through review.',
+            'This screen remembers your last music selection for five minutes. Say “start over” to clear it. Leaving the screen or putting the app in the background clears it too.',
+            'Named routines keep music filters and an optional sleep timer on this phone for your account. Say “Remember this as my driving routine”, “Driving mode” or “Forget my driving routine”.',
             agent
               ? 'AI assistant actions are on. Full spoken and typed requests, including names and message drafts, can go to Groq. Avoid including private details.'
               : access.data?.aiAvailable

@@ -36,6 +36,13 @@ class AssistantVoiceModule : Module() {
       }
     }.runOnQueue(Queues.MAIN)
 
+    AsyncFunction("listenCandidates") { promise: Promise ->
+      begin(promise) {
+        val language = if (Locale.getDefault().language == "hi") "hi-IN" else "en-IN"
+        listen(language, promise, Build.VERSION.SDK_INT >= 34, true)
+      }
+    }.runOnQueue(Queues.MAIN)
+
     AsyncFunction("speak") { text: String, locale: String, promise: Promise ->
       begin(promise) { speak(text, locale, promise) }
     }.runOnQueue(Queues.MAIN)
@@ -62,7 +69,7 @@ class AssistantVoiceModule : Module() {
     }
   }
 
-  private fun finish(result: String?, error: String? = null) {
+  private fun finish(result: Any?, error: String? = null) {
     val promise = pending ?: return
     pending = null
     main.removeCallbacks(timeout)
@@ -73,7 +80,7 @@ class AssistantVoiceModule : Module() {
     if (error != null) promise.reject("ERR_VOICE", error, null) else promise.resolve(result)
   }
 
-  private fun listen(locale: String, promise: Promise, switching: Boolean) {
+  private fun listen(locale: String, promise: Promise, switching: Boolean, candidates: Boolean = false) {
     val context = requireNotNull(appContext.reactContext)
     check(SpeechRecognizer.isRecognitionAvailable(context))
     val engine = SpeechRecognizer.createSpeechRecognizer(context)
@@ -96,7 +103,14 @@ class AssistantVoiceModule : Module() {
       override fun onResults(data: Bundle?) {
         if (pending !== promise || recognizer !== engine) return
         val text = best(data)
-        if (text.isNullOrBlank()) finish(null, "No speech") else finish(text)
+        if (text.isNullOrBlank()) return finish(null, "No speech")
+        if (!candidates) return finish(text)
+        val scores = data?.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES)
+        val results = data?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
+        finish(results.take(5).mapIndexed { index, value ->
+          val score = scores?.getOrNull(index)?.takeIf { it in 0f..1f }
+          mapOf("text" to value.trim(), "confidence" to score?.toDouble())
+        })
       }
 
       override fun onError(error: Int) {
@@ -110,7 +124,7 @@ class AssistantVoiceModule : Module() {
           main.post {
             if (pending !== promise) return@post
             try {
-              listen(locale, promise, false)
+              listen(locale, promise, false, candidates)
             } catch (_: Exception) {
               finish(null, "Speech unavailable")
             }
@@ -137,6 +151,7 @@ class AssistantVoiceModule : Module() {
       putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
       putExtra(RecognizerIntent.EXTRA_LANGUAGE, locale)
       putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+      if (candidates) putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
       if (switching && Build.VERSION.SDK_INT >= 34) {
         val languages = arrayListOf("en-IN", "hi-IN")
         putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_SWITCH, RecognizerIntent.LANGUAGE_SWITCH_BALANCED)

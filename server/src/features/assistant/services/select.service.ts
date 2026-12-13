@@ -8,7 +8,8 @@ import { normalize, cleanTitle } from '../../music/services/play-next.scoring';
 import { artistIdsOf, withoutBlockedArtists } from '../../music/services/artist-block.logic';
 import { engagement, artistWeights } from '../../music/services/recommendation.scoring';
 import { interleave } from './mix.logic';
-import type { Selection } from './music.logic';
+import { validateSelection, type Selection } from './music.logic';
+import { privateRequest } from './privacy.logic';
 import {
   searchCatalog,
   catalogMatch,
@@ -38,7 +39,7 @@ function hasPerformer(song: SongData, artist: string) {
 }
 
 // Artist, title and spelling attempts share one profile, scoped to this request.
-export function musicSelector(userId: number, rank?: Rank) {
+export function musicSelector(userId: number, rank?: Rank, alternatives: readonly string[] = []) {
   let profile: ReturnType<typeof loadProfile> | undefined;
   const getProfile = () => (profile ??= loadProfile(userId));
   let hadTitleCandidates = false;
@@ -46,11 +47,16 @@ export function musicSelector(userId: number, rank?: Rank) {
     hadTitleCandidates = true;
     return rank ? rank(songs, intent) : null;
   };
-  return async (filters: Selection, match?: 'exactArtist', hints: string[] = []) => {
+  return async (
+    filters: Selection,
+    match?: 'exactArtist',
+    hints: string[] = [],
+    requireEveryArtist = false
+  ) => {
     // Don't reinterpret an ambiguous or declined title as an artist credit.
     if (match === 'exactArtist' && hadTitleCandidates) return [];
     if (filters.title || filters.personal)
-      return selectMusic(userId, filters, match, getProfile, rankTitle);
+      return selectMusic(userId, filters, match, getProfile, rankTitle, alternatives);
     const rerank = rank && hints.length > 0;
     const limit = rerank ? Math.max(10, filters.limit) : filters.limit;
     const artists = [...new Set(filters.artists)];
@@ -64,6 +70,7 @@ export function musicSelector(userId: number, rank?: Rank) {
         )
       )
     );
+    if (requireEveryArtist && groups.some((group) => !group.length)) return [];
     if (rerank) return rankMix(groups, filters.limit, hints, rank);
     return interleave(groups, filters.limit, (song) =>
       cleanTitle(String(song.name ?? song.title ?? ''))
@@ -71,14 +78,45 @@ export function musicSelector(userId: number, rank?: Rank) {
   };
 }
 
-export async function selectMusic(
-  userId: number,
-  filters: Selection,
-  match?: 'exactArtist',
-  getProfile = () => loadProfile(userId),
-  rank?: Rank
-): Promise<SongData[]> {
-  if (filters.personal) return (await getRecommendationsForUser(userId, filters.limit)).songs;
+// Routines reselect against today's listener profile. Never replay stored song data or writes.
+export async function selectRoutine(userId: number, input: unknown) {
+  const filters = validateSelection(input);
+  if (
+    !filters ||
+    filters.playlist ||
+    [...filters.artists, filters.album, filters.title].some(
+      (value) => value && privateRequest(value)
+    )
+  )
+    return null;
+  if (!filters.personal) {
+    const songs = await musicSelector(userId)(
+      filters,
+      filters.artists.length && !filters.title ? 'exactArtist' : undefined,
+      [],
+      true
+    );
+    return { filters, songs };
+  }
+  const [pool, dislikes] = await Promise.all([
+    getRecommendationsForUser(userId, filters.limit),
+    getDislikes(userId),
+  ]);
+  const songs = withoutBlockedArtists(pool.songs, dislikes.artistIds).filter(
+    (song) =>
+      song.id &&
+      !dislikes.songIds.has(String(song.id)) &&
+      !dislikes.titles.has(cleanTitle(String(song.name ?? song.title ?? '')))
+  );
+  if (songs.length) return { filters, songs };
+  // Listeners without enough seeds still get taste-ranked, playable catalog tracks.
+  return {
+    filters,
+    songs: await selectMusic(userId, { artists: [], limit: filters.limit }),
+  };
+}
+
+function readCatalog(userId: number | null, filters: Selection, match?: 'exactArtist') {
   const mood = filters.mood && moodByKey(filters.mood);
   // Apply catalog constraints before the popularity cutoff.
   const conditions = [`s."songData" #>> '{download_url,0,link}' IS NOT NULL`];
@@ -142,7 +180,24 @@ export async function selectMusic(
         },
       }
     );
-  const [rows, profile] = await Promise.all([title ? withTrigrams(read) : read(), getProfile()]);
+  return title ? withTrigrams(read) : read();
+}
+
+export async function roomCatalog() {
+  const rows = await readCatalog(null, { artists: [], limit: 300 });
+  return rows.map((row) => row.songData);
+}
+
+export async function selectMusic(
+  userId: number,
+  filters: Selection,
+  match?: 'exactArtist',
+  getProfile = () => loadProfile(userId),
+  rank?: Rank,
+  alternatives: readonly string[] = []
+): Promise<SongData[]> {
+  if (filters.personal) return (await getRecommendationsForUser(userId, filters.limit)).songs;
+  const [rows, profile] = await Promise.all([readCatalog(userId, filters, match), getProfile()]);
   const cutoff = Date.now() - (filters.excludeRecentDays ?? 3) * 86400000;
   const recent = new Set(
     profile.listens
@@ -210,7 +265,14 @@ export async function selectMusic(
         .map((item) => [item.songId, engagement(item)])
     );
     return (
-      await chooseTitle(filters.title, eligible, rank, preference, filters.artists.length > 0)
+      await chooseTitle(
+        filters.title,
+        eligible,
+        rank,
+        preference,
+        filters.artists.length > 0,
+        alternatives
+      )
     ).slice(0, filters.limit);
   }
   return eligible.slice(0, filters.limit);

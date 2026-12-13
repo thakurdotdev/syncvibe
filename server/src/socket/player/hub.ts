@@ -417,6 +417,17 @@ export const runCommand = async (
       return started(io, session, moved, playItem(session, itemId, now));
     }
 
+    // Choose the destination and load in one revision. A transfer first would start the old track.
+    case 'load-on-device': {
+      const target = command.deviceId ? devicesOf(userId).get(command.deviceId) : undefined;
+      if (!target) return fail('offline-device');
+      if (!Array.isArray(command.songs)) return fail('invalid');
+      const change = load(session, command.songs, {}, now);
+      if (typeof change === 'string') return fail(change);
+      session.active = deviceInfo(target);
+      return done(io, session, change);
+    }
+
     case 'load': {
       const songs = Array.isArray(command.songs) ? command.songs : [command.song];
       if (!songs.some(isSong)) return fail('invalid');

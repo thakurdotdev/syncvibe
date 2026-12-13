@@ -1,89 +1,110 @@
 import Feather from '@expo/vector-icons/Feather';
-import { useEffect, useRef } from 'react';
-import { ScrollView, StyleSheet, Text, type TextInput, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  ScrollView,
+  StyleSheet,
+  Text,
+  type TextInput,
+  View,
+} from 'react-native';
 import { KeyboardAvoidingView, useKeyboardState } from 'react-native-keyboard-controller';
-import type { SharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Input } from '@/components/ui/input';
 import PressableScale from '@/components/ui/PressableScale';
 import { useTheme } from '@/context/ThemeContext';
 import type { useAssistant } from '@/lib/assistant/useAssistant';
 import { typography } from '@/theme/typography';
-import { Halo } from './Halo';
+import { usePlayerSessionStore } from '@/stores/playerSessionStore';
 
 export function RequestComposer({
   assistant,
   agent,
-  level,
 }: {
   assistant: ReturnType<typeof useAssistant>;
   agent: boolean;
-  level: SharedValue<number>;
 }) {
   const { colors } = useTheme();
   const input = useRef<TextInput>(null);
-  // The keyboard button opens this view. Wait for the native field to mount.
+  // Focus after the user switches to typing and the native field has mounted.
   useEffect(() => {
     const frame = requestAnimationFrame(() => input.current?.focus());
     return () => cancelAnimationFrame(frame);
   }, []);
+  const [expanded, setExpanded] = useState(false);
   const { bottom } = useSafeAreaInsets();
   const keyboard = useKeyboardState((state) => state.isVisible);
   const { text, edit, submit, busy, error } = assistant;
   const canSubmit = !!text.trim() && !busy;
+  const twoDevices = usePlayerSessionStore(
+    (s) => s.live && s.devices.length === 2 && !!s.playback?.itemId
+  );
   const suggestions: { icon: keyof typeof Feather.glyphMap; text: string }[] = [
     { icon: 'music', text: 'Play romantic Hindi songs' },
+    ...(twoDevices ? [{ icon: 'monitor' as const, text: 'Play on the other device' }] : []),
+    { icon: 'list', text: 'Play Sanam Re next' },
+    { icon: 'moon', text: 'Night mode for 30 minutes' },
     agent
-      ? { icon: 'users', text: 'Start a room called Late Night' }
+      ? {
+          icon: 'users',
+          text: 'Start a Friday Night room, invite Pankaj and Rahul, and play music we all enjoy',
+        }
       : { icon: 'headphones', text: 'Play my recommendations' },
-    { icon: 'moon', text: 'Set a sleep timer for 30 minutes' },
+    { icon: 'activity', text: 'Gym mode' },
+    { icon: 'list', text: 'List my routines' },
   ];
 
   return (
     <KeyboardAvoidingView behavior='padding' automaticOffset style={styles.flex}>
       <ScrollView keyboardShouldPersistTaps='handled' contentContainerStyle={styles.content}>
-        <View style={styles.intro}>
-          {!keyboard && (
-            <Halo
-              compact
-              mode='idle'
-              active={assistant.visible}
-              level={level}
-              label='Start listening'
-              onPress={assistant.speak}
-            />
-          )}
-          <Text
-            accessibilityRole='header'
-            style={[typography.displayLg, styles.title, { color: colors.foreground }]}
-          >
-            How can I help?
-          </Text>
-        </View>
-        <View style={styles.suggestions}>
-          {suggestions.map((item) => (
-            <PressableScale
-              key={item.text}
-              accessibilityRole='button'
-              accessibilityLabel={item.text}
-              accessibilityHint='Fill the request field'
-              disabled={busy}
-              style={styles.example}
-              onPress={() => {
-                edit(item.text);
-                input.current?.focus();
-              }}
+        {!text.trim() && (
+          <View style={styles.suggestions}>
+            <Text
+              accessibilityRole='header'
+              style={[typography.labelSm, styles.title, { color: colors.mutedForeground }]}
             >
-              <View style={[styles.icon, { backgroundColor: colors.card }]}>
-                <Feather name={item.icon} size={17} color={colors.foreground} />
-              </View>
-              <Text style={[styles.flex, typography.bodyMd, { color: colors.foreground }]}>
-                {item.text}
+              Try asking
+            </Text>
+            {(expanded ? suggestions : suggestions.slice(0, 3)).map((item) => (
+              <PressableScale
+                key={item.text}
+                accessibilityRole='button'
+                accessibilityLabel={item.text}
+                accessibilityHint='Fill the request field'
+                disabled={busy}
+                style={styles.example}
+                onPress={() => {
+                  edit(item.text);
+                  input.current?.focus();
+                }}
+              >
+                <View style={[styles.icon, { backgroundColor: colors.card }]}>
+                  <Feather name={item.icon} size={17} color={colors.foreground} />
+                </View>
+                <Text style={[styles.flex, typography.bodyMd, { color: colors.foreground }]}>
+                  {item.text}
+                </Text>
+                <Feather name='arrow-down-left' size={16} color={colors.mutedForeground} />
+              </PressableScale>
+            ))}
+            <PressableScale
+              accessibilityRole='button'
+              accessibilityState={{ expanded }}
+              disabled={busy}
+              onPress={() => setExpanded((value) => !value)}
+              style={styles.more}
+            >
+              <Text style={[typography.bodyMd, { color: colors.mutedForeground }]}>
+                {expanded ? 'Show less' : 'More examples'}
               </Text>
-              <Feather name='arrow-down-left' size={16} color={colors.mutedForeground} />
+              <Feather
+                name={expanded ? 'chevron-up' : 'chevron-down'}
+                size={16}
+                color={colors.mutedForeground}
+              />
             </PressableScale>
-          ))}
-        </View>
+          </View>
+        )}
       </ScrollView>
       <View style={[styles.footer, { paddingBottom: keyboard ? 10 : Math.max(bottom, 12) }]}>
         {!!error && (
@@ -114,17 +135,21 @@ export function RequestComposer({
           />
           <PressableScale
             accessibilityRole='button'
-            accessibilityLabel='Send request'
-            accessibilityState={{ disabled: !canSubmit }}
+            accessibilityLabel={busy ? 'Checking request' : 'Send request'}
+            accessibilityState={{ disabled: !canSubmit, busy }}
             disabled={!canSubmit}
             onPress={submit}
             style={[styles.send, { backgroundColor: canSubmit ? colors.primary : colors.raised }]}
           >
-            <Feather
-              name='arrow-up'
-              size={21}
-              color={canSubmit ? colors.primaryForeground : colors.mutedForeground}
-            />
+            {busy ? (
+              <ActivityIndicator size='small' color={colors.mutedForeground} />
+            ) : (
+              <Feather
+                name='arrow-up'
+                size={21}
+                color={canSubmit ? colors.primaryForeground : colors.mutedForeground}
+              />
+            )}
           </PressableScale>
         </View>
       </View>
@@ -134,9 +159,21 @@ export function RequestComposer({
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  content: { flexGrow: 1, paddingHorizontal: 24, paddingTop: 12, paddingBottom: 14, gap: 24 },
-  intro: { flexGrow: 1, alignItems: 'center', justifyContent: 'center' },
-  title: { textAlign: 'center' },
+  content: {
+    flexGrow: 1,
+    paddingHorizontal: 24,
+    paddingTop: 12,
+    paddingBottom: 14,
+    justifyContent: 'flex-end',
+  },
+  more: {
+    flexDirection: 'row',
+    gap: 6,
+    alignItems: 'center',
+    minHeight: 48,
+    alignSelf: 'flex-start',
+  },
+  title: { marginBottom: 8 },
   suggestions: { alignSelf: 'center', width: '100%', maxWidth: 520, gap: 4 },
   example: {
     flexDirection: 'row',
