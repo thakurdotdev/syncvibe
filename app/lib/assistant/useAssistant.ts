@@ -2,6 +2,8 @@ import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { AppState, Keyboard } from 'react-native';
 import { useFocusEffect, useIsFocused } from 'expo-router';
 import axios from 'axios';
+import { useGroupSessionStore } from '@/stores/groupMusic/groupSessionStore';
+import { usePlayerStore } from '@/stores/playerStore';
 import { voice } from '@/modules/assistant-voice';
 import { clearSleepTimer, setSleepTimerMinutes } from '@/stores/sleepTimerStore';
 import {
@@ -13,6 +15,7 @@ import {
   save,
   type Draft,
   type Music,
+  type RoomReview,
 } from './actions';
 import { autoPlaylist, privateInput } from './commands';
 import { reviewDraft } from './recipients';
@@ -26,7 +29,7 @@ function requestError(status?: number) {
     case 404:
       return 'No match found. Check the name.';
     case 422:
-      return 'Try a song title, artist or mood.';
+      return 'No matching action or music. Try rephrasing your request.';
     case 429:
       return 'Too many requests. Try again in a minute.';
     default:
@@ -54,6 +57,7 @@ export function useAssistant(
   userId: number | string | undefined,
   allowed: boolean,
   aiAvailable: boolean,
+  agentEnabled: boolean,
   verify: () => Promise<boolean>
 ) {
   const focused = useIsFocused();
@@ -62,7 +66,7 @@ export function useAssistant(
   const [text, setText] = useState('');
   const [answer, setAnswer] = useState('');
   const [error, setError] = useState('');
-  const [plan, setPlan] = useState<Music | Draft | null>(null);
+  const [plan, setPlan] = useState<Music | Draft | RoomReview | null>(null);
   const [typing, setTyping] = useState(false);
   const pending = useRef<AbortController | null>(null);
 
@@ -176,7 +180,13 @@ export function useAssistant(
   async function execute(request: string, spoken: boolean, active: Active) {
     setPhase('thinking');
     if (!pending.current) return;
-    const result = await prepare(request, aiAvailable, userId!, pending.current.signal);
+    const result = await prepare(
+      request,
+      aiAvailable,
+      userId!,
+      pending.current.signal,
+      agentEnabled
+    );
     if (!active()) return;
     if (result.kind === 'timer') {
       if (result.minutes) setSleepTimerMinutes(result.minutes);
@@ -193,11 +203,27 @@ export function useAssistant(
       complete('Playback updated');
       return;
     }
+    if (result.kind === 'now_playing') {
+      const player = usePlayerStore.getState();
+      const song =
+        player.activePlayerMode === 'group'
+          ? useGroupSessionStore.getState().currentItem?.song
+          : player.currentSong;
+      complete(
+        song
+          ? [song.name, song.artist_map?.primary_artists?.map((a) => a.name).join(', ')]
+              .filter(Boolean)
+              .join(' · ')
+          : 'Nothing is playing yet.'
+      );
+      return;
+    }
     setPlan(result);
     if (result.kind === 'draft') {
       if (spoken) await confirmDraft(result, request, active);
       return;
     }
+    if (result.kind !== 'music' || result.preview) return;
     const name = result.filters.playlist;
     if (name) {
       if (!autoPlaylist(request)) return;
@@ -263,7 +289,12 @@ export function useAssistant(
     void run(async (active) => {
       edit(value);
       setTyping(false);
-      await execute(value, false, active);
+      try {
+        await execute(value, false, active);
+      } catch (cause) {
+        if (active()) setTyping(true);
+        throw cause;
+      }
     });
   }
   return {

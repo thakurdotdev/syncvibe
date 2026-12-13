@@ -65,7 +65,9 @@ export function VoicePanel({
       : music
         ? 'Your selection'
         : result
-          ? 'Review message'
+          ? plan.kind === 'draft'
+            ? 'Review message'
+            : 'Review room action'
           : captions[phase];
   const mix =
     music && plan.songs.length > 1
@@ -79,7 +81,7 @@ export function VoicePanel({
       ? mix
       : phase === 'starting'
         ? '…'
-        : answer || text || (busy ? '…' : 'What should I play?'));
+        : answer || text || (busy ? '…' : 'What would you like to do?'));
   const action = playback ? onToggle : busy ? finishListening : speak;
   const label = playback
     ? mode === 'playing'

@@ -14,6 +14,8 @@ import { useUser } from '@/context/UserContext';
 import { hasStoredSession } from '@/lib/auth-client';
 import { LANGUAGES } from '@/lib/languages';
 import { BUTTON_PRESS_SCALE } from '@/lib/motion';
+import Toggle from '@/components/ui/Toggle';
+import { useAssistantAccess, useAssistantMode } from '@/lib/assistant/access';
 import { useTaste } from '@/queries/usePersonal';
 import { CURRENT_APP_VERSION, useAppUpdateStore } from '@/stores/appUpdateStore';
 import type { ThemeChoice } from '@/theme/color';
@@ -24,6 +26,29 @@ import { router, type Href } from 'expo-router';
 import { memo, useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
+
+function AssistantSetting() {
+  const access = useAssistantAccess();
+  const mode = useAssistantMode();
+  if (!access.data?.allowed || !access.data.agentAvailable) return null;
+  return (
+    <SettingsGroup card>
+      <SettingsRow
+        icon='mic'
+        label='AI assistant actions'
+        detail='Send full requests to Groq'
+        trailing={
+          <Toggle
+            accessibilityLabel='Send full assistant requests to Groq'
+            disabled={mode.loading}
+            value={mode.enabled}
+            onValueChange={mode.setEnabled}
+          />
+        }
+      />
+    </SettingsGroup>
+  );
+}
 
 const THEME_NAMES: Record<ThemeChoice, string> = {
   mono: 'Mono',
@@ -196,6 +221,7 @@ export default function ProfileScreen() {
                   onPress={() => router.push('/security')}
                 />
               </SettingsGroup>
+              <AssistantSetting />
               {user.adminPermissions?.length ? (
                 <SettingsGroup card>
                   <SettingsRow
