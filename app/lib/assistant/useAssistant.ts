@@ -1,4 +1,11 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
+import { useChat } from '@/context/SocketContext';
+import { findPlaylist, startPlaylist } from './playlistActions';
+import { playlistCommand, type PlaylistChoice } from './playlists';
+import { queueCommand, type QueueReference } from './queue';
+import { deviceCommand, resolveDevice, transferConfirmed, sameDeviceRequest } from './devices';
+import { transferTo } from '@/lib/player';
+import { updateQueue } from './queueActions';
 import { AppState, Keyboard } from 'react-native';
 import { useFocusEffect, useIsFocused } from 'expo-router';
 import axios from 'axios';
@@ -8,18 +15,45 @@ import { voice } from '@/modules/assistant-voice';
 import { clearSleepTimer, setSleepTimerMinutes } from '@/stores/sleepTimerStore';
 import {
   checkAccess,
+  tryQuickMessage,
   control,
   deliver,
   play,
   prepare,
+  refineMusic,
+  routineMusic,
   save,
+  selectMix,
   type Draft,
   type Music,
   type RoomReview,
 } from './actions';
-import { autoPlaylist, privateInput } from './commands';
-import { reviewDraft } from './recipients';
-import { consumeVoiceRequest, listen, microphone } from './speech';
+import { bridgeNativeState } from '@/stores/trackPlayerBridge';
+import { remoteDeviceOf, sessionState } from '@/stores/playerSessionStore';
+import { waitForPlayback } from './playback';
+import {
+  localCommand,
+  musicRequest,
+  privateInput,
+  shouldPlay,
+  titleAlternatives,
+} from './commands';
+import {
+  followUp,
+  recall,
+  remember,
+  sameSelection,
+  selectionLifetime,
+  type SelectionMemory,
+} from './conversation';
+import * as Crypto from 'expo-crypto';
+import TrackPlayer from '@rntp/player';
+import { executeSteps, parseSequence, planSteps, type MusicRun } from './sequence';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { resolveRoutine, routineCommand } from './routines';
+import { assessSpeech, decide, type InputQuality, type Action } from './decision';
+import { exactDraftRecipient, reviewDraft, voiceSafeDraft, spokenChoiceIndex } from './recipients';
+import { consumeVoiceRequest, listen, listenForRequest, microphone } from './speech';
 
 // A backend or proxy error can contain the original input. Only display fixed messages.
 function requestError(status?: number) {
@@ -50,6 +84,16 @@ type Phase =
   | 'confirming'
   | 'sending'
   | 'done';
+function playbackState() {
+  if (usePlayerStore.getState().activePlayerMode === 'group') return null;
+  const session = sessionState();
+  if (!remoteDeviceOf(session)) return bridgeNativeState();
+  const remote = session.playback;
+  return remote?.activeOnline
+    ? { songId: remote.song?.id ?? null, playing: remote.timeline.playing }
+    : null;
+}
+
 type Active = () => boolean;
 type Task = (active: Active) => Promise<void>;
 
@@ -60,21 +104,42 @@ export function useAssistant(
   agentEnabled: boolean,
   verify: () => Promise<boolean>
 ) {
+  const { socket } = useChat();
   const focused = useIsFocused();
   const [foreground, setForeground] = useState(AppState.currentState === 'active');
   const [phase, setPhase] = useState<Phase>('idle');
   const [text, setText] = useState('');
   const [answer, setAnswer] = useState('');
   const [error, setError] = useState('');
-  const [plan, setPlan] = useState<Music | Draft | RoomReview | null>(null);
+  const [plan, setPlan] = useState<Music | Draft | RoomReview | PlaylistChoice | null>(null);
+  // Keep the same form mounted during submission so a failed request preserves edits.
+  const [pendingReview, setPendingReview] = useState<typeof plan>(null);
   const [typing, setTyping] = useState(false);
   const pending = useRef<AbortController | null>(null);
+
+  const retry = useRef<MusicRun | null>(null);
+  const memory = useRef<SelectionMemory | null>(null);
+  const queued = useRef<QueueReference | undefined>(undefined);
+  const expiry = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const forget = useCallback(() => {
+    retry.current = null;
+    memory.current = null;
+    queued.current = undefined;
+    if (expiry.current) clearTimeout(expiry.current);
+    expiry.current = null;
+  }, []);
+  function rememberMusic(music: Music, autoplay: boolean, savedAs?: string, minutes?: number) {
+    forget();
+    memory.current = { ...remember(String(userId), music, autoplay, savedAs), minutes };
+    expiry.current = setTimeout(forget, selectionLifetime);
+  }
 
   const permissionPending = useRef(false);
 
   const cancel = useCallback(() => {
     pending.current?.abort();
     pending.current = null;
+    setPendingReview(null);
     setText('');
     setPlan(null);
     setAnswer('');
@@ -85,16 +150,22 @@ export function useAssistant(
   useFocusEffect(
     useCallback(() => {
       if (!userId || !allowed) return;
-      return cancel;
-    }, [cancel, userId, allowed])
+      return () => {
+        forget();
+        cancel();
+      };
+    }, [cancel, userId, allowed, forget])
   );
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => {
       setForeground(state === 'active');
-      if (state === 'background' && !permissionPending.current) cancel();
+      if (state === 'background' && !permissionPending.current) {
+        forget();
+        cancel();
+      }
     });
     return () => subscription.remove();
-  }, [cancel]);
+  }, [cancel, forget]);
 
   function edit(value: string) {
     setText(value);
@@ -115,6 +186,7 @@ export function useAssistant(
     Keyboard.dismiss();
     const controller = new AbortController();
     pending.current = controller;
+    setPendingReview(plan);
     const active = () => pending.current === controller;
     setError('');
     if (progress !== 'playback') setPhase(progress);
@@ -133,6 +205,7 @@ export function useAssistant(
     } finally {
       if (active()) {
         pending.current = null;
+        setPendingReview(null);
         setPhase((current) => (current === 'done' ? 'done' : 'idle'));
       }
     }
@@ -177,20 +250,330 @@ export function useAssistant(
     if (active()) edit('');
   }
 
-  async function execute(request: string, spoken: boolean, active: Active) {
+  async function runMusic(job: MusicRun, active: Active, resume = false) {
+    const { music } = job;
+    const selection = { ...music, filters: { ...music.filters, playlist: undefined } };
+    setPlan(selection);
+    const matching = () => {
+      const current = playbackState();
+      return current?.playing &&
+        sameSelection(music.songs, usePlayerStore.getState().playlist, current.songId)
+        ? current.songId
+        : null;
+    };
+    const blocked = (timed: boolean) =>
+      usePlayerStore.getState().activePlayerMode === 'group'
+        ? 'Leave the room to start personal playback.'
+        : timed && remoteDeviceOf(sessionState())
+          ? 'Sleep timers require playback on this phone.'
+          : null;
+    const outcome = await executeSteps(job, {
+      active,
+      blocked,
+      save: async (name, id) => {
+        setPhase('saving');
+        await checkAccess();
+        const canSave = () =>
+          active() &&
+          (!job.steps.some((step) => step.kind === 'play') ||
+            !blocked(job.steps.some((step) => step.kind === 'timer')));
+        if (!canSave()) throw new Error();
+        await save(name, music.songs, canSave, id);
+      },
+      play: async () => {
+        setPhase('thinking');
+        const continuing = resume && matching();
+        if (!continuing) play(music.songs);
+        const verified = await waitForPlayback(
+          { songId: continuing || music.songs[0]!.id, action: 'play' },
+          playbackState,
+          active
+        );
+        return verified && (!job.savedAs || !!matching());
+      },
+      timer: (minutes) => {
+        if (!matching()) return false;
+        setSleepTimerMinutes(minutes);
+        const native = TrackPlayer.getSleepTimer();
+        return native?.type === 'time' && Math.abs(native.remainingSeconds - minutes * 60) <= 2;
+      },
+    });
+    if (!active() || !outcome) return;
+    rememberMusic(selection, job.playing, job.savedAs, job.timerMinutes);
+    if (outcome.error) {
+      retry.current = job;
+      setError(outcome.error);
+    } else complete(outcome.message ?? '');
+  }
+
+  async function playChoice(choice: PlaylistChoice, id: number, active: Active) {
+    if (!active() || !pending.current || !userId) return;
     setPhase('thinking');
-    if (!pending.current) return;
-    const result = await prepare(
-      request,
-      aiAvailable,
-      userId!,
-      pending.current.signal,
-      agentEnabled
+    const result = await startPlaylist(choice, id, userId, pending.current.signal, socket);
+    if (!active() || !result) return;
+    if (!result.songs) {
+      setPlan(null);
+      complete(result.message);
+      return;
+    }
+    const { songs } = result;
+    const current = () =>
+      active() &&
+      usePlayerStore.getState().activePlayerMode !== 'group' &&
+      (!choice.destinationId || sessionState().playback?.active?.deviceId === choice.destinationId);
+    const verified = await waitForPlayback(
+      { songId: songs[0]!.id, action: 'play' },
+      playbackState,
+      current
     );
     if (!active()) return;
+    if (!verified || !current())
+      throw new Error('Couldn’t confirm playlist playback. Check your player.');
+    const music: Music = { kind: 'music', songs, filters: { artists: [], limit: songs.length } };
+    setPlan(music);
+    rememberMusic(music, true, choice.matches.find((item) => item.id === id)?.name);
+    complete(result.message);
+  }
+
+  async function execute(
+    request: string,
+    input: InputQuality,
+    active: Active,
+    titles?: string[],
+    choosing?: PlaylistChoice
+  ) {
+    setPhase('thinking');
+    if (!pending.current) return;
+    if (privateInput(request)) throw new Error('Try a shorter request without private details.');
+    const authorize = (action: Action) => {
+      const decision = decide(input, action);
+      if (decision.mode === 'clarify')
+        throw new Error(
+          decision.reason === 'conflict'
+            ? 'I heard different requests. Please repeat or type the command.'
+            : 'I couldn’t hear that clearly. Please repeat or type the command.'
+        );
+      return decision;
+    };
+    // Reject uncertain input before changing memory, resolving a routine or contacting a provider.
+    if (authorize({ kind: 'request' }).mode !== 'execute') return;
+    if (choosing) {
+      const index = spokenChoiceIndex(request, true);
+      if (index >= 0) {
+        const item = choosing.matches[index];
+        if (!item) {
+          setPlan(choosing);
+          throw new Error('Choose a number from the list.');
+        }
+        if (authorize({ kind: 'library', matches: 1 }).mode === 'execute')
+          return playChoice(choosing, item.id, active);
+        return;
+      }
+    }
+    const prior = recall(memory.current, String(userId));
+    if (/^(?:retry|try again)[.!?]*$/i.test(request.trim())) {
+      if (authorize({ kind: 'retry' }).mode !== 'execute') return;
+      const job = retry.current;
+      if (!job || !prior) throw new Error('No unfinished music request. Ask for music first.');
+      return runMusic(job, active, true);
+    }
+    const library = playlistCommand(request);
+    if (library === 'invalid') throw new Error('Try “Play my Road Trip playlist”.');
+    if (library) {
+      forget();
+      const choice = await findPlaylist(library, pending.current.signal);
+      if (!active()) return;
+      if (authorize({ kind: 'library', matches: choice.matches.length }).mode === 'execute')
+        return playChoice(choice, choice.matches[0]!.id, active);
+      setPlan(choice);
+      return;
+    }
+    const target = deviceCommand(request, sessionState().devices);
+    if (target === 'invalid') throw new Error('Try “Play here” or “Play on the other device”.');
+    if (target) {
+      if (authorize({ kind: 'device' }).mode !== 'execute') return;
+      const inRoom = () =>
+        usePlayerStore.getState().activePlayerMode === 'group' ||
+        !!useGroupSessionStore.getState().currentGroup ||
+        useGroupSessionStore.getState().isRejoining;
+      if (inRoom()) throw new Error('Leave the room before moving personal playback.');
+      const goal = resolveDevice(target, sessionState());
+      if (!goal.already) {
+        const reply = await transferTo(goal.device.deviceId, { resume: true, quiet: true });
+        if (!active()) return;
+        if (!reply?.ok)
+          throw new Error(reply?.error || 'No reply. Check your devices before trying again.');
+      }
+      const confirmed = () => active() && !inRoom() && transferConfirmed(goal, sessionState());
+      const playing =
+        confirmed() &&
+        (!goal.local ||
+          (await waitForPlayback(
+            { songId: goal.songId, action: 'resume' },
+            bridgeNativeState,
+            confirmed
+          )));
+      if (!active()) return;
+      if (!playing || !confirmed())
+        throw new Error('Couldn’t confirm playback. Check your devices.');
+      complete(goal.local ? 'Playing on this phone.' : 'Playback set to ' + goal.device.name + '.');
+      return;
+    }
+    const queue = queueCommand(request);
+    if (queue === 'invalid') throw new Error('Try “Play Sanam Re next” or “Remove the next song”.');
+    if (queue) {
+      if (authorize({ kind: 'queue' }).mode !== 'execute') return;
+      const selection = prior?.music;
+      const reference =
+        selection?.preview && selection.songs.length === 1 ? selection.songs[0] : undefined;
+      const outcome = await updateQueue(
+        queue,
+        queued.current ?? reference,
+        socket,
+        pending.current.signal
+      );
+      if (active() && outcome) {
+        queued.current = outcome.reference;
+        complete(outcome.message);
+      }
+      return;
+    }
+    const routine = routineCommand(request);
+    if (routine) {
+      if (authorize({ kind: 'routine' }).mode !== 'execute') return;
+      const resolved = await resolveRoutine(
+        routine,
+        String(userId),
+        AsyncStorage,
+        active,
+        prior ? { filters: prior.music.filters, minutes: prior.minutes } : undefined
+      );
+      if (!active() || !resolved) return;
+      if ('message' in resolved) {
+        complete(resolved.message);
+        return;
+      }
+      const { filters, minutes } = resolved.routine;
+      if (usePlayerStore.getState().activePlayerMode === 'group')
+        throw new Error('Leave the room to start a personal routine.');
+      if (minutes && remoteDeviceOf(sessionState()))
+        throw new Error('Sleep timers require playback on this phone.');
+      forget();
+      const music = await routineMusic(filters, pending.current.signal);
+      if (!active()) return;
+      return runMusic(planSteps(music, { play: true, minutes }), active);
+    }
+    const sequence = parseSequence(request);
+    if (sequence === 'invalid')
+      throw new Error('Try a playlist name, “play it”, and one optional sleep timer.');
+    if (sequence) {
+      if (authorize({ kind: 'sequence' }).mode !== 'execute') return;
+      if (!sequence.description && !prior)
+        throw new Error('Ask for music first. There’s no recent selection.');
+      if (sequence.description) forget();
+      const music = sequence.description
+        ? await selectMix(sequence.description, pending.current.signal)
+        : prior!.music;
+      if (!active()) return;
+      return runMusic(
+        planSteps(music, {
+          save: { name: sequence.name, requestId: Crypto.randomUUID() },
+          play: true,
+          minutes: sequence.minutes,
+          savedAs: sequence.description ? undefined : prior?.savedAs,
+        }),
+        active,
+        !sequence.description
+      );
+    }
+    const follow = followUp(request);
+    if (follow && authorize({ kind: 'followUp' }).mode !== 'execute') return;
+    if (follow?.kind === 'forget') {
+      forget();
+      complete('Selection cleared.');
+      return;
+    }
+    if (follow?.kind === 'invalid') throw new Error('Try one music change at a time.');
+    if (follow && !prior) throw new Error('Ask for music first. There’s no recent selection.');
+    if (follow?.kind === 'needsName' && prior) {
+      setPlan(prior.music);
+      complete('Say “Save these as” followed by a playlist name.');
+      return;
+    }
+    if (follow?.kind === 'save' && prior) {
+      const { name } = follow;
+      setPlan(prior.music);
+      if (prior.savedAs?.toLowerCase() === name.toLowerCase()) {
+        complete('Already saved as ' + prior.savedAs + '.');
+        return;
+      }
+      const job = planSteps(prior.music, {
+        save: { name, requestId: Crypto.randomUUID() },
+        play: false,
+      });
+      job.playing = !prior.music.preview;
+      job.timerMinutes = prior.minutes;
+      return runMusic(job, active);
+    }
+    const parsed = musicRequest(request);
+    const command = parsed.text;
+    const minutes = follow?.kind === 'replay' ? follow.minutes : parsed.minutes;
+    // A failed new search must not leave an unrelated mix behind for “save these”.
+    if (!follow && prior) forget();
+    const result =
+      follow?.kind === 'refine' && prior
+        ? await refineMusic(prior.music, follow.change, pending.current.signal)
+        : follow?.kind === 'replay' && prior
+          ? { ...prior.music, preview: false }
+          : await prepare(
+              command,
+              aiAvailable,
+              userId!,
+              pending.current.signal,
+              agentEnabled,
+              titles
+            );
+    if (!active()) return;
+    if (minutes && (result.kind !== 'music' || remoteDeviceOf(sessionState())))
+      throw new Error('Start music on this phone to use a sleep timer.');
+    const exact =
+      result.kind === 'draft' ? exactDraftRecipient(localCommand(request), result) : undefined;
+    const decision = authorize(
+      result.kind === 'music'
+        ? { kind: 'music', autoplay: shouldPlay(command, result) }
+        : result.kind === 'draft'
+          ? {
+              kind: 'draft',
+              voiceSafe: voiceSafeDraft(result),
+              multiple: result.people.length > 1,
+              exact: !!exact,
+            }
+          : { kind: result.kind }
+    );
+    if (decision.mode === 'review' || decision.mode === 'ask') {
+      if (result.kind === 'timer' || result.kind === 'control' || result.kind === 'now_playing')
+        return;
+      setPlan(result);
+      if (result.kind === 'draft' && decision.mode === 'ask') {
+        const review =
+          decision.reason === 'confirm-message' && exact ? { ...result, people: [exact] } : result;
+        await confirmDraft(review, request, active);
+      }
+      if (result.kind === 'music') {
+        rememberMusic(result, false, follow?.kind === 'replay' ? prior?.savedAs : undefined);
+        if (minutes) setError('Review the selection first. Timer not set.');
+      }
+      return;
+    }
+    if (
+      prior &&
+      (result.kind === 'timer' || result.kind === 'control' || result.kind === 'now_playing')
+    )
+      rememberMusic(prior.music, !prior.music.preview, prior.savedAs, prior.minutes);
     if (result.kind === 'timer') {
       if (result.minutes) setSleepTimerMinutes(result.minutes);
       else clearSleepTimer();
+      if (memory.current) memory.current.minutes = result.minutes || undefined;
       complete(
         result.minutes
           ? 'Sleep timer set for ' + result.minutes + ' minutes'
@@ -199,8 +582,12 @@ export function useAssistant(
       return;
     }
     if (result.kind === 'control') {
+      const songId = usePlayerStore.getState().currentSong?.id;
       control(result.action);
-      complete('Playback updated');
+      const verified =
+        songId && (await waitForPlayback({ songId, action: result.action }, playbackState, active));
+      if (active())
+        complete(verified ? 'Playback updated' : 'Couldn’t confirm the playback change.');
       return;
     }
     if (result.kind === 'now_playing') {
@@ -218,27 +605,24 @@ export function useAssistant(
       );
       return;
     }
-    setPlan(result);
-    if (result.kind === 'draft') {
-      if (spoken) await confirmDraft(result, request, active);
-      return;
-    }
-    if (result.kind !== 'music' || result.preview) return;
+    if (result.kind !== 'music') return;
+    const previousName = follow?.kind === 'replay' ? prior?.savedAs : undefined;
+    rememberMusic(result, false, previousName);
     const name = result.filters.playlist;
-    if (name) {
-      if (!autoPlaylist(request)) return;
-      setPhase('saving');
-      await checkAccess();
-      if (!active()) return;
-      await save(name, result.songs);
-      if (!active()) return;
-      setPlan({ ...result, filters: { ...result.filters, playlist: undefined } });
-    }
-    play(result.songs);
-    complete(name ? 'Saved ' + name + '. Playing it now.' : 'Playing ' + result.songs[0]!.name);
+    return runMusic(
+      planSteps(result, {
+        save: name ? { name, requestId: Crypto.randomUUID() } : undefined,
+        play: true,
+        minutes,
+        savedAs: previousName,
+      }),
+      active,
+      follow?.kind === 'replay'
+    );
   }
 
   function speak() {
+    const choosing = plan?.kind === 'playlist_choice' ? plan : undefined;
     void run(async (active) => {
       edit('');
       setTyping(false);
@@ -250,16 +634,36 @@ export function useAssistant(
       }
       if (!active() || AppState.currentState !== 'active') return;
       setPhase('listening');
-      const transcript = await listen('auto', (value) => {
+      const results = await listenForRequest((value) => {
         if (active()) setText(privateInput(value) ? '' : value);
       });
+      const transcript = results?.[0]?.text;
       if (!active() || !transcript) return;
       if (privateInput(transcript)) {
         edit('');
         throw new Error('Try a shorter request without private details.');
       }
       setText(transcript);
-      await execute(transcript, true, active);
+      const input = assessSpeech(results, (a, b) => {
+        if (choosing) {
+          const index = spokenChoiceIndex(a.text, true);
+          if (index >= 0) return index === spokenChoiceIndex(b.text, true);
+        }
+        return (
+          sameDeviceRequest(a.text, b.text, sessionState().devices) ??
+          titleAlternatives([a, b]).length > 0
+        );
+      });
+      if (input === 'strong' && pending.current) {
+        setPhase('thinking');
+        if (await tryQuickMessage(transcript, input, userId!, pending.current.signal, active)) {
+          if (active()) edit('');
+          return;
+        }
+        if (!active()) return;
+      }
+      if (choosing && (input === 'weak' || input === 'conflict')) setPlan(choosing);
+      await execute(transcript, input, active, titleAlternatives(results), choosing);
     });
   }
   const onVoiceEntry = useEffectEvent(speak);
@@ -272,7 +676,7 @@ export function useAssistant(
     return () => cancelAnimationFrame(frame);
   }, [allowed, focused, foreground, userId]);
 
-  function finishListening() {
+  const finishListening = useCallback(() => {
     const request = pending.current;
     if (!request || phase !== 'listening' || !voice?.stopListening) return;
     setPhase('finishing');
@@ -282,7 +686,7 @@ export function useAssistant(
         setError('Couldn’t finish listening. Please try again.');
       }
     });
-  }
+  }, [phase, cancel]);
   function submitText(input: string) {
     const value = input.trim();
     if (!value) return;
@@ -290,13 +694,14 @@ export function useAssistant(
       edit(value);
       setTyping(false);
       try {
-        await execute(value, false, active);
+        await execute(value, 'typed', active);
       } catch (cause) {
         if (active()) setTyping(true);
         throw cause;
       }
     });
   }
+  const busy = phase !== 'idle' && phase !== 'done';
   return {
     phase,
     text,
@@ -307,13 +712,17 @@ export function useAssistant(
     edit,
     setTyping,
     run,
+    rememberMusic,
     submit: () => submitText(text),
     submitText,
+    choosePlaylist: (choice: PlaylistChoice, id: number) =>
+      void run((active) => playChoice(choice, id, active)),
     finishListening: phase === 'listening' && voice?.stopListening ? finishListening : undefined,
     speak,
     cancel,
     complete,
-    busy: phase !== 'idle' && phase !== 'done',
+    busy,
+    showReview: !!plan && (!busy || pendingReview === plan || plan.kind === 'music'),
     visible: focused && foreground,
   };
 }

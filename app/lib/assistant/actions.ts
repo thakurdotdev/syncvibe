@@ -1,21 +1,38 @@
+import * as Crypto from 'expo-crypto';
+import axios from 'axios';
+import { hostCommand, type HostPlan } from './host';
+import type { Refinement } from './conversation';
 import type { SavedRoom } from '@/api/rooms';
 import { useGroupSessionStore } from '@/stores/groupMusic/groupSessionStore';
-import { rankRecipients, type FollowLists } from './recipients';
+import { hasRecentReply, latestRecipient, rankRecipients, type FollowLists } from './recipients';
 import { getAccess } from './access';
-import { localCommand, privateInput, type LocalCommand } from './commands';
+import { decide, type InputQuality } from './decision';
+import { quickMessageCommand, localCommand, privateInput, type LocalCommand } from './commands';
 import { api } from '@/utils/hooks/useApi';
 import { usePlayerStore } from '@/stores/playerStore';
 import type { Song } from '@/types/song';
 import type { PersonResult } from '@/queries/useSearch';
 import { loadThread, openConversationWith, sendMessage, sendSong } from '@/lib/chat';
-import { useChatStore } from '@/stores/chatStore';
+import { useChatStore, type Conversation } from '@/stores/chatStore';
 import { openConversation } from '@/lib/chatScreen';
 
 export type Music = {
   kind: 'music';
   preview?: boolean;
+  playRequested?: boolean;
   songs: Song[];
-  filters: { playlist?: string; limit: number; artists: string[]; mood?: string; title?: string };
+  filters: {
+    playlist?: string;
+    limit: number;
+    artists: string[];
+    mood?: string;
+    title?: string;
+    album?: string;
+    likedOnly?: boolean;
+    language?: string;
+    personal?: boolean;
+    excludeRecentDays?: number;
+  };
 };
 export type Draft = { kind: 'draft'; people: PersonResult[]; body: string; song?: Song };
 type PlayerAction = Extract<LocalCommand, { kind: 'control' | 'timer' }> | { kind: 'now_playing' };
@@ -30,6 +47,7 @@ type AgentResult =
   | SavedRooms
   | { kind: 'invite' | 'cohost'; person: string };
 export type RoomReview =
+  | HostPlan
   | CreateRoom
   | SavedRooms
   | { kind: 'invite' | 'cohost'; roomId: string; roomName: string; people: PersonResult[] };
@@ -49,12 +67,13 @@ async function findPeople(name: string, userId: number | string, signal: AbortSi
 async function prepareAgent(
   text: string,
   userId: number | string,
-  signal: AbortSignal
+  signal: AbortSignal,
+  titles?: string[]
 ): Promise<Plan> {
   const initialRoom = useGroupSessionStore.getState().currentGroup?.id;
   const { data } = await api.post<AgentResult>(
     '/api/assistant/plan',
-    { text, shareRequest: true },
+    { text, shareRequest: true, titleAlternatives: titles },
     { signal, timeout: 9500 }
   );
   switch (data.kind) {
@@ -104,7 +123,13 @@ async function prepareDraft(
   userId: number | string,
   signal: AbortSignal
 ): Promise<Draft> {
-  const song = command.kind === 'share' ? usePlayerStore.getState().currentSong : null;
+  const player = usePlayerStore.getState();
+  const song =
+    command.kind !== 'share'
+      ? null
+      : player.activePlayerMode === 'group'
+        ? useGroupSessionStore.getState().currentItem?.song
+        : player.currentSong;
   if (command.kind === 'share' && !song) throw new Error('Play a song first.');
   const people = await findPeople(command.recipient, userId, signal);
   // Ranking is optional. A slow follow lookup must not block choosing a recipient.
@@ -132,13 +157,44 @@ export async function checkAccess() {
   if (!(await getAccess()).allowed) throw new Error('Assistant access is restricted to admins.');
 }
 
+export async function refineMusic(
+  previous: Music,
+  change: Refinement,
+  signal: AbortSignal
+): Promise<Music> {
+  if (previous.filters.title) throw new Error('Ask for a mix first to change artists or filters.');
+  const { data } = await api.post<Pick<Music, 'filters' | 'songs'>>(
+    '/api/assistant/refine',
+    { filters: previous.filters, change },
+    { signal, timeout: 9000 }
+  );
+  if (!data.songs.length)
+    throw new Error('No matches with that change. Your previous selection is still available.');
+  return { kind: 'music', filters: data.filters, songs: data.songs, preview: previous.preview };
+}
+
 export async function prepare(
   text: string,
   useAI: boolean,
   userId: number | string,
   signal: AbortSignal,
-  agentEnabled = false
+  agentEnabled = false,
+  titles?: string[]
 ): Promise<Plan> {
+  const host = hostCommand(text);
+  if (host) {
+    if (!agentEnabled) throw new Error('Enable assistant actions in Settings to host a room.');
+    if (host === 'invalid' || privateInput(text))
+      throw new Error(
+        'Try “Start a Friday Night room, invite Pankaj and Rahul, and play music we all enjoy”.'
+      );
+    if (useGroupSessionStore.getState().currentGroup)
+      throw new Error('Leave your current room first.');
+    const guests = await Promise.all(
+      host.names.map(async (query) => ({ query, people: await findPeople(query, userId, signal) }))
+    );
+    return { kind: 'host_room', name: host.name, guests };
+  }
   const command = localCommand(text, agentEnabled);
   if (command) {
     if (command.kind === 'invalid')
@@ -146,10 +202,10 @@ export async function prepare(
     if (command.kind === 'control' || command.kind === 'timer') return command;
     return prepareDraft(command, userId, signal);
   }
-  if (agentEnabled) return prepareAgent(text, userId, signal);
+  if (agentEnabled) return prepareAgent(text, userId, signal, titles);
   const { data } = await api.post<Omit<Music, 'kind'>>(
     '/api/assistant/music',
-    { text, useAI },
+    { text, useAI, titleAlternatives: titles },
     { signal, timeout: 9000 }
   );
   if (!data.songs.length)
@@ -180,19 +236,97 @@ export function play(songs: Song[], index = 0) {
   player.playSong(song);
 }
 
-export async function save(name: string, songs: Song[]) {
+export async function routineMusic(filters: Music['filters'], signal: AbortSignal): Promise<Music> {
+  const { data } = await api.post<Pick<Music, 'songs' | 'filters'>>(
+    '/api/assistant/routine',
+    { filters },
+    { signal, timeout: 12000 }
+  );
+  if (!data.songs.length) throw new Error('No songs matched this routine. Try a different mix.');
+  return { kind: 'music', filters: data.filters, songs: data.songs };
+}
+
+export async function selectMix(description: string, signal: AbortSignal): Promise<Music> {
+  const { data } = await api.post<Pick<Music, 'filters' | 'songs'>>(
+    '/api/assistant/mix',
+    { description },
+    { signal, timeout: 9000 }
+  );
+  if (!data.songs.length) throw new Error('No songs matched all those filters. Nothing was saved.');
+  return { kind: 'music', songs: data.songs, filters: data.filters };
+}
+
+export async function save(
+  name: string,
+  songs: Song[],
+  active: () => boolean,
+  requestId: string = Crypto.randomUUID()
+) {
   if (!name.trim() || privateInput(name))
     throw new Error('Choose a playlist name without private details.');
-  await api.post('/api/playlist/create', {
-    name: name.trim(),
-    songs: songs.map((song) => song.id),
+  const payload = { name: name.trim(), songs: songs.map((song) => song.id), requestId };
+  const send = () =>
+    api.post<{ id: number; added: number }>('/api/assistant/playlist', payload, { timeout: 7000 });
+  const { data } = await send().catch((error) => {
+    if (!active() || !axios.isAxiosError(error) || (error.response && error.response.status < 500))
+      throw error;
+    return send();
   });
+  if (!data?.id || data.added !== songs.length)
+    throw new Error('Couldn’t verify the playlist save.');
+  if (!active()) return;
   void api
     .get('/api/playlist/get')
     .then(({ data }) => {
       if (data.data) usePlayerStore.getState().setUserPlaylist(data.data);
     })
     .catch(() => {});
+}
+
+export async function tryQuickMessage(
+  text: string,
+  input: InputQuality,
+  userId: number | string,
+  signal: AbortSignal,
+  active: () => boolean
+) {
+  const command = quickMessageCommand(text);
+  if (!command || input !== 'strong') return false;
+  const current = () => {
+    const { meId, conversations } = useChatStore.getState();
+    return meId === Number(userId) ? latestRecipient(command.recipient, conversations) : null;
+  };
+  const chat = current();
+  if (!chat) return false;
+  const matches = (other: Conversation | null) =>
+    other?.id === chat.id &&
+    other.peer.userid === chat.peer.userid &&
+    other.lastMessage?.id === chat.lastMessage?.id;
+  if (!useChatStore.getState().threads[chat.id]?.messages.length) await loadThread(chat.id);
+  if (!active() || !matches(current())) return false;
+  const messages = useChatStore.getState().threads[chat.id]?.messages ?? [];
+  if (!hasRecentReply(chat, messages, Number(userId))) return false;
+  // A socket may have missed a more recent conversation. Require agreement with the server.
+  const response = await api
+    .get<{ conversations: Conversation[] }>('/api/chat/conversations', { signal, timeout: 3000 })
+    .catch(() => null);
+  if (!active()) return false;
+  const decision = decide(input, {
+    kind: 'quickMessage',
+    familiar: hasRecentReply(
+      chat,
+      useChatStore.getState().threads[chat.id]?.messages ?? [],
+      Number(userId)
+    ),
+    verified:
+      matches(current()) &&
+      !!response &&
+      matches(latestRecipient(command.recipient, response.data.conversations)),
+  });
+  if (decision.mode !== 'execute') return false;
+  sendMessage(chat.id, { body: command.body });
+  openConversation(chat.id);
+  return true;
 }
 
 export async function deliver(person: PersonResult, draft: Draft, active: () => boolean) {

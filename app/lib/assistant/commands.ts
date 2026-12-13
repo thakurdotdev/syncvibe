@@ -68,7 +68,124 @@ export function localCommand(input: string, agentEnabled = false): LocalCommand 
   return null;
 }
 
-export const autoPlaylist = (text: string) =>
-  /^(?:(?:please|can you|could you) )*(?:make|create) (?:a )?playlist\b.* and play (?:it|the playlist)(?: please)?[.!?]*$/i.test(
-    text.trim()
+export function autoPlaylist(input: string, name?: string) {
+  const text = input.trim().replace(/[.!?।]+$/, '');
+  const named = text.match(/\b(?:called|named) (.+?)(?= (?:with|of|for|and play) )/i);
+  if (name && named && named[1]!.trim().toLowerCase() !== name.trim().toLowerCase()) return false;
+  if (
+    /\b(?:no|not|never|don['’]?t|without|instead|if|preview|suggest|share|send|invite|cancel|nahi|mat|unless|before|after|delete|remove|room|timer|skip)\b|मत|नहीं/iu.test(
+      text
+    )
+  )
+    return false;
+  return (
+    /^(?:(?:please|can you|could you) )*(?:make|create) (?:a |my )?(?:[\p{L}\p{M}\d'-]+ ){0,5}playlist\b.*? and play (?:it|the playlist)(?: please)?$/iu.test(
+      text
+    ) ||
+    /^(?:[\p{L}\p{M}\d'-]+ ){0,8}(?:playlist|प्लेलिस्ट) (?:bana ke|banake|बना के|बनाकर) (?:chala do|bajao|चला दो|बजाओ)$/iu.test(
+      text
+    )
   );
+}
+
+export function musicRequest(input: string) {
+  if (privateInput(input)) return { text: input };
+  const match = input
+    .trim()
+    .match(
+      /^((?:please )?(?:play .+|(?:make|create) .+ and play it))[,]? and (?:set (?:a )?sleep timer (?:for )?|stop after )(\d{1,3}) (?:minutes?|mins?)[.!?]*$/i
+    );
+  if (
+    !match ||
+    !Number(match[2]) ||
+    /\b(?:timer|stop|room|invite|not|never|don['’]?t|unless|if)\b/i.test(match[1]!) ||
+    localCommand(match[1]!) !== null
+  )
+    return { text: input };
+  return { text: match[1]!.replace(/,$/, ''), minutes: Number(match[2]) };
+}
+
+export function shouldPlay(
+  text: string,
+  music: { filters: { playlist?: string }; preview?: boolean; playRequested?: boolean }
+) {
+  const name = music.filters.playlist;
+  if (name) return (!music.preview || music.playRequested === true) && autoPlaylist(text, name);
+  return !music.preview && !autoPlaylist(text);
+}
+
+// Extract only the title. Never forward alternative commands, artist names or dictation.
+function spokenTitle(text: string) {
+  if (privateInput(text) || localCommand(text) !== null) return;
+  const clean = text
+    .normalize('NFKC')
+    .toLowerCase()
+    .trim()
+    .replace(/[.!?।]+$/u, '');
+  const match =
+    clean.match(/^((?:please )?play (?:the song )?)(.+?)( by .+)?$/u) ??
+    clean.match(/^()(.+?)( bajao| chalao| बजाओ| चलाओ)$/u);
+  if (!match) return;
+  const title = match[2]!;
+  if (
+    title.length < 7 ||
+    title.length > 80 ||
+    !/^[\p{L}\p{M} '’-]+$/u.test(title) ||
+    /\b(?:and|or|not|never|then|timer|playlist|invite|room|songs|music|share|send|aur|mat|nahi|from|by|stop|pause|skip)\b|भेज|मत|और|नहीं/iu.test(
+      title
+    )
+  )
+    return;
+  return { title, frame: match[1] + '#' + (match[3] ?? '') };
+}
+
+export function titleAlternatives(
+  results: ReadonlyArray<{ text: string; confidence?: number | null }>
+) {
+  const first = results[0];
+  if (!first || results.length < 2) return [];
+  const primary = spokenTitle(first.text);
+  if (!primary) return [];
+  const titles = new Set<string>();
+  const parts = primary.title.split(' ');
+  for (const candidate of results.slice(1, 5)) {
+    const score = candidate.confidence;
+    if (score != null && (score < 0.35 || (first.confidence ?? 0) - score > 0.3)) continue;
+    const other = spokenTitle(candidate.text);
+    if (!other || primary.frame !== other.frame || other.title === primary.title) continue;
+    const words = other.title.split(' ');
+    if (
+      parts.length !== words.length ||
+      parts.some(
+        (word, i) => word[0] !== words[i]?.[0] || Math.abs(word.length - words[i]!.length) > 2
+      )
+    )
+      continue;
+    titles.add(other.title);
+  }
+  return [...titles];
+}
+
+// Only explicit, low-stakes dictation can bypass readback. Never use a model's interpretation.
+export function quickMessageCommand(text: string) {
+  const normalize = (s: string) =>
+    s
+      .trim()
+      .replace(/[.!।]+$/, '')
+      .replace(/\s+/g, ' ')
+      .toLowerCase();
+  if (text.trim().endsWith('?')) return null;
+  const command = localCommand(text);
+  if (
+    command?.kind !== 'message' ||
+    !/^\p{L}[\p{L}\p{M}'’-]*(?: +\p{L}[\p{L}\p{M}'’-]*){1,4}$/u.test(command.recipient)
+  )
+    return null;
+  if (
+    !/^(?:hi|hey|hello|hello there|good (?:morning|afternoon|evening|night)|thanks(?: a lot)?|thank you(?: so much)?|see you(?: soon| later| tomorrow)?|on my way|i(?:'m| am) on my way|call me(?: back)?|namaste|नमस्ते|हेलो|धन्यवाद|शुक्रिया|सुप्रभात|शुभ रात्रि)$/u.test(
+      normalize(command.body)
+    )
+  )
+    return null;
+  return command;
+}

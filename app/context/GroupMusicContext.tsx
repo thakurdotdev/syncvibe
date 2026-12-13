@@ -130,14 +130,14 @@ export function GroupMusicProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  const isPlaying = pb((s) => s.isPlaying);
   useEffect(() => {
-    const { isPlaying } = pb.getState();
     if (isPlaying) {
       pb.getState().startProgressPolling();
     } else {
       pb.getState().stopProgressPolling();
     }
-  }, [pb((s) => s.isPlaying)]);
+  }, [isPlaying]);
 
   // --- TrackPlayer event listeners ---
   useEffect(() => {
@@ -335,11 +335,11 @@ export function GroupMusicProvider({ children }: { children: ReactNode }) {
       if (group?.seeded) pauseRemotePlayback();
       // Started from a chat: the person it's with is invited straight away. Otherwise a new
       // room starts on People with the invite search ready.
-      const invitee = inv.getState().takeInviteOnCreate();
+      const invitee = group.assistantHosted ? null : inv.getState().takeInviteOnCreate();
       ss.getState().handleGroupCreated(
         group,
         user,
-        invitee ? undefined : () => inv.getState().requestInviteFocus()
+        invitee || group.assistantHosted ? undefined : () => inv.getState().requestInviteFocus()
       );
       if (invitee) {
         inv.getState().sendInvite(socket, user, group, invitee.userId);
