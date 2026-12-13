@@ -92,17 +92,31 @@ export function musicRequest(input: string) {
   if (privateInput(input)) return { text: input };
   const match = input
     .trim()
+    .replace(/\s+/g, ' ')
     .match(
-      /^((?:please )?(?:play .+|(?:make|create) .+ and play it))[,]? and (?:set (?:a )?sleep timer (?:for )?|stop after )(\d{1,3}) (?:minutes?|mins?)[.!?]*$/i
+      /^((?:please )?(?:play .+|(?:make|create) .+ and play it)),? (?:and |then |with )(.+?)[.!?।]*$/i
     );
+  const suffix = match?.[2] ?? '';
+  const duration =
+    suffix.match(
+      /^(?:set (?:a )?sleep timer (?:for )?|stop after )(\d{1,3}) (?:minutes?|mins?)$/i
+    ) ?? suffix.match(/^(?:(?:at|set|add) )?(?:a )?(\d{1,3})[ -](?:minutes?|mins?) sleep timer$/i);
+  const minutes = Number(duration?.[1]);
   if (
     !match ||
-    !Number(match[2]) ||
+    !minutes ||
     /\b(?:timer|stop|room|invite|not|never|don['’]?t|unless|if)\b/i.test(match[1]!) ||
     localCommand(match[1]!) !== null
   )
     return { text: input };
-  return { text: match[1]!.replace(/,$/, ''), minutes: Number(match[2]) };
+  return { text: match[1]!.replace(/,$/, ''), minutes };
+}
+
+export function sameTimedMusic(a: string, b: string) {
+  const first = musicRequest(a);
+  if (!first.minutes) return false;
+  const other = musicRequest(b);
+  return first.minutes === other.minutes && first.text.toLowerCase() === other.text.toLowerCase();
 }
 
 export function shouldPlay(
@@ -167,9 +181,45 @@ export function titleAlternatives(
 }
 
 // Only the envelope is a command. Preserve the entire body for chat.
-export function quickMessageCommand(text: string) {
-  if (text.trim().endsWith('?')) return null;
-  const command = localCommand(text);
+function groundedMessage(text: string, message: Extract<LocalCommand, { kind: 'message' }>) {
+  const body = text.indexOf(message.body);
+  const name = text.toLowerCase().indexOf(message.recipient.toLowerCase());
+  if (body < 0 || name < 0 || !message.body.trim() || !validRecipient(message.recipient))
+    return false;
+  const bodyEnd = body + message.body.length;
+  const nameEnd = name + message.recipient.length;
+  if (bodyEnd > name && nameEnd > body) return false;
+  // Don't send a clipped sentence, or discard trailing instructions.
+  if (/[\p{L}\p{M}\p{N}]/u.test(text.slice(Math.max(bodyEnd, nameEnd)))) return false;
+  const boundary = (i: number) => !/[\p{L}\p{M}\p{N}]/u.test(text[i] ?? '');
+  if (![name - 1, nameEnd, body - 1, bodyEnd].every(boundary)) return false;
+  const envelope = (
+    body < name
+      ? text.slice(0, body) + ' ' + text.slice(bodyEnd, name) + ' ' + text.slice(nameEnd)
+      : text.slice(0, name) + ' ' + text.slice(nameEnd, body) + ' ' + text.slice(bodyEnd)
+  ).trim();
+  return (
+    !/\b(?:not|never|don['’]?t|avoid|draft|write|preview|if|unless|later|tomorrow|schedule|instead|cancel|and|or|then|nahi|mat)\b|नहीं|मत|[?;\d]/iu.test(
+      envelope
+    ) && /\b(?:tell|send|text|message|ping|bhejo|bolo)\b|भेजो|बोलो|मैसेज/iu.test(envelope)
+  );
+}
+
+export function quickMessageCommand(
+  text: string,
+  planned?: Extract<LocalCommand, { kind: 'message' }>
+) {
+  if (privateInput(text) || text.trim().endsWith('?')) return null;
+  const local = localCommand(text);
+  if (planned && !groundedMessage(text, planned)) return null;
+  if (
+    planned &&
+    local?.kind === 'message' &&
+    (local.recipient.toLowerCase() !== planned.recipient.toLowerCase() ||
+      local.body !== planned.body)
+  )
+    return null;
+  const command = planned ?? local;
   if (
     command?.kind !== 'message' ||
     !/^\p{L}[\p{L}\p{M}'’-]*(?: +\p{L}[\p{L}\p{M}'’-]*){1,4}$/u.test(command.recipient) ||

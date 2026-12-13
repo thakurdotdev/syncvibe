@@ -880,3 +880,14 @@ export async function playSharedPlaylist(songs: Song[], deviceId?: string) {
   if (!reply?.ok)
     throw new Error(reply?.error || 'Couldn’t confirm the playlist. Check your player.');
 }
+
+export async function remoteSleep(minutes: number, deviceId: string) {
+  const state = session();
+  if (inRoom() || remoteDeviceOf(state)?.deviceId !== deviceId || !state.playback?.activeOnline)
+    return false;
+  const result = await send(
+    { type: 'sleep', deviceId, itemId: state.playback.itemId, minutes },
+    { quiet: true }
+  );
+  return result?.ok === true;
+}

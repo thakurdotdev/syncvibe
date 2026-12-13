@@ -89,6 +89,29 @@ export function normalizeArtistFirst(request: NonNullable<ReturnType<typeof read
   if (artist) request.query = match[2] + ' by ' + artist;
 }
 
+// “Play X songs” can name a soundtrack. Never reinterpret an explicit singer or relax other filters.
+export async function tryAlbum<T>(
+  text: string,
+  filters: Selection,
+  select: (filters: Selection) => Promise<T[]>
+) {
+  const name = text.trim().match(/^(?:please )?play (.+?) (?:songs|tracks)[.!?।]*$/i)?.[1];
+  if (
+    !name ||
+    filters.artists.length !== 1 ||
+    filters.artists[0]?.toLowerCase() !== name.toLowerCase() ||
+    filters.album ||
+    filters.title ||
+    filters.personal ||
+    filters.playlist ||
+    /\b(?:by|from|singer|artist|and|or|not|without)\b/i.test(name)
+  )
+    return;
+  const album = { ...filters, artists: [], album: name };
+  const songs = await select(album);
+  if (songs.length) return { filters: album, songs };
+}
+
 export async function resolveMusic<T>(
   text: string,
   select: (filters: Selection, match?: 'exactArtist', hints?: string[]) => Promise<T[]>,
@@ -157,6 +180,8 @@ export async function resolveMusic<T>(
   }
   const songs = await select(local, undefined, context);
   if (!songs.length && local.artists.length) {
+    const album = await tryAlbum(text, local, select);
+    if (album) return album;
     const artists = local.artists.map(artistName);
     if (artists.some((name, i) => normalize(name) !== normalize(local.artists[i]!))) {
       const filters = { ...local, artists };

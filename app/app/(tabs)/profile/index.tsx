@@ -29,14 +29,18 @@ import Animated from 'react-native-reanimated';
 
 function AssistantSetting() {
   const access = useAssistantAccess();
-  const mode = useAssistantMode();
+  const mode = useAssistantMode(access.data?.ownerMode);
   if (!access.data?.allowed || !access.data.agentAvailable) return null;
   return (
     <SettingsGroup card>
       <SettingsRow
         icon='mic'
         label='AI assistant actions'
-        detail='Send full requests to Groq'
+        detail={
+          access.data.ownerMode
+            ? 'Owner only · Share requests with Groq and allow direct voice messages to recent chats'
+            : 'Send full requests to Groq'
+        }
         trailing={
           <Toggle
             accessibilityLabel='Send full assistant requests to Groq'

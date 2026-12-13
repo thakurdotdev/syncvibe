@@ -1,10 +1,17 @@
+import { adjustPlayer, reviewPlaylistEdit, type ChangeReview } from './agentRuntime';
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useChat } from '@/context/SocketContext';
 import { findPlaylist, startPlaylist } from './playlistActions';
 import { playlistCommand, type PlaylistChoice } from './playlists';
 import { queueCommand, type QueueReference } from './queue';
-import { deviceCommand, resolveDevice, transferConfirmed, sameDeviceRequest } from './devices';
-import { transferTo } from '@/lib/player';
+import {
+  destinationDevice,
+  deviceCommand,
+  resolveDevice,
+  transferConfirmed,
+  sameDeviceRequest,
+} from './devices';
+import { playSharedPlaylist, remoteSleep, transferTo } from '@/lib/player';
 import { updateQueue } from './queueActions';
 import { AppState, Keyboard } from 'react-native';
 import { useFocusEffect, useIsFocused } from 'expo-router';
@@ -21,6 +28,8 @@ import {
   play,
   prepare,
   prepareDraft,
+  prepareAgent,
+  type Plan,
   refineMusic,
   routineMusic,
   save,
@@ -37,6 +46,8 @@ import {
   musicRequest,
   privateInput,
   compareDictation,
+  quickMessageCommand,
+  sameTimedMusic,
   shouldPlay,
   titleAlternatives,
 } from './commands';
@@ -104,6 +115,7 @@ export function useAssistant(
   allowed: boolean,
   aiAvailable: boolean,
   agentEnabled: boolean,
+  ownerMode: boolean,
   verify: () => Promise<boolean>
 ) {
   const { socket } = useChat();
@@ -113,7 +125,9 @@ export function useAssistant(
   const [text, setText] = useState('');
   const [answer, setAnswer] = useState('');
   const [error, setError] = useState('');
-  const [plan, setPlan] = useState<Music | Draft | RoomReview | PlaylistChoice | null>(null);
+  const [plan, setPlan] = useState<
+    Music | Draft | RoomReview | PlaylistChoice | ChangeReview | null
+  >(null);
   // Keep the same form mounted during submission so a failed request preserves edits.
   const [pendingReview, setPendingReview] = useState<typeof plan>(null);
   const [typing, setTyping] = useState(false);
@@ -277,11 +291,16 @@ export function useAssistant(
 
   async function runMusic(job: MusicRun, active: Active, resume = false) {
     const { music } = job;
+    if (music.destination && !job.destinationId)
+      job.destinationId = destinationDevice(music.destination, sessionState()).deviceId;
+    const onTarget = () =>
+      !job.destinationId || sessionState().playback?.active?.deviceId === job.destinationId;
     const selection = { ...music, filters: { ...music.filters, playlist: undefined } };
     setPlan(selection);
     const matching = () => {
       const current = playbackState();
-      return current?.playing &&
+      return onTarget() &&
+        current?.playing &&
         sameSelection(music.songs, usePlayerStore.getState().playlist, current.songId)
         ? current.songId
         : null;
@@ -289,7 +308,7 @@ export function useAssistant(
     const blocked = (timed: boolean) =>
       usePlayerStore.getState().activePlayerMode === 'group'
         ? 'Leave the room to start personal playback.'
-        : timed && remoteDeviceOf(sessionState())
+        : timed && remoteDeviceOf(sessionState()) && !ownerMode
           ? 'Sleep timers require playback on this phone.'
           : null;
     const outcome = await executeSteps(job, {
@@ -308,16 +327,21 @@ export function useAssistant(
       play: async () => {
         setPhase('thinking');
         const continuing = resume && matching();
-        if (!continuing) play(music.songs);
+        if (!continuing) {
+          if (job.destinationId) await playSharedPlaylist(music.songs, job.destinationId);
+          else play(music.songs);
+        }
         const verified = await waitForPlayback(
           { songId: continuing || music.songs[0]!.id, action: 'play' },
           playbackState,
           active
         );
-        return verified && (!job.savedAs || !!matching());
+        return verified && onTarget() && (!job.savedAs || !!matching());
       },
-      timer: (minutes) => {
+      timer: async (minutes) => {
         if (!matching()) return false;
+        const remote = remoteDeviceOf(sessionState());
+        if (remote) return ownerMode && remoteSleep(minutes, remote.deviceId);
         setSleepTimerMinutes(minutes);
         const native = TrackPlayer.getSleepTimer();
         return native?.type === 'time' && Math.abs(native.remainingSeconds - minutes * 60) <= 2;
@@ -371,11 +395,47 @@ export function useAssistant(
     if (!pending.current) return;
     if (privateInput(request)) throw new Error('Try a shorter request without private details.');
     const authorize = (action: Action) => decide(input, action);
-    // Keep dictated text opaque to music, room and routine handlers.
-    const literal = localCommand(request);
+    const canExecute = authorize({ kind: 'request' }).mode === 'execute';
+    const prior = recall(memory.current, String(userId));
+    const choiceIndex = choosing ? spokenChoiceIndex(request, true) : -1;
+    // AI sees the complete utterance before feature-specific parsers. Only a pending
+    // numbered choice belongs to an already resolved request.
+    const agent =
+      agentEnabled && canExecute && choiceIndex < 0
+        ? await prepareAgent(
+            request,
+            userId!,
+            pending.current.signal,
+            titles,
+            ownerMode,
+            prior?.music
+          )
+        : undefined;
+    if (!active()) return;
+    const dictated = localCommand(request);
+    const literal = !agent || agent.kind === 'context' ? dictated : agent;
+    // A tool must never turn a dictated message body into another action.
+    if (
+      (dictated?.kind === 'message' || dictated?.kind === 'share') &&
+      literal?.kind !== dictated.kind
+    ) {
+      setTyping(true);
+      setError('Check the message and recipient before continuing.');
+      return;
+    }
     if (literal?.kind === 'message' || literal?.kind === 'share') {
       const signal = pending.current.signal;
-      if (input === 'strong' && (await tryQuickMessage(request, input, userId!, signal, active))) {
+      const ownerDraft = agent?.kind === 'message' && agent.direct ? agent : undefined;
+      const agrees =
+        dictated?.kind === 'message' &&
+        literal.kind === 'message' &&
+        literal.recipient.toLowerCase() === dictated.recipient.toLowerCase() &&
+        literal.body === dictated.body;
+      if (
+        input === 'strong' &&
+        (ownerDraft || (agrees && !(agent?.kind === 'message' && agent.direct === false))) &&
+        (await tryQuickMessage(request, input, userId!, signal, active, ownerDraft))
+      ) {
         if (active()) edit('');
         return;
       }
@@ -387,10 +447,19 @@ export function useAssistant(
         if (active()) setTyping(true);
         throw cause;
       }
-      if (active()) await presentDraft(draft, request, input, active);
+      if (!active()) return;
+      if (
+        agent?.kind === 'message' &&
+        agent.direct !== undefined &&
+        (!agent.direct || !quickMessageCommand(request, agent))
+      ) {
+        setPlan(draft);
+        return;
+      }
+      await presentDraft(draft, request, input, active);
       return;
     }
-    if (authorize({ kind: 'request' }).mode !== 'execute') {
+    if (!canExecute) {
       if (choosing) {
         setPlan(choosing);
         setError('Tap a playlist or say its number.');
@@ -401,7 +470,7 @@ export function useAssistant(
       return;
     }
     if (choosing) {
-      const index = spokenChoiceIndex(request, true);
+      const index = choiceIndex;
       if (index >= 0) {
         const item = choosing.matches[index];
         if (!item) {
@@ -413,14 +482,45 @@ export function useAssistant(
         return;
       }
     }
-    const prior = recall(memory.current, String(userId));
-    if (/^(?:retry|try again)[.!?]*$/i.test(request.trim())) {
+    if (agent?.kind === 'answer') return complete(agent.message);
+    if (agent?.kind === 'seek' || agent?.kind === 'volume') {
+      const message = await adjustPlayer(agent, active);
+      if (active()) complete(message);
+      return;
+    }
+    if (agent?.kind === 'playlist_edit') {
+      const review = await reviewPlaylistEdit(agent, pending.current.signal);
+      if (active()) setPlan(review);
+      return;
+    }
+    const contextual = !agent || agent.kind === 'context';
+    if (
+      agent &&
+      agent.kind !== 'routine' &&
+      agent.kind !== 'follow' &&
+      agent.kind !== 'context' &&
+      agent.kind !== 'device' &&
+      agent.kind !== 'library' &&
+      agent.kind !== 'queue' &&
+      agent.kind !== 'message' &&
+      agent.kind !== 'share'
+    ) {
+      if (agent.kind === 'music') forget();
+      return applyPlan(
+        agent,
+        request,
+        agent.kind === 'music' ? agent.sleepMinutes : undefined,
+        false
+      );
+    }
+    if (contextual && /^(?:retry|try again)[.!?]*$/i.test(request.trim())) {
       if (authorize({ kind: 'retry' }).mode !== 'execute') return;
       const job = retry.current;
       if (!job || !prior) throw new Error('No unfinished music request. Ask for music first.');
       return runMusic(job, active, true);
     }
-    const library = playlistCommand(request);
+    const library =
+      agent?.kind === 'library' ? agent.request : contextual ? playlistCommand(request) : null;
     if (library === 'invalid') throw new Error('Try “Play my Road Trip playlist”.');
     if (library) {
       forget();
@@ -431,7 +531,12 @@ export function useAssistant(
       setPlan(choice);
       return;
     }
-    const target = deviceCommand(request, sessionState().devices);
+    const target =
+      agent?.kind === 'device'
+        ? agent.target
+        : contextual
+          ? deviceCommand(request, sessionState().devices)
+          : null;
     if (target === 'invalid') throw new Error('Try “Play here” or “Play on the other device”.');
     if (target) {
       if (authorize({ kind: 'device' }).mode !== 'execute') return;
@@ -462,7 +567,8 @@ export function useAssistant(
       complete(goal.local ? 'Playing on this phone.' : 'Playback set to ' + goal.device.name + '.');
       return;
     }
-    const queue = queueCommand(request);
+    const queue =
+      agent?.kind === 'queue' ? agent.command : contextual ? queueCommand(request) : null;
     if (queue === 'invalid') throw new Error('Try “Play Sanam Re next” or “Remove the next song”.');
     if (queue) {
       if (authorize({ kind: 'queue' }).mode !== 'execute') return;
@@ -481,9 +587,37 @@ export function useAssistant(
       }
       return;
     }
-    const routine = routineCommand(request);
+    const routine =
+      agent?.kind === 'routine' ? agent.command : contextual ? routineCommand(request) : null;
     if (routine) {
       if (authorize({ kind: 'routine' }).mode !== 'execute') return;
+      if (
+        agent?.kind === 'routine' &&
+        (routine.kind === 'forget' || routine.kind === 'replace' || routine.kind === 'remember')
+      ) {
+        setPlan({
+          kind: 'change',
+          label: routine.name,
+          button:
+            routine.kind === 'forget'
+              ? 'Forget routine'
+              : routine.kind === 'replace'
+                ? 'Replace routine'
+                : 'Save routine',
+          apply: async (signal) => {
+            const outcome = await resolveRoutine(
+              routine,
+              String(userId),
+              AsyncStorage,
+              () => !signal.aborted,
+              prior ? { filters: prior.music.filters, minutes: prior.minutes } : undefined
+            );
+            if (!outcome || !('message' in outcome)) throw new Error('Check your routines.');
+            return outcome.message;
+          },
+        });
+        return;
+      }
       const resolved = await resolveRoutine(
         routine,
         String(userId),
@@ -499,14 +633,14 @@ export function useAssistant(
       const { filters, minutes } = resolved.routine;
       if (usePlayerStore.getState().activePlayerMode === 'group')
         throw new Error('Leave the room to start a personal routine.');
-      if (minutes && remoteDeviceOf(sessionState()))
+      if (minutes && !ownerMode && remoteDeviceOf(sessionState()))
         throw new Error('Sleep timers require playback on this phone.');
       forget();
       const music = await routineMusic(filters, pending.current.signal);
       if (!active()) return;
       return runMusic(planSteps(music, { play: true, minutes }), active);
     }
-    const sequence = parseSequence(request);
+    const sequence = contextual ? parseSequence(request) : null;
     if (sequence === 'invalid')
       throw new Error('Try a playlist name, “play it”, and one optional sleep timer.');
     if (sequence) {
@@ -529,7 +663,7 @@ export function useAssistant(
         !sequence.description
       );
     }
-    const follow = followUp(request);
+    const follow = agent?.kind === 'follow' ? agent.command : followUp(request);
     if (follow && authorize({ kind: 'followUp' }).mode !== 'execute') return;
     if (follow?.kind === 'forget') {
       forget();
@@ -577,80 +711,98 @@ export function useAssistant(
               titles
             );
     if (!active()) return;
-    if (minutes && (result.kind !== 'music' || remoteDeviceOf(sessionState())))
-      throw new Error('Start music on this phone to use a sleep timer.');
-    if (result.kind === 'draft') return presentDraft(result, request, input, active);
-    const decision = authorize(
-      result.kind === 'music'
-        ? { kind: 'music', autoplay: shouldPlay(command, result) }
-        : { kind: result.kind }
-    );
-    if (decision.mode === 'review' || decision.mode === 'ask') {
-      if (result.kind === 'timer' || result.kind === 'control' || result.kind === 'now_playing')
-        return;
-      setPlan(result);
-      if (result.kind === 'music') {
-        rememberMusic(result, false, follow?.kind === 'replay' ? prior?.savedAs : undefined);
-        if (minutes) setError('Review the selection first. Timer not set.');
-      }
-      return;
-    }
-    if (
-      prior &&
-      (result.kind === 'timer' || result.kind === 'control' || result.kind === 'now_playing')
-    )
-      rememberMusic(prior.music, !prior.music.preview, prior.savedAs, prior.minutes);
-    if (result.kind === 'timer') {
-      if (result.minutes) setSleepTimerMinutes(result.minutes);
-      else clearSleepTimer();
-      if (memory.current) memory.current.minutes = result.minutes || undefined;
-      complete(
-        result.minutes
-          ? 'Sleep timer set for ' + result.minutes + ' minutes'
-          : 'Sleep timer canceled'
-      );
-      return;
-    }
-    if (result.kind === 'control') {
-      const songId = usePlayerStore.getState().currentSong?.id;
-      control(result.action);
-      const verified =
-        songId && (await waitForPlayback({ songId, action: result.action }, playbackState, active));
-      if (active())
-        complete(verified ? 'Playback updated' : 'Couldn’t confirm the playback change.');
-      return;
-    }
-    if (result.kind === 'now_playing') {
-      const player = usePlayerStore.getState();
-      const song =
-        player.activePlayerMode === 'group'
-          ? useGroupSessionStore.getState().currentItem?.song
-          : player.currentSong;
-      complete(
-        song
-          ? [song.name, song.artist_map?.primary_artists?.map((a) => a.name).join(', ')]
-              .filter(Boolean)
-              .join(' · ')
-          : 'Nothing is playing yet.'
-      );
-      return;
-    }
-    if (result.kind !== 'music') return;
-    const previousName = follow?.kind === 'replay' ? prior?.savedAs : undefined;
-    rememberMusic(result, false, previousName);
-    const name = result.filters.playlist;
-    return runMusic(
-      planSteps(result, {
-        save: name ? { name, requestId: Crypto.randomUUID() } : undefined,
-        play: true,
-        minutes,
-        savedAs: previousName,
-      }),
-      active,
-      follow?.kind === 'replay'
-    );
-  }
+    return applyPlan(result, command, minutes, follow?.kind === 'replay');
 
+    async function applyPlan(
+      result: Plan,
+      command: string,
+      minutes: number | undefined,
+      replay: boolean
+    ) {
+      if (minutes && (result.kind !== 'music' || (!ownerMode && remoteDeviceOf(sessionState()))))
+        throw new Error('Start music on this phone to use a sleep timer.');
+      if (result.kind === 'draft') return presentDraft(result, request, input, active);
+      const decision = authorize(
+        result.kind === 'music'
+          ? {
+              kind: 'music',
+              autoplay: shouldPlay(command, result),
+            }
+          : { kind: result.kind }
+      );
+      if (decision.mode === 'review' || decision.mode === 'ask') {
+        if (result.kind === 'timer' || result.kind === 'control' || result.kind === 'now_playing')
+          return;
+        setPlan(result);
+        if (result.kind === 'music') {
+          rememberMusic(result, false, replay ? prior?.savedAs : undefined);
+          if (minutes) setError('Review the selection first. Timer not set.');
+        }
+        return;
+      }
+      if (
+        prior &&
+        (result.kind === 'timer' || result.kind === 'control' || result.kind === 'now_playing')
+      )
+        rememberMusic(prior.music, !prior.music.preview, prior.savedAs, prior.minutes);
+      if (result.kind === 'timer') {
+        const remote = remoteDeviceOf(sessionState());
+        if (remote && !ownerMode) throw new Error('Sleep timers require playback on this phone.');
+        if (remote && ownerMode) {
+          if (!(await remoteSleep(result.minutes, remote.deviceId)))
+            throw new Error('Couldn’t confirm the remote timer.');
+          if (!active()) return;
+        } else if (result.minutes) setSleepTimerMinutes(result.minutes);
+        else clearSleepTimer();
+        if (memory.current) memory.current.minutes = result.minutes || undefined;
+        complete(
+          result.minutes
+            ? 'Sleep timer set for ' + result.minutes + ' minutes'
+            : 'Sleep timer canceled'
+        );
+        return;
+      }
+      if (result.kind === 'control') {
+        const songId = usePlayerStore.getState().currentSong?.id;
+        control(result.action);
+        const verified =
+          songId &&
+          (await waitForPlayback({ songId, action: result.action }, playbackState, active));
+        if (active())
+          complete(verified ? 'Playback updated' : 'Couldn’t confirm the playback change.');
+        return;
+      }
+      if (result.kind === 'now_playing') {
+        const player = usePlayerStore.getState();
+        const song =
+          player.activePlayerMode === 'group'
+            ? useGroupSessionStore.getState().currentItem?.song
+            : player.currentSong;
+        complete(
+          song
+            ? [song.name, song.artist_map?.primary_artists?.map((a) => a.name).join(', ')]
+                .filter(Boolean)
+                .join(' · ')
+            : 'Nothing is playing yet.'
+        );
+        return;
+      }
+      if (result.kind !== 'music') return;
+      const previousName = replay ? prior?.savedAs : undefined;
+      rememberMusic(result, false, previousName);
+      const name = result.filters.playlist;
+      return runMusic(
+        planSteps(result, {
+          save: name ? { name, requestId: Crypto.randomUUID() } : undefined,
+          play: true,
+          minutes,
+          savedAs: previousName,
+        }),
+        active,
+        replay
+      );
+    }
+  }
   function speak() {
     const choosing = plan?.kind === 'playlist_choice' ? plan : undefined;
     void run(async (active) => {
@@ -684,6 +836,7 @@ export function useAssistant(
             const index = spokenChoiceIndex(a.text, true);
             if (index >= 0) return index === spokenChoiceIndex(b.text, true);
           }
+          if (sameTimedMusic(a.text, b.text)) return true;
           const dictation = compareDictation(a.text, b.text);
           if (dictation) return dictation;
           const primary = localCommand(a.text);
@@ -750,6 +903,15 @@ export function useAssistant(
     rememberMusic,
     submit: () => submitText(text),
     submitText,
+    confirmChange: (review: ChangeReview) =>
+      void run(async (active) => {
+        if (!pending.current || plan !== review) return;
+        const message = await review.apply(pending.current.signal);
+        if (active()) {
+          setPlan(null);
+          complete(message);
+        }
+      }),
     choosePlaylist: (choice: PlaylistChoice, id: number) =>
       void run((active) => playChoice(choice, id, active)),
     finishListening: phase === 'listening' && voice?.stopListening ? finishListening : undefined,

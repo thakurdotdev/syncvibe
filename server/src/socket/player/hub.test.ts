@@ -277,3 +277,53 @@ test('a targeted playlist starts in one revision and never falls back to a diffe
   assert.equal(last('player:playback').song.id, 'first');
   assert.equal(last('player:playback').timeline.playing, true);
 });
+
+test('remote sleep requires the live device and item, follows track advances and pauses once', async () => {
+  const { io, last } = setup();
+  await deviceHello(io, USER, { device: WEB, socketId: 'web' });
+  const run = (type: string, args = {}) => runCommand(io, USER, PHONE, { type, ...args });
+  await run('load-on-device', { deviceId: WEB.deviceId, songs: [song('a'), song('b')] });
+  const timer = { deviceId: WEB.deviceId, itemId: last('player:playback').itemId, minutes: 1 };
+  for (const invalid of [
+    { itemId: 'stale' },
+    { deviceId: PHONE.deviceId },
+    { minutes: 1.1 },
+    { minutes: 1000 },
+  ])
+    assert.equal((await run('sleep', { ...timer, ...invalid })).ok, false);
+  assert.ok((await run('sleep', timer)).ok);
+  await run('next');
+  mock.timers.tick(59999);
+  assert.ok(last('player:playback').timeline.playing);
+  mock.timers.tick(1);
+  assert.equal(last('player:playback').timeline.playing, false);
+});
+test('a cancelled or superseded sleep timer cannot pause new playback', async () => {
+  const { io, last } = setup();
+  await deviceHello(io, USER, { device: WEB, socketId: 'web' });
+  await deviceHello(io, USER, { device: PHONE, socketId: 'phone' });
+  for (const action of ['cancel', 'load', 'transfer']) {
+    await runCommand(io, USER, PHONE, {
+      type: 'load-on-device',
+      deviceId: WEB.deviceId,
+      songs: [song('a')],
+    });
+    const cmd = {
+      type: 'sleep',
+      deviceId: WEB.deviceId,
+      itemId: last('player:playback').itemId,
+      minutes: 1,
+    };
+    assert.ok((await runCommand(io, USER, PHONE, cmd)).ok);
+    await runCommand(
+      io,
+      USER,
+      PHONE,
+      action === 'cancel'
+        ? { ...cmd, minutes: 0 }
+        : { type: action, songs: [song('b')], deviceId: PHONE.deviceId, playing: true }
+    );
+    mock.timers.tick(60000);
+    assert.ok(last('player:playback').timeline.playing, action);
+  }
+});

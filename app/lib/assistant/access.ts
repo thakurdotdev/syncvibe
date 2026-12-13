@@ -11,6 +11,7 @@ type Access = {
   everyone: boolean;
   aiAvailable: boolean;
   agentAvailable?: boolean;
+  ownerMode?: boolean;
 };
 const path = '/api/assistant/access';
 export async function getAccess() {
@@ -44,7 +45,7 @@ export function useChangeAccess() {
 }
 
 // One preference for all assistant entry points on this device, scoped to the listener.
-export function useAssistantMode() {
+export function useAssistantMode(ownerMode = false) {
   const { user } = useUser();
   const client = useQueryClient();
   const key = 'assistant-mode-v1:' + user?.userid;
@@ -53,7 +54,10 @@ export function useAssistantMode() {
     enabled: !!user?.userid,
     staleTime: Infinity,
     retry: false,
-    queryFn: async () => (await AsyncStorage.getItem(key)) === 'agent',
+    queryFn: async () => {
+      const value = await AsyncStorage.getItem(key);
+      return value === null ? null : value === 'agent';
+    },
   });
   const change = useMutation({
     mutationFn: async (enabled: boolean) => AsyncStorage.setItem(key, enabled ? 'agent' : 'basic'),
@@ -63,7 +67,7 @@ export function useAssistantMode() {
     onError: () => toast('Could not save assistant settings.', { type: 'error' }),
   });
   return {
-    enabled: query.data === true,
+    enabled: query.data === true || (query.data === null && ownerMode),
     loading: query.isPending || change.isPending,
     setEnabled: change.mutate,
   };

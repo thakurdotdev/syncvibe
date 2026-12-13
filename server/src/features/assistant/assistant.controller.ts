@@ -1,3 +1,4 @@
+import { agentContext } from './services/agent.context';
 import { listSavedRooms } from '../rooms/services/saved-rooms.service';
 import { assistantPlan } from './services/agent.service';
 import { boundedInt } from '@/utils/helpers';
@@ -31,10 +32,12 @@ export const updateAccess: RequestHandler = async (req, res) => {
 };
 
 export const requireAccess: RequestHandler = async (req, res, next) => {
-  if (!(await accessFor(req.user!)).allowed) {
+  const access = await accessFor(req.user!);
+  if (!access.allowed) {
     res.status(403).json({ message: 'Assistant access is restricted to admins.' });
     return;
   }
+  res.locals.ownerMode = access.ownerMode;
   next();
 };
 
@@ -181,7 +184,11 @@ export const plan: RequestHandler = async (req, res) => {
   }
   const controller = new AbortController();
   res.once('close', () => controller.abort());
-  const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]);
+  const contextual = res.locals.ownerMode === true && req.body.planVersion === 3;
+  const signal = AbortSignal.any([
+    controller.signal,
+    AbortSignal.timeout(contextual ? 20000 : 8000),
+  ]);
   try {
     const titles = titleAlternatives(req.body.titleAlternatives);
     const result = await assistantPlan(
@@ -189,7 +196,10 @@ export const plan: RequestHandler = async (req, res) => {
       musicSelector(req.user!.userid, catalogRanker(signal), titles),
       signal,
       () => listSavedRooms(req.user!.userid),
-      musicSelector(req.user!.userid, undefined, titles)
+      musicSelector(req.user!.userid, undefined, titles),
+      req.body.planVersion === 2 || req.body.planVersion === 3,
+      res.locals.ownerMode === true,
+      contextual ? agentContext(req.user!.userid, req.body.context) : undefined
     );
     if (!result) {
       res.status(422).json({ message: 'No matching action or music.' });

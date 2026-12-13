@@ -3,7 +3,7 @@ import { MOODS } from '../../music/services/moods';
 import { runSearch } from './groq.service';
 import { readRequest, validateSelection, type Selection } from './music.logic';
 import { moodHints, privateRequest } from './privacy.logic';
-import { artistName, normalizeArtistFirst, resolveMusic } from './resolve.logic';
+import { artistName, normalizeArtistFirst, resolveMusic, tryAlbum } from './resolve.logic';
 
 const connectors = new Set(
   'by from album movie film soundtrack songs tracks music gaane gane ke ki and aur for'.split(' ')
@@ -190,6 +190,10 @@ export async function planMusic<T>(text: string, select: Parameters<typeof resol
     },
     hints.length > 0 && !request.mood
   );
+  if (result && !result.songs.length) {
+    const album = await tryAlbum(text, result.filters, select);
+    if (album) return album;
+  }
   if (result && (result.songs.length || pattern.length !== 1 || !refs.length)) return result;
   // Never drop a library or album restriction on provider failure.
   if (likedOnly || source) return null;

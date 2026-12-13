@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
-import { musicRequest, shouldPlay } from './commands.ts';
+import { musicRequest, sameTimedMusic, shouldPlay } from './commands.ts';
 import { reached, waitForPlayback } from './playback.ts';
 
 it('requires explicit creation, playback and a matching playlist name', () => {
@@ -91,4 +91,35 @@ it('stops waiting on cancellation, timeout or loss of the player', async () => {
       () => true
     )
   );
+});
+
+it('separates a duration before sleep timer and compares the actual song request and time', () => {
+  const text = 'play Dhurandhar songs';
+  const spoken = text + ' and at 10 minutes sleep timer';
+  for (const suffix of [
+    'and at 10 minutes sleep timer',
+    'and set a 10-minute sleep timer.',
+    'with a 10 minute sleep timer',
+    'and add 10 mins sleep timer',
+    'and set sleep timer for 10 minutes',
+  ]) {
+    const input = text + ' ' + suffix;
+    assert.deepEqual(musicRequest(input), { text, minutes: 10 });
+    assert.ok(sameTimedMusic(spoken, input));
+  }
+  for (const input of [
+    text,
+    text + ' and stop after 20 minutes',
+    'play other songs and stop after 10 minutes',
+  ])
+    assert.ok(!sameTimedMusic(spoken, input));
+  for (const suffix of [
+    'and at 0 minutes sleep timer',
+    'and not a 10 minute sleep timer',
+    'and at 10 minutes sleep timer then skip',
+    'and at 10:30 sleep timer',
+  ]) {
+    const input = text + ' ' + suffix;
+    assert.deepEqual(musicRequest(input), { text: input });
+  }
 });

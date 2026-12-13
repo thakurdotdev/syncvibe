@@ -65,11 +65,13 @@ export function VoicePanel({
         : music
           ? 'Your selection'
           : result
-            ? plan.kind === 'playlist_choice'
-              ? 'Choose a playlist'
-              : plan.kind === 'draft'
-                ? 'Review message'
-                : 'Review room action'
+            ? plan.kind === 'change'
+              ? 'Review change'
+              : plan.kind === 'playlist_choice'
+                ? 'Choose a playlist'
+                : plan.kind === 'draft'
+                  ? 'Review message'
+                  : 'Review room action'
             : captions[phase];
   const mix =
     music && plan.songs.length > 1

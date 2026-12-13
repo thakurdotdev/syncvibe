@@ -74,6 +74,7 @@ export type MusicRun = {
   savedAs?: string;
   playing: boolean;
   timerMinutes?: number;
+  destinationId?: string;
 };
 export function planSteps(
   music: Music,
@@ -105,7 +106,7 @@ type Effects = {
   blocked: (timed: boolean) => string | null;
   save: (name: string, requestId: string) => Promise<void>;
   play: () => Promise<boolean>;
-  timer: (minutes: number) => boolean;
+  timer: (minutes: number) => boolean | Promise<boolean>;
 };
 
 // Shift only acknowledged steps. A retry resumes the same run with its original save key.
@@ -131,7 +132,7 @@ export async function executeSteps(run: MusicRun, fx: Effects) {
         if (!(await fx.play())) throw new Error();
         run.playing = true;
       } else {
-        if (!run.playing || !fx.timer(step.minutes)) throw new Error();
+        if (!run.playing || !(await fx.timer(step.minutes))) throw new Error();
         run.timerMinutes = step.minutes;
         timer = 'Sleep timer set for ' + step.minutes + ' minutes.';
       }

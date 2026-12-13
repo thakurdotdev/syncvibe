@@ -1,8 +1,15 @@
+import { runtimeContext, type PlayerAdjustment, type PlaylistEdit } from './agentRuntime';
+import type { routineCommand } from './routines';
+import type { FollowUp } from './conversation';
 import * as Crypto from 'expo-crypto';
 import axios from 'axios';
 import { hostCommand, type HostPlan } from './host';
+import type { PlaylistRequest } from './playlists';
+import type { destinationDevice } from './devices';
+import type { QueueCommand } from './queue';
 import type { Refinement } from './conversation';
 import type { SavedRoom } from '@/api/rooms';
+import { sessionState } from '@/stores/playerSessionStore';
 import { useGroupSessionStore } from '@/stores/groupMusic/groupSessionStore';
 import {
   hasRecentReply,
@@ -26,6 +33,8 @@ export type Music = {
   kind: 'music';
   preview?: boolean;
   playRequested?: boolean;
+  sleepMinutes?: number;
+  destination?: Parameters<typeof destinationDevice>[0];
   songs: Song[];
   filters: {
     playlist?: string;
@@ -43,9 +52,20 @@ export type Music = {
 export type Draft = { kind: 'draft'; people: PersonResult[]; body: string; song?: Song };
 type PlayerAction = Extract<LocalCommand, { kind: 'control' | 'timer' }> | { kind: 'now_playing' };
 type CreateRoom = { kind: 'create_room'; name?: string; songs: Song[] };
-type DraftCommand = Extract<LocalCommand, { kind: 'message' | 'share' }>;
+type DraftCommand = Extract<LocalCommand, { kind: 'message' | 'share' }> & { direct?: boolean };
 type SavedRooms = { kind: 'saved_rooms'; rooms: Pick<SavedRoom, 'id' | 'name' | 'songCount'>[] };
+type AgentAction =
+  | PlayerAdjustment
+  | PlaylistEdit
+  | { kind: 'answer'; message: string }
+  | { kind: 'routine'; command: NonNullable<ReturnType<typeof routineCommand>> }
+  | { kind: 'follow'; command: Extract<FollowUp, { kind: 'refine' | 'replay' }> }
+  | { kind: 'library'; request: PlaylistRequest }
+  | { kind: 'device'; target: Parameters<typeof destinationDevice>[0] }
+  | { kind: 'queue'; command: QueueCommand }
+  | { kind: 'context' };
 type AgentResult =
+  | AgentAction
   | DraftCommand
   | Music
   | PlayerAction
@@ -70,22 +90,70 @@ async function findPeople(name: string, userId: number | string, signal: AbortSi
   return people;
 }
 
-async function prepareAgent(
+export async function prepareAgent(
   text: string,
   userId: number | string,
   signal: AbortSignal,
-  titles?: string[]
-): Promise<Plan> {
-  const initialRoom = useGroupSessionStore.getState().currentGroup?.id;
+  titles?: string[],
+  ownerMode = false,
+  selection?: Music
+): Promise<Plan | AgentAction | DraftCommand> {
+  const room = useGroupSessionStore.getState();
+  const initialRoom = room.currentGroup?.id;
+  const player = usePlayerStore.getState();
+  const session = sessionState();
   const { data } = await api.post<AgentResult>(
     '/api/assistant/plan',
-    { text, shareRequest: true, titleAlternatives: titles },
-    { signal, timeout: 9500 }
+    {
+      text,
+      shareRequest: true,
+      planVersion: ownerMode ? 3 : 2,
+      context: ownerMode ? runtimeContext(selection) : undefined,
+      titleAlternatives: titles,
+    },
+    { signal, timeout: ownerMode ? 22000 : 9500 }
   );
+  // A multi-turn lookup can outlast the song or the queue it described.
+  const latestRoom = useGroupSessionStore.getState();
+  const latestPlayer = usePlayerStore.getState();
+  const latestSession = sessionState();
+  const trackChanged =
+    initialRoom !== latestRoom.currentGroup?.id ||
+    room.currentItem?.id !== latestRoom.currentItem?.id ||
+    player.currentSong?.id !== latestPlayer.currentSong?.id ||
+    session.playback?.active?.deviceId !== latestSession.playback?.active?.deviceId;
+  if (
+    data.kind === 'queue' &&
+    (trackChanged ||
+      room.queueRev !== latestRoom.queueRev ||
+      session.queueRev !== latestSession.queueRev ||
+      (!session.live && player.playlist !== latestPlayer.playlist))
+  )
+    throw new Error('The queue changed. Try again.');
+  if (
+    trackChanged &&
+    (data.kind === 'seek' ||
+      data.kind === 'share' ||
+      data.kind === 'device' ||
+      data.kind === 'control' ||
+      data.kind === 'volume' ||
+      (data.kind === 'playlist_edit' && !data.title))
+  )
+    throw new Error('Playback changed. Try again.');
   switch (data.kind) {
     case 'message':
     case 'share':
-      return prepareDraft(data, userId, signal);
+    case 'library':
+    case 'queue':
+    case 'device':
+    case 'volume':
+    case 'seek':
+    case 'answer':
+    case 'playlist_edit':
+    case 'follow':
+    case 'routine':
+    case 'context':
+      return data;
     case 'saved_rooms': {
       if (!data.rooms.length) throw new Error('No matching saved rooms.');
       return data;
@@ -201,14 +269,14 @@ export async function prepare(
     );
     return { kind: 'host_room', name: host.name, guests };
   }
-  const command = localCommand(text, agentEnabled);
+  const command = localCommand(text);
   if (command) {
     if (command.kind === 'invalid')
       throw new Error('Try “Play romantic songs” or “Send hi to Pankaj”.');
     if (command.kind === 'control' || command.kind === 'timer') return command;
     return prepareDraft(command, userId, signal);
   }
-  if (agentEnabled) return prepareAgent(text, userId, signal, titles);
+
   const { data } = await api.post<Omit<Music, 'kind'>>(
     '/api/assistant/music',
     { text, useAI, titleAlternatives: titles },
@@ -294,9 +362,10 @@ export async function tryQuickMessage(
   input: InputQuality,
   userId: number | string,
   signal: AbortSignal,
-  active: () => boolean
+  active: () => boolean,
+  planned?: Extract<LocalCommand, { kind: 'message' }>
 ) {
-  const command = quickMessageCommand(text);
+  const command = quickMessageCommand(text, planned);
   if (!command || input !== 'strong' || !voiceSafeDraft({ people: [], body: command.body }))
     return false;
   const current = () => {

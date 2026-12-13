@@ -140,3 +140,24 @@ it('can name an explicitly requested timed playlist when no name is dictated', (
     minutes: 25,
   });
 });
+
+it('waits for the remote timer acknowledgement and retries only that step on failure', async () => {
+  const run = planSteps(
+    { kind: 'music', songs: [{ id: 'song' }], filters: { artists: [], limit: 1 } },
+    { play: true, minutes: 10 }
+  );
+  let plays = 0;
+  const fx = {
+    active: () => true,
+    blocked: () => null,
+    play: async () => {
+      plays++;
+      return true;
+    },
+    timer: async () => false,
+  };
+  assert.match((await executeSteps(run, fx)).error, /sleep timer/);
+  assert.deepEqual(run.steps, [{ kind: 'timer', minutes: 10 }]);
+  assert.match((await executeSteps(run, { ...fx, timer: async () => true })).message, /10 minutes/);
+  assert.equal(plays, 1);
+});
