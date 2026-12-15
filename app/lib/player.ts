@@ -419,8 +419,8 @@ const showChange = (song: Song | null, positionMs: number, playing: boolean) => 
 };
 
 /** Plays a song here if it starts here, or shows it starting on the device that plays. */
-const startSong = (song: Song, list?: Song[]) =>
-  startsHere() ? moveHere(song, 0, true, list) : showChange(song, 0, true);
+const startSong = (song: Song, list?: Song[], positionMs = 0) =>
+  startsHere() ? moveHere(song, positionMs, true, list) : showChange(song, positionMs, true);
 
 type Move = { song: Song; positionMs: number; playing: boolean };
 
@@ -523,19 +523,25 @@ const setPlaylist = (songs: Song[]) => {
   });
 };
 
-const playSong = (song: Song) => {
+const playSong = (song: Song, positionMs = 0) => {
   const list = pending;
   pending = null;
   if (list) {
     const index = list.findIndex((entry) => entry.id === song.id);
-    void act({ type: 'load', songs: list, startIndex: Math.max(0, index) }, () =>
-      startSong(song, list)
+    void act({ type: 'load', songs: list, startIndex: Math.max(0, index), positionMs }, () =>
+      startSong(song, list, positionMs)
     );
     return;
   }
   const itemId = itemIdOf(song.id);
-  if (itemId) void act({ type: 'play-item', itemId }, () => startSong(song));
-  else void act({ type: 'load', songs: [song], startIndex: 0 }, () => startSong(song));
+  if (itemId)
+    void act({ type: 'play-item', itemId, positionMs }, () =>
+      startSong(song, undefined, positionMs)
+    );
+  else
+    void act({ type: 'load', songs: [song], startIndex: 0, positionMs }, () =>
+      startSong(song, undefined, positionMs)
+    );
 };
 
 const removeSongs = (songIds: string[]) => {

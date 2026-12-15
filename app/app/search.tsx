@@ -42,7 +42,7 @@ const TABS: SegmentOption<SearchTab>[] = [
 ];
 
 const PLACEHOLDERS: Record<SearchTab, string> = {
-  songs: 'Songs, artists, albums',
+  songs: 'Songs, artists, albums or lyrics',
   history: "Songs you've played",
   playlists: 'Your playlists and public ones',
   people: 'Search people by name',

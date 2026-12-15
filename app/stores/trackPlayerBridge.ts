@@ -73,7 +73,7 @@ const PAUSE_CHECK_DELAY_MS = 300;
 let initialized = false;
 let userId: number | undefined;
 let appStateSub: ReturnType<typeof AppState.addEventListener> | null = null;
-let pendingPlay: { song: Song; uid?: number } | null = null;
+let pendingPlay: { song: Song; uid?: number; positionSec?: number } | null = null;
 
 let lastSongChangeAt = 0;
 let pauseCheckTimer: ReturnType<typeof setTimeout> | null = null;
@@ -739,7 +739,7 @@ export const bridgeFollow = (
   jumped: boolean
 ) => {
   if (!initialized) {
-    if (playing) pendingPlay = { song, uid: userId };
+    if (playing) pendingPlay = { song, uid: userId, positionSec };
     return;
   }
   stopGroupPlayback();
@@ -883,7 +883,9 @@ export const initializeTrackPlayer = async (): Promise<boolean> => {
       if (pendingPlay) {
         const nextPlay = pendingPlay;
         pendingPlay = null;
-        bridgePlaySong(nextPlay.song, nextPlay.uid);
+        if (nextPlay.positionSec != null)
+          bridgeFollow(nextPlay.song, nextPlay.positionSec, true, true);
+        else bridgePlaySong(nextPlay.song, nextPlay.uid);
       }
     }
 
@@ -1281,7 +1283,11 @@ export const destroyTrackPlayer = async () => {
 
 export const isTrackPlayerReady = () => initialized;
 
-setOnPlaySong((song) => bridgePlaySong(song, userId));
+setOnPlaySong((song, positionMs) =>
+  positionMs == null
+    ? bridgePlaySong(song, userId)
+    : bridgeFollow(song, positionMs / 1000, true, true)
+);
 setOnStopSong(() => bridgeStopSong());
 setOnPlayPause(() => bridgePlayPause());
 setOnHandleNextSong((isAutoPlay) => bridgeHandleNextSong(isAutoPlay, userId));

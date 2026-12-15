@@ -41,6 +41,8 @@ export type Music = {
     limit: number;
     artists: string[];
     mood?: string;
+    themes?: string[];
+    excludeThemes?: string[];
     title?: string;
     album?: string;
     likedOnly?: boolean;
