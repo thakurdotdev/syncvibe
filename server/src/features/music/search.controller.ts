@@ -1,11 +1,19 @@
+import { privateRequest } from '../assistant/services/privacy.logic';
+import { inferDescription } from './services/themes.service';
+import { readRequest, themeSelection } from '../assistant/services/music.logic';
+import { artistName } from '../assistant/services/resolve.logic';
+import { discoverByTheme } from '../assistant/services/select.service';
+import { themeLabel, themesOf } from './services/themes.logic';
 import type { Request, Response } from 'express';
-import { searchCatalog } from './services/catalog-search.service';
+import { localCandidates } from './services/search.service';
+import { rankSearch, words, type SearchSong } from './services/search.logic';
+import { getTaste } from './services/taste.service';
 import { Song } from '@/models/index';
 import { boundedInt } from '@/utils/helpers';
 
 const SONG_API_URL = process.env.SONG_API_URL || 'https://song.thakur.dev';
 
-const EXTERNAL_TIMEOUT_MS = 8_000;
+const EXTERNAL_TIMEOUT_MS = 3_000;
 const MAX_QUERY_LENGTH = 100;
 
 async function fetchExternalSearch(
@@ -18,47 +26,12 @@ async function fetchExternalSearch(
     const response = await fetch(url, { signal: AbortSignal.timeout(EXTERNAL_TIMEOUT_MS) });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const data = (await response.json()) as Record<string, unknown>;
-    return (
-      ((data?.data as Record<string, unknown>)?.results as Array<Record<string, unknown>>) || []
-    );
+    const results = (data?.data as Record<string, unknown>)?.results;
+    return Array.isArray(results) ? results.filter((song) => song?.id) : [];
   } catch (err) {
     console.error('[SearchController] External search failed:', (err as Error).message);
     return [];
   }
-}
-
-function computeRelevanceScore(song: Record<string, unknown>, query: string): number {
-  const q = query.toLowerCase();
-  const name = ((song.name as string) || '').toLowerCase();
-  const artistMap = song.artist_map as Record<string, unknown> | undefined;
-  const artists = (artistMap?.artists as Array<{ name?: string }>) || [];
-  const artist = artists
-    .map((a) => a.name)
-    .join(' ')
-    .toLowerCase();
-  const album = ((song.album as string) || '').toLowerCase();
-
-  const exactName = name === q ? 1.0 : 0;
-  const startsWithName = name.startsWith(q) ? 0.5 : 0;
-  const includesName = name.includes(q) ? 0.3 : 0;
-  const includesArtist = artist.includes(q) ? 0.25 : 0;
-  const includesAlbum = album.includes(q) ? 0.15 : 0;
-
-  const words = q.split(/\s+/);
-  const wordMatchRatio =
-    words.length > 1
-      ? words.filter((w) => name.includes(w) || artist.includes(w)).length / words.length
-      : 0;
-
-  return Math.min(
-    exactName +
-      startsWithName +
-      includesName +
-      includesArtist +
-      includesAlbum +
-      wordMatchRatio * 0.4,
-    1.0
-  );
 }
 
 export const searchSongs = async (req: Request, res: Response): Promise<void> => {
@@ -72,44 +45,115 @@ export const searchSongs = async (req: Request, res: Response): Promise<void> =>
       return;
     }
 
-    const query = raw;
+    const query = raw.trim();
     const offset = (page - 1) * searchLimit;
-    const q = query.toLowerCase().trim();
-
-    const [dbResults, externalResults] = await Promise.all([
-      searchCatalog(q, searchLimit, offset),
-      fetchExternalSearch(query, searchLimit),
-    ]);
-
-    const scoredMap = new Map<string, { song: unknown; score: number }>();
-
-    for (const row of dbResults) {
-      const score = parseFloat(String(row.get('similarityScore') || 0)) || 0;
-      scoredMap.set(row.songId, { song: row.songData, score });
+    const q = words(query);
+    if (!q) {
+      res.json({ status: 'success', data: { songs: [], count: 0, suggestions: [], matches: {} } });
+      return;
     }
-
-    for (const song of externalResults) {
-      const score = computeRelevanceScore(song, q);
-      const existing = scoredMap.get(song.id as string);
-      if (!existing || score > existing.score) {
-        scoredMap.set(song.id as string, { song, score });
-      }
+    res.set('Cache-Control', 'private, no-store');
+    const about = query.match(/\b(?:songs|tracks|music) about (.+)$/i)?.[1];
+    let descriptive = themeSelection(query);
+    if (
+      !descriptive &&
+      about &&
+      about.length >= 8 &&
+      !privateRequest(query) &&
+      !/\b(?:by|liked|without|excluding|no|my)\b/i.test(about)
+    ) {
+      const inferred = await inferDescription(about);
+      if (inferred.length) descriptive = themeSelection(query, inferred);
     }
-
-    const ranked = [...scoredMap.values()].sort((a, b) => b.score - a.score).slice(0, searchLimit);
-
-    const newExternalSongs = externalResults.filter(
-      (s) => !dbResults.some((r) => r.songId === s.id)
-    );
-    if (newExternalSongs.length > 0) {
-      Song.bulkGetOrCreate(newExternalSongs).catch((err: Error) => {
-        console.error('[SearchController] Background save failed:', err.message);
+    // Free-form phrases may also be titles or remembered lyrics. Give literal matches
+    // priority, then fill the rest with songs on the same subject.
+    const implicit =
+      !descriptive &&
+      !/\b(songs|tracks|music|gaane|gane|by|from)\b/i.test(query) &&
+      q.split(' ').length >= 4 &&
+      themesOf(query).length >= 2;
+    if (implicit) descriptive = themeSelection('songs about ' + query);
+    if (descriptive?.themes) {
+      const limit = readRequest(query)?.count ?? 300;
+      const [songs, literal] = await Promise.all([
+        discoverByTheme(req.user?.userid, {
+          ...descriptive,
+          artists: descriptive.artists.map(artistName),
+          limit,
+        }),
+        implicit ? localCandidates(q, 80) : Promise.resolve([]),
+      ]);
+      const exact = rankSearch(q, literal).ranked.filter((r) => r.match || r.score >= 115);
+      const ids = new Set(exact.map((r) => String(r.song.id)));
+      const combined = [
+        ...exact.map((r) => r.song),
+        ...songs.filter((s) => !ids.has(String(s.id))),
+      ];
+      const pageSongs = combined.slice(offset, offset + searchLimit);
+      const matches = Object.fromEntries(
+        exact
+          .slice(offset, offset + searchLimit)
+          .filter((r) => r.match)
+          .map((r) => [String(r.song.id), r.match])
+      );
+      res.json({
+        status: 'success',
+        data: {
+          songs: pageSongs,
+          count: pageSongs.length,
+          interpretation: exact.length ? undefined : themeLabel(descriptive.themes[0]!),
+          suggestions: [],
+          matches,
+        },
       });
+      return;
     }
-
-    res.status(200).json({
+    const external =
+      q.length < 3 || about || privateRequest(query)
+        ? Promise.resolve([])
+        : fetchExternalSearch(query, 50);
+    const [local, taste] = await Promise.all([
+      localCandidates(q, offset + searchLimit).catch((error: Error) => {
+        console.warn('[Search] Catalog unavailable:', error.message);
+        return [];
+      }),
+      req.user ? getTaste(req.user.userid).catch(() => undefined) : undefined,
+    ]);
+    // Keep a slow provider off the critical path when the catalog has relevant hits.
+    const preliminary = rankSearch(q, local, taste);
+    const remote = preliminary.ranked.length
+      ? await Promise.race([
+          external,
+          new Promise<SearchSong[]>((resolve) => setTimeout(() => resolve([]), 180)),
+        ])
+      : await external;
+    const { ranked, suggestions } = remote.length
+      ? rankSearch(
+          q,
+          [...local, ...remote.map((song, externalRank) => ({ song, externalRank }))],
+          taste
+        )
+      : preliminary;
+    const results = ranked.slice(offset, offset + searchLimit);
+    if (page === 1) {
+      // A late response still enriches the catalog for the next search.
+      const known = new Set(local.map(({ song }) => String(song.id)));
+      void external
+        .then((songs) => Song.bulkGetOrCreate(songs.filter((song) => !known.has(String(song.id)))))
+        .catch((err: Error) => {
+          console.error('[Search] Background save failed:', err.message);
+        });
+    }
+    res.json({
       status: 'success',
-      data: { songs: ranked.map((r) => r.song), count: ranked.length },
+      data: {
+        songs: results.map((r) => r.song),
+        count: results.length,
+        suggestions,
+        matches: Object.fromEntries(
+          results.filter((r) => r.match).map((r) => [String(r.song.id), r.match])
+        ),
+      },
     });
   } catch (error) {
     console.error('Error in searchSongs:', error);

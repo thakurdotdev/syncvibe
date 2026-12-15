@@ -590,3 +590,36 @@ it('allows immediate owner messages after matching contact lookups only for expl
     direct: false,
   });
 });
+
+it('lets shared AI requests choose verified lyrical themes without inventing tracks', async (t) => {
+  provider(
+    t,
+    [call('search_music', { music: { themes: ['home'], language: 'hindi' }, play: false })],
+    [call('search_music', { music: { themes: ['made-up'] }, play: true })]
+  );
+  const result = await assistantPlan(
+    'Show me Hindi music for when I wish I could visit my hometown',
+    async (filters) => {
+      assert.deepEqual(filters.themes, ['home']);
+      assert.equal(filters.language, 'hindi');
+      return [{ id: 'verified' }];
+    },
+    signal()
+  );
+  assert.deepEqual(result?.songs, [{ id: 'verified' }]);
+  assert.equal(await assistantPlan('Play a mix', noSearch, signal()), null);
+});
+
+it('keeps explicit exclusions when the provider returns only a mood', async (t) => {
+  provider(t, [call('search_music', { music: { mood: 'sad' }, play: true })]);
+  const result = await assistantPlan(
+    'Play sad songs but no breakup',
+    async (filters) => {
+      assert.deepEqual(filters.themes, ['sadness']);
+      assert.deepEqual(filters.excludeThemes, ['heartbreak']);
+      return [{ id: 'verified' }];
+    },
+    signal()
+  );
+  assert.equal(result?.kind, 'music');
+});

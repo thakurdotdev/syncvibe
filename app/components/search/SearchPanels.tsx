@@ -18,6 +18,7 @@ import {
   type PersonResult,
   type PlaylistResult,
 } from '@/queries/useSearch';
+import { usePlayerStore } from '@/stores/playerStore';
 import { Song } from '@/types/song';
 import { getProfileCloudinaryUrl } from '@/utils/Cloudinary';
 import { convertToHttps } from '@/utils/getHttpsUrls';
@@ -98,7 +99,8 @@ export const SongsPanel = memo(function SongsPanel({
   onPickQuery: (query: string) => void;
 }) {
   const { colors } = useTheme();
-  const { data: songs = [], isPending, isFetching, isError, refetch } = useSongSearch(query);
+  const { data, isPending, isFetching, isError, refetch } = useSongSearch(query);
+  const songs = data?.songs ?? [];
   const [suggestions, setSuggestions] = useState<SearchHistoryItem[]>([]);
 
   // One or two letters rarely find the right song, so offer your own past searches first.
@@ -120,15 +122,46 @@ export const SongsPanel = memo(function SongsPanel({
   }, [short, typed]);
 
   const renderSong = useCallback(
-    ({ item }: { item: Song }) => (
-      <SongCard
-        song={item}
-        onPress={async () => {
-          await searchHistoryManager.addToHistoryOnSongClick(query);
-        }}
-      />
-    ),
-    [query]
+    ({ item }: { item: Song }) => {
+      const match = data?.matches?.[item.id];
+      const ms = match?.positionMs;
+      return (
+        <View>
+          <SongCard
+            song={item}
+            onPress={async () => {
+              await searchHistoryManager.addToHistoryOnSongClick(query);
+            }}
+          />
+          {match && (
+            <View style={styles.lyric}>
+              <Text numberOfLines={2} style={{ color: colors.mutedForeground }}>
+                Lyrics · “{match.before}
+                <Text style={{ color: colors.foreground, fontWeight: '600' }}>{match.text}</Text>
+                {match.after}”
+              </Text>
+              {ms != null && (
+                <PressableScale
+                  accessibilityRole='button'
+                  style={styles.lyricPlay}
+                  onPress={() => {
+                    usePlayerStore.getState().playSong(item, ms);
+                    void searchHistoryManager.addToHistoryOnSongClick(query);
+                  }}
+                >
+                  <Ionicons name='play' size={14} color={colors.foreground} />
+                  <Text style={{ color: colors.foreground }}>
+                    Play from {Math.floor(ms / 60000)}:
+                    {String(Math.floor(ms / 1000) % 60).padStart(2, '0')}
+                  </Text>
+                </PressableScale>
+              )}
+            </View>
+          )}
+        </View>
+      );
+    },
+    [query, data?.matches, colors]
   );
 
   if (!typed) return <SearchHistory onHistoryItemPress={onPickQuery} />;
@@ -182,6 +215,33 @@ export const SongsPanel = memo(function SongsPanel({
     <FlatList
       {...LIST_PROPS}
       data={songs}
+      ListHeaderComponent={
+        <View>
+          {data?.interpretation && (
+            <Text
+              style={[
+                styles.suggestionText,
+                { color: colors.foreground, padding: 12, fontWeight: '600' },
+              ]}
+            >
+              {data.interpretation}
+            </Text>
+          )}
+          {data?.suggestions?.map((label) => (
+            <PressableScale
+              key={label}
+              accessibilityRole='button'
+              style={styles.suggestion}
+              onPress={() => onPickQuery(label)}
+            >
+              <Feather name='arrow-up-left' size={17} color={colors.mutedForeground} />
+              <Text numberOfLines={1} style={[styles.suggestionText, { color: colors.foreground }]}>
+                {label}
+              </Text>
+            </PressableScale>
+          ))}
+        </View>
+      }
       renderItem={renderSong}
       {...SONG_LIST_WINDOW}
       keyExtractor={songKey}
@@ -477,6 +537,14 @@ export const PeoplePanel = memo(function PeoplePanel({ query }: { query: string 
 });
 
 const styles = StyleSheet.create({
+  lyric: { paddingHorizontal: 16, paddingBottom: 10 },
+  lyricPlay: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    minHeight: 44,
+    alignSelf: 'flex-start',
+  },
   list: { paddingHorizontal: 12, paddingTop: 8, paddingBottom: 32 },
   loading: { paddingTop: 72, alignItems: 'center' },
 

@@ -457,7 +457,7 @@ export const runCommand = async (
       const itemId = String(command.itemId ?? '');
       if (!session.items.some((item) => item.id === itemId)) return fail('not-found');
       const moved = ensureActive(session, caller, here, now);
-      return started(io, session, moved, playItem(session, itemId, now));
+      return started(io, session, moved, playItem(session, itemId, now, command.positionMs));
     }
 
     // Choose the destination and load in one revision. A transfer first would start the old track.

@@ -541,3 +541,38 @@ it('recognizes devotional collections while preserving named tracks and artists'
   assert.equal(parseMusic('play Hanuman Chalisa')?.title, 'Hanuman Chalisa');
   assert.equal(parseMusic('play Bhakti Sagar')?.title, 'Bhakti Sagar');
 });
+
+it('keeps artist, count, language and history filters with lyric themes', async () => {
+  const result = await resolveMusic(
+    "Play five Hindi liked songs about missing someone on a rainy night by Arijit that I haven't heard in the last seven days",
+    async (filters, match) => {
+      assert.equal(match, 'exactArtist');
+      assert.deepEqual(filters.themes, ['longing', 'rain', 'night']);
+      assert.deepEqual(filters.artists, ['Arijit Singh']);
+      assert.equal(filters.language, 'hindi');
+      assert.equal(filters.excludeRecentDays, 7);
+      assert.equal(filters.likedOnly, true);
+      assert.equal(filters.limit, 5);
+      return ['found'];
+    }
+  );
+  assert.deepEqual(result?.songs, ['found']);
+  assert.equal(parseMusic('Play Missing You')?.title, 'Missing You');
+  assert.equal(parseMusic('Play Rainy Night')?.title, 'Rainy Night');
+  assert.deepEqual(parseMusic('Play sad songs but no breakup')?.excludeThemes, ['heartbreak']);
+  assert.equal(parseMusic('Play songs about moving on after a breakup')?.themes?.[0], 'healing');
+  assert.deepEqual(parseMusic('Play Arijit Singh romantic music')?.artists, ['Arijit Singh']);
+});
+
+it('rejects unsupported and contradictory theme combinations', () => {
+  for (const value of [
+    { themes: ['unknown'] },
+    { themes: ['__proto__'] },
+    { themes: [] },
+    { themes: ['rain'], excludeThemes: ['rain'] },
+    { themes: ['rain'], title: 'Rain' },
+    { themes: ['rain'], personal: true },
+    { mood: 'sad', excludeThemes: ['love'] },
+  ])
+    assert.equal(validateSelection(value), null);
+});

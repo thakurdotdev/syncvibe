@@ -20,19 +20,15 @@ export const searchSongs = async (query) => {
   return data?.data;
 };
 
-export const searchSongsOnly = async (query) => {
-  if (!query?.trim()) return null;
-  const { data } = await axios.get(`${SONG_URL}/search/songs?q=${query}`);
-  return data?.data;
-};
-
 const API_URL = import.meta.env.VITE_API_URL;
 
-export const searchSongsBackend = async (query, limit = 10) => {
+export const searchSongsBackend = async (query, limit = 10, signal) => {
   if (!query?.trim()) return null;
-  const { data } = await axios.get(
-    `${API_URL}/api/music/search?q=${encodeURIComponent(query)}&limit=${limit}`
-  );
+  const { data } = await axios.get(`${API_URL}/api/music/search`, {
+    params: { q: query, limit },
+    withCredentials: true,
+    signal,
+  });
   return data?.data;
 };
 

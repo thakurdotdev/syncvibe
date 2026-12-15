@@ -1,3 +1,4 @@
+import { useProfile } from '@/Context/Context';
 import { useQuery } from '@tanstack/react-query';
 import {
   fetchAlbum,
@@ -20,9 +21,10 @@ export const useSearchQuery = (query, options = {}) => {
 };
 
 export const useBackendSearchQuery = (query, options = {}) => {
+  const { user } = useProfile() ?? {};
   return useQuery({
-    queryKey: songKeys.backendSearch(query),
-    queryFn: () => searchSongsBackend(query),
+    queryKey: [...songKeys.backendSearch(query), user?.userid],
+    queryFn: ({ signal }) => searchSongsBackend(query, 20, signal),
     enabled: !!query?.trim(),
     staleTime: 1000 * 60 * 5,
     ...options,

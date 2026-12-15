@@ -119,3 +119,13 @@ it('sanitizes injected steps and refuses malformed storage without overwriting i
   await assert.rejects(ask('Remember this as my night routine', selection), /read/);
   assert.equal(rows.get(key), '{');
 });
+
+it('retains lyric themes and exclusions when saving a routine', async () => {
+  const { ask } = fixture();
+  await ask('Remember this as my evening routine', {
+    filters: { artists: [], limit: 10, themes: ['rain', 'night'], excludeThemes: ['heartbreak'] },
+  });
+  const saved = (await ask('Evening mode')).routine;
+  assert.deepEqual(saved.filters.themes, ['rain', 'night']);
+  assert.deepEqual(saved.filters.excludeThemes, ['heartbreak']);
+});

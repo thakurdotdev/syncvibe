@@ -1,5 +1,6 @@
 import { QueryTypes, type Transaction } from 'sequelize';
 import sequelize from '@/utils/sequelize';
+import { currentThemes } from '../../music/services/themes.service';
 import { getDislikes } from '../../music/services/dislike.service';
 import { loadProfile } from '../../music/services/listener.service';
 import { getRecommendationsForUser } from '../../music/services/recommendation.service';
@@ -153,20 +154,30 @@ function readCatalog(userId: number | null, filters: Selection, match?: 'exactAr
       'EXISTS (SELECT 1 FROM song_likes l WHERE l.song_ref_id = s.id AND l.user_id = :userId)'
     );
   if (filters.language) conditions.push('s.language = :language');
+  if (filters.themes) {
+    conditions.push('m.themes @> ARRAY[:primaryTheme]::text[]');
+    if (filters.excludeThemes) conditions.push('NOT (m.themes && ARRAY[:excluded]::text[])');
+  }
   const title = filters.title && catalogMatch('title');
   if (title) conditions.push(title.predicate);
   if (mood) conditions.push(mood.key === 'devotional' ? devotionalMatch : editorialMatch);
+  const themeScore = filters.themes
+    ? '(SELECT count(*)::int FROM unnest(m.themes) AS t(key) WHERE t.key IN (:themes))'
+    : '0';
   const read = (transaction?: Transaction) =>
-    sequelize.query<{ songData: SongData }>(
+    sequelize.query<{ songData: SongData; relevance: number }>(
       `
-      SELECT s."songData" FROM songs s WHERE ${conditions.join(' AND ')}
-      ORDER BY ${title ? title.score + ' DESC,' : ''}
+      SELECT s."songData", ${themeScore} AS relevance FROM songs s ${filters.themes ? currentThemes : ''} WHERE ${conditions.join(' AND ')}
+      ORDER BY relevance DESC, ${title ? title.score + ' DESC,' : ''}
       CASE WHEN s."songData"->>'play_count' ~ '^[0-9]+$' THEN (s."songData"->>'play_count')::bigint ELSE 0 END DESC, s.id
       LIMIT 300`,
       {
         transaction,
         type: QueryTypes.SELECT,
         replacements: {
+          primaryTheme: filters.themes?.[0],
+          themes: filters.themes,
+          excluded: filters.excludeThemes,
           credit: filters.artists[0] ?? null,
           artists:
             match === 'exactArtist' || filters.title
@@ -182,6 +193,20 @@ function readCatalog(userId: number | null, filters: Selection, match?: 'exactAr
       }
     );
   return title ? withTrigrams(read) : read();
+}
+
+// Anonymous discovery only sees playable public tracks. Signed-in searches follow Ask's
+// artist, dislike, listening history and duplicate checks, without invoking its agent.
+export async function discoverByTheme(userId: number | undefined, filters: Selection) {
+  if (!filters.themes) return [];
+  if (userId)
+    return musicSelector(userId)(filters, filters.artists.length ? 'exactArtist' : undefined);
+  if (filters.likedOnly || filters.excludeRecentDays) return [];
+  const rows = await readCatalog(null, filters, 'exactArtist');
+  return rows
+    .map((row) => row.songData)
+    .filter((song) => !filters.artists.length || filters.artists.some((a) => hasPerformer(song, a)))
+    .slice(0, filters.limit);
 }
 
 export async function roomCatalog() {
@@ -212,6 +237,7 @@ export async function selectMusic(
   );
   // Choose the preferred recording before collapsing duplicate titles in a mix.
   if (!filters.title) {
+    const relevance = new Map(rows.map((row) => [row.songData, row.relevance]));
     const weights = artistWeights(profile.listens, new Date());
     const favourites = new Set(profile.taste?.artists.map((a) => a.id));
     const listens = new Map(profile.listens.map((item) => [item.songId, item]));
@@ -232,7 +258,12 @@ export async function selectMusic(
             : 0;
         return [
           song,
-          affinity + Number(preferred) + Number(language) + history - (recent.has(id) ? 6 : 0),
+          (relevance.get(song) ?? 0) * 4 +
+            affinity +
+            Number(preferred) +
+            Number(language) +
+            history -
+            (recent.has(id) ? 6 : 0),
         ];
       })
     );

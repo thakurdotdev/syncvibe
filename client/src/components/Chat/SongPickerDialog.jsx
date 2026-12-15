@@ -1,13 +1,12 @@
 import { Loader2, Search, Send } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import axios from 'axios';
+import { searchSongsBackend } from '@/api/music/songs';
 import { songArtists, songCoverOf, songName } from '@/lib/chatSongs';
 import { usePlayerStore } from '@/stores/playerStore';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../ui/dialog';
 import { Input } from '../ui/input';
 import { ScrollArea } from '../ui/scroll-area';
 
-const SONG_URL = import.meta.env.VITE_SONG_URL;
 const SEARCH_DELAY_MS = 350;
 
 const SongRow = ({ song, label, onPick }) => (
@@ -52,9 +51,8 @@ const SongPickerDialog = ({ open, onOpenChange, onPick }) => {
     if (!q) return undefined;
     const controller = new AbortController();
     const timer = setTimeout(() => {
-      axios
-        .get(`${SONG_URL}/search/songs`, { params: { q }, signal: controller.signal })
-        .then(({ data }) => setResults((data?.data?.results ?? []).filter((song) => song?.id)))
+      searchSongsBackend(q, 20, controller.signal)
+        .then((data) => setResults((data?.songs ?? []).filter((song) => song?.id)))
         .catch(() => !controller.signal.aborted && setResults([]))
         .finally(() => !controller.signal.aborted && setLoading(false));
     }, SEARCH_DELAY_MS);

@@ -1,7 +1,7 @@
 import { SONG_URL } from '@/constants';
 import { useUser } from '@/context/UserContext';
 import type { MusicHistoryResponse } from '@/types/music';
-import { searchSongs } from '@/utils/api/getSongs';
+import { songResults } from '@/utils/api/getSongs';
 import useApi from '@/utils/hooks/useApi';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import axios from 'axios';
@@ -29,13 +29,15 @@ export const MIN_REMOTE_QUERY = 2;
 // A short gcTime keeps results out of the long-lived persisted query cache.
 const RESULTS = { gcTime: 5 * 60 * 1000, placeholderData: keepPreviousData } as const;
 
-export const useSongSearch = (query: string) =>
-  useQuery({
-    ...RESULTS,
-    queryKey: ['search', 'songs', query],
-    queryFn: ({ signal }) => searchSongs(query, signal),
+export const useSongSearch = (query: string) => {
+  const { user } = useUser();
+  return useQuery({
+    gcTime: RESULTS.gcTime,
+    queryKey: ['search', 'songs', user?.userid, query],
+    queryFn: ({ signal }) => songResults(query, signal),
     enabled: query.length > 0,
   });
+};
 
 /** With no query, this is simply what you played most recently. */
 export const useHistorySearch = (query: string) => {

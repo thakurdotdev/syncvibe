@@ -75,8 +75,8 @@ export const setPlayerRouter = (next: PlayerRouter | null) => {
 };
 const routed = (action: string, ...args: any[]) => Boolean(router?.(action, ...args));
 
-export let onPlaySong: ((song: Song) => void) | null = null;
-export const setOnPlaySong = (cb: (song: Song) => void) => {
+export let onPlaySong: ((song: Song, positionMs?: number) => void) | null = null;
+export const setOnPlaySong = (cb: (song: Song, positionMs?: number) => void) => {
   onPlaySong = cb;
 };
 
@@ -157,7 +157,7 @@ interface PlayerState {
 }
 
 interface PlayerActions {
-  playSong: (song: Song) => void;
+  playSong: (song: Song, positionMs?: number) => void;
   stopSong: () => void;
   handlePlayPause: () => void;
   setPlaying: (isPlaying: boolean) => void;
@@ -215,12 +215,12 @@ export const usePlayerStore = create<PlayerStore>()(
       autoFetchRecommendations: true,
       activePlayerMode: 'normal' as 'normal' | 'group',
 
-      playSong: (song: Song) => {
+      playSong: (song: Song, positionMs?: number) => {
         if (!song?.id) return;
         if (heldForRoom(song)) return;
         if (get().activePlayerMode === 'group') return;
         const secureAudio = ensureHttpsForSongUrls(song);
-        if (routed('playSong', secureAudio)) return;
+        if (routed('playSong', secureAudio, positionMs)) return;
         const { playlist } = get();
         const isInQueue = playlist.some((item) => item.id === song.id);
 
@@ -231,7 +231,7 @@ export const usePlayerStore = create<PlayerStore>()(
           ...(isInQueue ? {} : { playlist: [secureAudio], originalPlaylist: [secureAudio] }),
         });
 
-        onPlaySong?.(secureAudio);
+        onPlaySong?.(secureAudio, positionMs);
         checkAndFetchRecommendations(secureAudio);
       },
 

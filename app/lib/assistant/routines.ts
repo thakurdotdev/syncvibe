@@ -89,6 +89,14 @@ export function recipe(name: string, filters: Music['filters'], minutes?: number
     !Array.isArray(filters?.artists) ||
     filters.artists.length > 4 ||
     filters.artists.some((a) => typeof a !== 'string' || a.length > 80) ||
+    [filters.themes, filters.excludeThemes].some(
+      (list) =>
+        list !== undefined &&
+        (!Array.isArray(list) ||
+          !list.length ||
+          list.length > 4 ||
+          list.some((t) => typeof t !== 'string' || !/^[a-z]{1,32}$/.test(t)))
+    ) ||
     [filters.title, filters.album, filters.mood, filters.language].some(
       (v) => v !== undefined && (typeof v !== 'string' || !v.trim() || v.length > 80)
     ) ||
@@ -109,6 +117,8 @@ export function recipe(name: string, filters: Music['filters'], minutes?: number
     minutes,
     filters: {
       artists: [...artists],
+      ...(filters.themes && { themes: [...filters.themes] }),
+      ...(filters.excludeThemes && { excludeThemes: [...filters.excludeThemes] }),
       mood,
       language,
       album,
@@ -163,6 +173,8 @@ export async function resolveRoutine(
       const f = routine.filters;
       const details = [
         f.personal ? 'Personal recommendations' : f.mood,
+        f.themes?.join(', '),
+        f.excludeThemes ? 'Without ' + f.excludeThemes.join(', ') : null,
         f.language,
         f.title,
         f.album,

@@ -5,6 +5,8 @@ import sequelize from '@/utils/sequelize';
 import { socketManager } from '@/socket/index';
 import { flushRooms, restoreRooms } from '@/socket/group-music';
 import { sessionStore } from '@/socket/player/store';
+import { invalidateSong } from '@/features/music/services/play-next.service';
+import { startMeaningIndex } from '@/features/music/services/themes.service';
 import { startBackgroundRecalc } from '@/features/music/services/recommendation.service';
 import { resumePendingUpdates } from '@/features/app-update/eas-webhook.controller';
 import { startUploadSweeper } from '@/features/chat/services/attachment.service';
@@ -29,6 +31,7 @@ const io = new Server(server, {
 });
 
 socketManager(io);
+let stopMeaningIndex: (() => void) | undefined;
 
 sequelize
   .authenticate()
@@ -41,6 +44,7 @@ sequelize
     server.listen(port, () => {
       console.log(`Server running on port ${port}`);
       startBackgroundRecalc(60000);
+      stopMeaningIndex = startMeaningIndex(invalidateSong);
       resumePendingUpdates().catch(console.error);
       startUploadSweeper();
     });
@@ -57,6 +61,7 @@ let shuttingDown = false;
 const shutDown = async () => {
   if (shuttingDown) return;
   shuttingDown = true;
+  stopMeaningIndex?.();
   // Rooms and players are saved a moment after each change; don't lose the last one.
   await Promise.allSettled([flushRooms(), sessionStore.flush()]);
   await sequelize.close().catch(console.error);
