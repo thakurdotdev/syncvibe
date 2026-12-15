@@ -184,3 +184,32 @@ it('accepts an owner plan only when the instruction, full name and literal body 
     assert.equal(quickMessageCommand(text, message), null, text);
   }
 });
+
+it('accepts stable moderate owner dictation only when alternatives agree', () => {
+  const moderate = { text, confidence: 0.68 };
+  const compare = (a, b) => compareDictation(a.text, b.text);
+  const quality = (...others) => assessSpeech([moderate, ...others], compare, text, true);
+  assert.equal(quality(), 'strong');
+  assert.equal(assessSpeech([moderate], compare, text), 'ordinary');
+  assert.equal(assessSpeech([moderate], compare, 'Send hello', true), 'ordinary');
+  assert.equal(assessSpeech([{ text, confidence: 0.54 }], compare, text, true), 'weak');
+  assert.equal(quality({ text: 'Send bye to Chandan Thakur', confidence: 0.67 }), 'wording');
+  assert.equal(quality({ text: 'Send hello to Chandan Kumar', confidence: 0.65 }), 'conflict');
+});
+
+it('uses the owner tool’s literal body when local parsing includes the message introduction', () => {
+  const message = { kind: 'message', recipient: 'Chandan Kumar', body: 'bring tea to work' };
+  for (const request of [
+    'Send a message saying bring tea to work to Chandan Kumar',
+    'Send Chandan Kumar a message saying bring tea to work',
+  ]) {
+    assert.notDeepEqual(localCommand(request), message);
+    assert.deepEqual(quickMessageCommand(request, message), message);
+  }
+  for (const request of [
+    'Send never bring tea to work to Chandan Kumar',
+    'Send please bring tea to work tomorrow to Chandan Kumar',
+    'Send a message saying bring tea to work to Chandan Kumar Singh',
+  ])
+    assert.equal(quickMessageCommand(request, message), null);
+});

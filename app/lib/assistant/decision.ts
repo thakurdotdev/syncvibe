@@ -25,7 +25,8 @@ const valid = (score: number) => Number.isFinite(score) && score >= 0 && score <
 export function assessSpeech(
   results: readonly Recognition[],
   equivalentRequest?: (a: Recognition, b: Recognition) => boolean | 'wording',
-  lastPartial?: string
+  lastPartial?: string,
+  ownerMode = false
 ): InputQuality {
   const first = results[0];
   if (!first?.text.trim()) return 'weak';
@@ -46,7 +47,8 @@ export function assessSpeech(
     if (agreement === 'wording') wording = true;
   }
   if (wording) return 'wording';
-  if (score == null && stable) return 'strong';
+  // Promote a stable owner transcript only after checking every competing result.
+  if (stable && (score == null || ownerMode)) return 'strong';
   return score == null ? 'unscored' : score >= strong ? 'strong' : 'ordinary';
 }
 

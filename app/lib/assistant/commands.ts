@@ -181,7 +181,7 @@ export function titleAlternatives(
 }
 
 // Only the envelope is a command. Preserve the entire body for chat.
-function groundedMessage(text: string, message: Extract<LocalCommand, { kind: 'message' }>) {
+export function groundedMessage(text: string, message: Extract<LocalCommand, { kind: 'message' }>) {
   const body = text.indexOf(message.body);
   const name = text.toLowerCase().indexOf(message.recipient.toLowerCase());
   if (body < 0 || name < 0 || !message.body.trim() || !validRecipient(message.recipient))
@@ -193,6 +193,28 @@ function groundedMessage(text: string, message: Extract<LocalCommand, { kind: 'm
   if (/[\p{L}\p{M}\p{N}]/u.test(text.slice(Math.max(bodyEnd, nameEnd)))) return false;
   const boundary = (i: number) => !/[\p{L}\p{M}\p{N}]/u.test(text[i] ?? '');
   if (![name - 1, nameEnd, body - 1, bodyEnd].every(boundary)) return false;
+  // If the model removes framing from a literal send, the omitted words must
+  // actually be framing. Never turn "send no I agree" into "I agree".
+  const local = localCommand(text);
+  if (
+    local?.kind === 'message' &&
+    (local.body !== message.body ||
+      local.recipient.toLowerCase() !== message.recipient.toLowerCase())
+  ) {
+    const prefix = text.slice(0, Math.min(body, name)).trim();
+    const between = text.slice(Math.min(bodyEnd, nameEnd), Math.max(body, name)).trim();
+    if (body < name) {
+      if (
+        !/^send(?: (?:a )?(?:message|text)(?: saying| that says)?)?[:,]?$/i.test(prefix) ||
+        !/^to$/i.test(between)
+      )
+        return false;
+    } else if (
+      !/^send(?: (?:a )?(?:message|text))?(?: to)?$/i.test(prefix) ||
+      !/^(?:(?:a )?(?:message|text) )?(?:saying|that says|that)[:,]?$/i.test(between)
+    )
+      return false;
+  }
   const envelope = (
     body < name
       ? text.slice(0, body) + ' ' + text.slice(bodyEnd, name) + ' ' + text.slice(nameEnd)
@@ -210,16 +232,8 @@ export function quickMessageCommand(
   planned?: Extract<LocalCommand, { kind: 'message' }>
 ) {
   if (privateInput(text) || text.trim().endsWith('?')) return null;
-  const local = localCommand(text);
   if (planned && !groundedMessage(text, planned)) return null;
-  if (
-    planned &&
-    local?.kind === 'message' &&
-    (local.recipient.toLowerCase() !== planned.recipient.toLowerCase() ||
-      local.body !== planned.body)
-  )
-    return null;
-  const command = planned ?? local;
+  const command = planned ?? localCommand(text);
   if (
     command?.kind !== 'message' ||
     !/^\p{L}[\p{L}\p{M}'’-]*(?: +\p{L}[\p{L}\p{M}'’-]*){1,4}$/u.test(command.recipient) ||

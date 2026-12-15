@@ -46,7 +46,7 @@ import {
   musicRequest,
   privateInput,
   compareDictation,
-  quickMessageCommand,
+  groundedMessage,
   sameTimedMusic,
   shouldPlay,
   titleAlternatives,
@@ -451,7 +451,7 @@ export function useAssistant(
       if (
         agent?.kind === 'message' &&
         agent.direct !== undefined &&
-        (!agent.direct || !quickMessageCommand(request, agent))
+        (!agent.direct || !groundedMessage(request, agent))
       ) {
         setPlan(draft);
         return;
@@ -849,7 +849,8 @@ export function useAssistant(
             titleAlternatives([a, b]).length > 0
           );
         },
-        lastPartial
+        lastPartial,
+        ownerMode
       );
       await execute(transcript, input, active, titleAlternatives(results), choosing);
     });

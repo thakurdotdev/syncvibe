@@ -3,7 +3,12 @@ import sequelize from '@/utils/sequelize';
 import { getDislikes } from '../../music/services/dislike.service';
 import { loadProfile } from '../../music/services/listener.service';
 import { getRecommendationsForUser } from '../../music/services/recommendation.service';
-import { moodByKey } from '../../music/services/moods';
+import {
+  devotionalMatch,
+  devotionalTitle,
+  editorialMatch,
+  moodByKey,
+} from '../../music/services/moods';
 import { normalize, cleanTitle } from '../../music/services/play-next.scoring';
 import { artistIdsOf, withoutBlockedArtists } from '../../music/services/artist-block.logic';
 import { engagement, artistWeights } from '../../music/services/recommendation.scoring';
@@ -150,12 +155,7 @@ function readCatalog(userId: number | null, filters: Selection, match?: 'exactAr
   if (filters.language) conditions.push('s.language = :language');
   const title = filters.title && catalogMatch('title');
   if (title) conditions.push(title.predicate);
-  if (mood)
-    conditions.push(`EXISTS (
-      SELECT 1 FROM editorial_playlist_songs ps
-      JOIN editorial_playlists p ON p.id = ps."playlistId"
-      WHERE ps."songId" = s."songId" AND NOT p."isSingleArtist" AND p.name ~* :pattern
-    )`);
+  if (mood) conditions.push(mood.key === 'devotional' ? devotionalMatch : editorialMatch);
   const read = (transaction?: Transaction) =>
     sequelize.query<{ songData: SongData }>(
       `
@@ -177,6 +177,7 @@ function readCatalog(userId: number | null, filters: Selection, match?: 'exactAr
           language: filters.language,
           title: filters.title,
           pattern: mood ? mood.pattern : null,
+          devotionalTitle,
         },
       }
     );
