@@ -1,6 +1,12 @@
 import { closeSpelling } from './spelling.logic';
 import { MOODS } from '../../music/services/moods';
-import { localSelection, readRequest, selectionFor, type Selection } from './music.logic';
+import {
+  themeSelection,
+  localSelection,
+  readRequest,
+  selectionFor,
+  type Selection,
+} from './music.logic';
 import { POPULAR_ARTISTS } from '../../music/services/popular-artists';
 import { moodHints, privateRequest } from './privacy.logic';
 
@@ -118,6 +124,12 @@ export async function resolveMusic<T>(
   searchWithAI?: CatalogSearch
 ) {
   if (text.length > 300 || privateRequest(text)) return null;
+  const themed = themeSelection(text);
+  if (themed) {
+    const filters = { ...themed, artists: themed.artists.map(artistName) };
+    const songs = await select(filters, filters.artists.length ? 'exactArtist' : undefined);
+    return { filters, songs };
+  }
   const request = readRequest(text);
   if (!request) return null;
   normalizeArtistFirst(request);

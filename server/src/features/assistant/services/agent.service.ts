@@ -8,10 +8,11 @@ import {
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv';
 import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 import { LANGUAGES } from '../../music/services/taste.logic';
+import { themeKeys } from '../../music/services/themes.logic';
 import { MOODS } from '../../music/services/moods';
 import { withTools } from './catalog.mcp';
 import { complete } from './groq.service';
-import { parseMusic, validateSelection, type Selection } from './music.logic';
+import { themeSelection, parseMusic, validateSelection, type Selection } from './music.logic';
 import { privateRequest } from './privacy.logic';
 import { artistName, resolveMusic, tryAlbum } from './resolve.logic';
 
@@ -70,6 +71,21 @@ const music = {
   properties: {
     title: field,
     album: field,
+    themes: {
+      type: 'array',
+      items: { type: 'string', enum: themeKeys },
+      minItems: 1,
+      maxItems: 4,
+      description:
+        'For requests about lyrical meaning only. Put the essential theme first, then optional context. Never use with a specific title.',
+    },
+    excludeThemes: {
+      type: 'array',
+      items: { type: 'string', enum: themeKeys },
+      minItems: 1,
+      maxItems: 4,
+      description: 'Only themes explicitly excluded from a lyrical theme request.',
+    },
     artists: { anyOf: [field, { type: 'array', items: field, minItems: 1, maxItems: 4 }] },
     language: { type: 'string', enum: [...LANGUAGES] },
     mood: {
@@ -379,6 +395,14 @@ export async function assistantPlan(
           break;
         }
         let query = args.music as Partial<Selection>;
+        // A broad mood from the model must not erase a clearly stated lyrical exclusion.
+        const described = name === 'search_music' ? themeSelection(text) : null;
+        if (described)
+          query = {
+            ...query,
+            ...described,
+            artists: described.artists.length ? described.artists : query.artists,
+          };
         if (query.mood === 'bhakti' || query.mood === 'bhajan')
           query = { ...query, mood: 'devotional' };
         // A model can put the genre in the artist, title or soundtrack field.

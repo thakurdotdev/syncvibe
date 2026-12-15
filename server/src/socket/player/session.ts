@@ -208,10 +208,16 @@ export const ended = (session: PlayerSession, itemId: string, now: number): Chan
 export const playItem = (
   session: PlayerSession,
   itemId: string,
-  now: number
+  now: number,
+  positionMs = 0
 ): Change | PlayerError => {
   if (!session.items.some((item) => item.id === itemId)) return 'not-found';
-  return goTo(session, itemId, true, now);
+  const change = goTo(session, itemId, true, now);
+  if (Number.isFinite(positionMs) && positionMs > 0) {
+    const duration = durationMsOf(currentItem(session));
+    session.timeline = playFrom(duration ? Math.min(duration, positionMs) : positionMs, now);
+  }
+  return change;
 };
 
 // --- The queue ---

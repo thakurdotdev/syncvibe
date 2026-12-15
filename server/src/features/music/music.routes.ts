@@ -130,7 +130,7 @@ musicRouter.post('/music/lyrics/:songId/report', authMiddleware, reportSongLyric
 musicRouter.get('/music/recommendations', authMiddleware, getPersonalizedRecommendations);
 musicRouter.get('/music/latestHistory', authMiddleware, getHistorySongs);
 musicRouter.get('/music/history', authMiddleware, getHistorySongs);
-musicRouter.get('/music/search', searchSongs);
+musicRouter.get('/music/search', optionalAuthMiddleware, searchSongs);
 musicRouter.get('/music/group-history', authMiddleware, getLastSessionSongs);
 
 // Sync Endpoints

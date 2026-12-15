@@ -13,6 +13,7 @@ import {
   next,
   pause,
   play,
+  playItem,
   positionNow,
   previous,
   queueHash,
@@ -370,4 +371,14 @@ test('a late report counts from when it was measured', () => {
     T + 60000
   );
   assert.equal(positionNow(session, T + 60000), 50000);
+});
+
+test('playing a lyric in an existing queue starts there in one jump', () => {
+  const session = loaded('a', 'b');
+  const before = session.jumps;
+  playItem(session, session.items[1]!.id, T, 34200);
+  assert.equal(current(session), 'b');
+  assert.equal(positionNow(session, T), 34200);
+  assert.equal(session.jumps, before + 1);
+  assert.deepEqual(ids(session), ['a', 'b']);
 });

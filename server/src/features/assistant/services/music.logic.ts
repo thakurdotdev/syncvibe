@@ -1,9 +1,12 @@
+import { exactTheme, isTheme, themesOf, type Theme } from '../../music/services/themes.logic';
 import { LANGUAGES } from '../../music/services/taste.logic';
 import { numberOf, takeCount } from './quantity.logic';
 import { moodByKey } from '../../music/services/moods';
 
 export interface Selection {
   artists: string[];
+  themes?: Theme[];
+  excludeThemes?: Theme[];
   title?: string;
   album?: string;
   likedOnly?: boolean;
@@ -29,6 +32,8 @@ export function validateSelection(input: unknown): Selection | null {
   const value = input as Record<string, unknown>;
   const {
     artists = [],
+    themes,
+    excludeThemes,
     title,
     album,
     likedOnly,
@@ -40,6 +45,25 @@ export function validateSelection(input: unknown): Selection | null {
     personal,
   } = value;
   if (!Array.isArray(artists) || artists.length > 4 || !artists.every(validText)) return null;
+  if (
+    themes !== undefined &&
+    (!Array.isArray(themes) ||
+      !themes.length ||
+      themes.length > 4 ||
+      !themes.every(isTheme) ||
+      title)
+  )
+    return null;
+  if (
+    excludeThemes !== undefined &&
+    (!Array.isArray(excludeThemes) ||
+      !excludeThemes.length ||
+      excludeThemes.length > 4 ||
+      !excludeThemes.every(isTheme) ||
+      !themes ||
+      excludeThemes.some((k) => themes.includes(k)))
+  )
+    return null;
   if (album !== undefined && !validText(album)) return null;
   if (likedOnly !== undefined && typeof likedOnly !== 'boolean') return null;
   if (title !== undefined && !validText(title)) return null;
@@ -61,11 +85,13 @@ export function validateSelection(input: unknown): Selection | null {
     return null;
   if (personal !== undefined && typeof personal !== 'boolean') return null;
   const filtered = Boolean(
-    artists.length || title || album || likedOnly || mood || language || excludeRecentDays
+    artists.length || title || album || likedOnly || mood || language || excludeRecentDays || themes
   );
   if (personal ? filtered : !filtered) return null;
   return {
     artists: artists.map((a) => a.trim()),
+    ...(themes && { themes: [...new Set<Theme>(themes)] }),
+    ...(excludeThemes && { excludeThemes: [...new Set<Theme>(excludeThemes)] }),
     title,
     album,
     likedOnly,
@@ -270,7 +296,59 @@ export function localSelection(request: RequestDetails) {
   });
 }
 
+// Only interpret explicit collections. A title like "Missing You" must remain a track.
+export function themeSelection(command: string, inferred: Theme[] = []) {
+  const exclusion = command.match(
+    / (?:but no|without|excluding) (breakups?|heartbreak|romance|love|rain|sadness)[.!?]*$/i
+  );
+  const request = readRequest(exclusion ? command.slice(0, exclusion.index) : command);
+  if (!request || request.personal) return null;
+  const { query } = request;
+  const collectionMatch = query.match(/^(.*?)\b(?:songs|music|tracks|gaane|gane)\b(.*)$/i);
+  if (!collectionMatch) return null;
+  const prefix = collectionMatch[1]!.trim();
+  const tail = collectionMatch[2]!.trim();
+  const likedOnly = /\b(?:liked|favourite|favorite)\b/i.test(prefix);
+  const credit = tail.match(/(?:^| )by (.+?)(?= about | for |$)/i);
+  const rest = (credit ? tail.replace(credit[0], '') : tail).trim();
+  if (rest && !/^(?:about |for |that feel like |on )/i.test(rest)) return null;
+  if (
+    /\b(?:by|from|except|not|never|skip|instead|unless|then|timer|room|stop|play|add|queue|only|without|excluding|avoid|no)\b/i.test(
+      rest
+    )
+  )
+    return null;
+  const description = prefix
+    .replace(languagePattern, ' ')
+    .replace(/\b(?:my|liked|favourite|favorite)\b/gi, ' ')
+    .trim();
+  if (description && !exactTheme(description) && description.toLowerCase() !== request.mood)
+    return null;
+  if (!rest && !exclusion && request.mood) return null;
+  const keys = inferred.length ? inferred : themesOf(rest || description);
+  if (!keys.length) return null;
+  // Keep existing editorial handling of ordinary occasion requests.
+  if (/^for /i.test(rest) && keys.length === 1 && keys[0] === 'night') return null;
+  if (/^for /i.test(rest) && keys.length === 1 && keys[0] === 'rain' && !/night/i.test(rest))
+    return null;
+  if (rest && description && !request.mood) return null;
+  const artists = credit ? splitArtists(credit[1]!) : [];
+  return validateSelection({
+    artists,
+    themes: keys,
+    excludeThemes: exclusion ? themesOf(exclusion[1]!) : undefined,
+    language: request.language,
+    mood: rest ? request.mood : undefined,
+    likedOnly: likedOnly || undefined,
+    limit: request.count ?? 20,
+    playlist: request.playlist,
+    excludeRecentDays: request.excludeRecentDays,
+  });
+}
+
 export function parseMusic(command: string) {
+  const themed = themeSelection(command);
+  if (themed) return themed;
   const request = readRequest(command);
   return request ? localSelection(request) : null;
 }

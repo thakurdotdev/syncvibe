@@ -1,3 +1,4 @@
+import { relatedThemes } from './themes.service';
 import { Op, QueryTypes } from 'sequelize';
 import { Song, HistorySong } from '@/models/index';
 import { cache } from '@/utils/redis';
@@ -45,7 +46,7 @@ const LINK_SHRINKAGE = 2;
 
 /** Read on each call so that switching the flag and restarting takes effect cleanly. */
 const isHybridEngine = (): boolean => process.env.RECO_ENGINE === 'hybrid';
-const cacheKey = (songId: string): string => `${isHybridEngine() ? 'pn:h3:' : 'pn:v8:'}${songId}`;
+const cacheKey = (songId: string): string => `${isHybridEngine() ? 'pn:h4:' : 'pn:v9:'}${songId}`;
 const cacheTtl = (): number => (isHybridEngine() ? HYBRID_CACHE_TTL : CACHE_TTL);
 const SONG_ATTRS = [
   'id',
@@ -338,6 +339,11 @@ const computeForSong = async (baseSongId: string): Promise<string[]> => {
     }
   }
 
+  // The same pool feeds Play Next, Daily Mix and Made for You. Lyrics can break a tie
+  // only after the existing recording, language and minimum relevance checks.
+  const similarities = await relatedThemes(baseSongId, [...candidateMap.keys()]).catch(
+    () => new Map<string, number>()
+  );
   const seen = new Set<string>();
   const scored: ScoredItem[] = [];
 
@@ -359,7 +365,7 @@ const computeForSong = async (baseSongId: string): Promise<string[]> => {
 
     scored.push({
       songId: entry.songId,
-      score,
+      score: score + 12 * (similarities.get(entry.songId) ?? 0),
       name: entry.name,
       topSinger: entry.singers[0] || 'unknown',
     });
