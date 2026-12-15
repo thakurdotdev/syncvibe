@@ -8,6 +8,8 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { useHistoryQuery } from '@/hooks/queries/useHistoryQuery';
 import { useUserPlaylistsQuery } from '@/hooks/queries/usePlaylistQueries';
 import { useBackendSearchQuery } from '@/hooks/queries/useSongQueries';
+import { usePlayerStore } from '@/stores/playerStore';
+import { formatTime } from './Common';
 import { paths } from '@/lib/paths';
 import { cn } from '@/lib/utils';
 import { useUiStore } from '@/stores/uiStore';
@@ -16,18 +18,39 @@ import './music.css';
 import { FADE, POP, SPRING } from '@/lib/motion';
 
 const SCOPES = [
-  { key: 'songs', label: 'Songs', icon: Music2, placeholder: 'Search songs, artists, albums' },
+  { key: 'songs', label: 'Songs', icon: Music2, placeholder: 'Songs, artists, albums or lyrics' },
   { key: 'history', label: 'History', icon: History, placeholder: 'Search what you’ve played' },
   { key: 'playlists', label: 'Playlists', icon: ListMusic, placeholder: 'Search your playlists' },
 ];
 
-const SongGrid = ({ songs }) => (
+const SongGrid = ({ songs, matches }) => (
   <div className='grid grid-cols-1 gap-1 sm:grid-cols-2 lg:grid-cols-3'>
     {songs.map((song, index) => (
       <div key={song?.id || index}>
         <SongCard song={song} />
+        {matches?.[song.id] && <LyricMatch song={song} match={matches[song.id]} />}
       </div>
     ))}
+  </div>
+);
+
+const LyricMatch = ({ song, match }) => (
+  <div className='mx-2 mb-3 border-l-2 border-border pl-3 text-xs text-muted-foreground'>
+    <p className='line-clamp-2 break-words leading-relaxed'>
+      Lyrics · “{match.before}
+      <strong className='font-medium text-foreground'>{match.text}</strong>
+      {match.after}”
+    </p>
+    {match.positionMs != null && (
+      <Button
+        size='sm'
+        variant='ghost'
+        className='mt-1 h-8 px-2 text-foreground'
+        onClick={() => usePlayerStore.getState().playSong(song, match.positionMs)}
+      >
+        Play from {formatTime(match.positionMs / 1000)}
+      </Button>
+    )}
   </div>
 );
 
@@ -58,10 +81,13 @@ const Empty = ({ title, hint }) => (
   </div>
 );
 
-const SongsResults = ({ query }) => {
-  const { data, isLoading } = useBackendSearchQuery(query);
-  if (!query) return <Empty title='Find any song' hint='Search by title, artist or album.' />;
+const SongsResults = ({ query, onPick }) => {
+  const { data, isLoading, isError } = useBackendSearchQuery(query);
+  if (!query)
+    return <Empty title='Find any song' hint='Try a lyric or “songs about missing home”.' />;
   if (isLoading) return <Loading />;
+  if (isError)
+    return <Empty title='Couldn’t search songs' hint='Check your connection and try again.' />;
   if (!data?.songs?.length)
     return (
       <Empty
@@ -71,8 +97,23 @@ const SongsResults = ({ query }) => {
     );
   return (
     <section>
-      <ResultHeading title='Songs' count={data.count} />
-      <SongGrid songs={data.songs} />
+      {data.suggestions?.length > 0 && (
+        <div className='mb-4 flex flex-wrap gap-2'>
+          {data.suggestions.map((label) => (
+            <Button
+              key={label}
+              variant='outline'
+              size='sm'
+              className='max-w-full rounded-full'
+              onClick={() => onPick(label)}
+            >
+              <span className='truncate'>{label}</span>
+            </Button>
+          ))}
+        </div>
+      )}
+      <ResultHeading title={data.interpretation || 'Songs'} count={data.count} />
+      <SongGrid songs={data.songs} matches={data.matches} />
     </section>
   );
 };
@@ -320,7 +361,14 @@ const SearchDialog = ({ open, setOpen }) => {
                 ) : scope === 'playlists' ? (
                   <PlaylistResults query={searchQuery.trim()} onPick={pick} />
                 ) : (
-                  <SongsResults query={debouncedQuery} />
+                  <SongsResults
+                    query={debouncedQuery}
+                    onPick={(label) => {
+                      setSearchQuery(label);
+                      setDebouncedQuery(label);
+                      inputRef.current?.focus();
+                    }}
+                  />
                 )}
               </div>
             </ScrollArea>

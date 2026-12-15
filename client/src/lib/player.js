@@ -518,17 +518,23 @@ const setPlaylist = (songs) => {
   });
 };
 
-const playSong = (song) => {
+const playSong = (song, positionMs = 0) => {
   const list = pending;
   pending = null;
   if (list) {
     const index = list.findIndex((entry) => entry.id === song.id);
-    void act({ type: 'load', songs: list, startIndex: Math.max(0, index) }, () => startSong(song));
+    void act({ type: 'load', songs: list, startIndex: Math.max(0, index), positionMs }, () =>
+      startSong(song, positionMs)
+    );
     return;
   }
   const itemId = itemIdOf(song.id);
-  if (itemId) void act({ type: 'play-item', itemId }, () => startSong(song));
-  else void act({ type: 'load', songs: [song], startIndex: 0 }, () => startSong(song));
+  if (itemId)
+    void act({ type: 'play-item', itemId, positionMs }, () => startSong(song, positionMs));
+  else
+    void act({ type: 'load', songs: [song], startIndex: 0, positionMs }, () =>
+      startSong(song, positionMs)
+    );
 };
 
 const playPause = () => {

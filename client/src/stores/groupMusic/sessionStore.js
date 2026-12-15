@@ -3,7 +3,7 @@ import { ensureHttpsForDownloadUrls } from '@/Pages/Music/Common';
 import { toast } from 'sonner';
 import { getDeviceId } from './deviceId';
 import { queueViewOf, ROOM_PROTOCOL, sendRoomCommand } from './roomProtocol';
-import axios from 'axios';
+import { searchSongsBackend } from '@/api/music/songs';
 import he from 'he';
 import _ from 'lodash';
 
@@ -532,8 +532,8 @@ export const useGroupSessionStore = create((set, get) => ({
       return;
     }
     try {
-      const response = await axios.get(`${import.meta.env.VITE_SONG_URL}/search/songs?q=${query}`);
-      useGroupSessionStore.setState({ searchResults: response.data?.data?.results || [] });
+      const response = await searchSongsBackend(query, 20);
+      useGroupSessionStore.setState({ searchResults: response?.songs || [] });
     } catch {
       toast.error('Search failed. Please try again.');
     } finally {

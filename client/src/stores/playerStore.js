@@ -64,10 +64,10 @@ export const usePlayerStore = create(
         nextAudioElement = nextAudio;
       },
 
-      playSong: (song) => {
+      playSong: (song, positionMs) => {
         if (!song?.id) return;
         if (heldForRoom(song)) return;
-        if (routed('playSong', ensureHttpsForDownloadUrls(song))) return;
+        if (routed('playSong', ensureHttpsForDownloadUrls(song), positionMs)) return;
         set({ isLoading: true });
         const secureAudio = ensureHttpsForDownloadUrls(song);
         const { playlist, currentSong } = get();
@@ -76,7 +76,19 @@ export const usePlayerStore = create(
         if (!isInQueue) {
           set({ playlist: [secureAudio] });
         }
-        set({ currentSong: secureAudio, isLoading: false, currentTime: 0, duration: 0 });
+        if (positionMs != null && currentSong?.id === song.id) {
+          set({ isLoading: false });
+          get().handleTimeSeek(positionMs / 1000);
+          if (!get().isPlaying) get().handlePlayPause();
+          return;
+        }
+        set({
+          currentSong: secureAudio,
+          isLoading: false,
+          currentTime: 0,
+          duration: 0,
+          lyricStart: positionMs == null ? null : { id: song.id, positionSec: positionMs / 1000 },
+        });
       },
 
       stopSong: () => {
@@ -464,7 +476,11 @@ export const usePlayerStore = create(
         // Shared between devices: the audio follows the server instead.
         if (routed('loadCurrent')) return currentSong.id;
         try {
-          if (!_hasRestoredTime && currentTime > 0) {
+          const start = get().lyricStart;
+          if (start?.id === currentSong.id) {
+            set({ lyricStart: null, _hasRestoredTime: true });
+            await startAudio(currentSong, { positionSec: start.positionSec });
+          } else if (!_hasRestoredTime && currentTime > 0) {
             await startAudio(currentSong, { positionSec: currentTime, play: false });
             set({ _hasRestoredTime: true });
           } else {
