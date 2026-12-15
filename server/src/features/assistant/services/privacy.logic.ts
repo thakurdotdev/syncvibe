@@ -1,6 +1,6 @@
 // Basic mode only shares allowlisted descriptors and public catalog metadata.
 const vocabulary = new Set(
-  'rain rainy monsoon evening night morning sunset summer winter weekend date dinner wedding love romance heartbreak breakup missing nostalgia nostalgic old classic evergreen retro gym running run fitness exercise energy energetic upbeat dance dancing club party focus study studying relaxing relax calm soothing mellow soft slow acoustic unplugged sleep sleeping drive driving road trip travel happy sad chill emotional motivational motivation fun peaceful beats devotional meditation prayer spiritual bhajan rap hiphop lo fi romantic workout'.split(
+  'rain rainy monsoon evening night morning sunset summer winter weekend date dinner wedding love romance heartbreak breakup missing nostalgia nostalgic old classic evergreen retro gym running run fitness exercise energy energetic upbeat dance dancing club party focus study studying relaxing relax calm soothing mellow soft slow acoustic unplugged sleep sleeping drive driving road trip travel happy sad chill emotional motivational motivation fun peaceful beats devotional meditation prayer spiritual bhakti bhajan bhajans rap hiphop lo fi romantic workout'.split(
     ' '
   )
 );

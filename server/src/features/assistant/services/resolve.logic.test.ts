@@ -525,3 +525,19 @@ it('falls back to a soundtrack for bare collections only after a performer miss'
     ['artist']
   );
 });
+
+it('recognizes devotional collections while preserving named tracks and artists', () => {
+  for (const text of ['play bhakti songs', 'भक्ति के गाने बजाओ', 'play bhajans', 'भजन चलाओ']) {
+    const selection = parseMusic(text);
+    assert.equal(selection?.mood, 'devotional', text);
+    assert.deepEqual(selection?.artists, []);
+    assert.equal(selection?.title, undefined);
+  }
+  const selection = parseMusic('play 5 Hindi bhakti songs by Hariharan');
+  assert.equal(selection?.limit, 5);
+  assert.equal(selection?.language, 'hindi');
+  assert.deepEqual(selection?.artists, ['Hariharan']);
+  assert.equal(selection?.mood, 'devotional');
+  assert.equal(parseMusic('play Hanuman Chalisa')?.title, 'Hanuman Chalisa');
+  assert.equal(parseMusic('play Bhakti Sagar')?.title, 'Bhakti Sagar');
+});

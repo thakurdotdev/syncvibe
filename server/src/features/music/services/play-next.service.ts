@@ -23,7 +23,8 @@ import {
 } from './play-next.personal';
 import { loadProfile, loadSongFacts, type ListenerProfile } from './listener.service';
 import { withoutBlockedArtists } from './artist-block.logic';
-import { moodStation, songMoods } from './mood.service';
+import { devotionalMatch, devotionalPlaylist, devotionalTitle } from './moods';
+import { moodStation, songMoods, stationPool } from './mood.service';
 import { artistWeights, fuseRelated, pickSeeds } from './recommendation.scoring';
 
 const CACHE_TTL = 30 * 24 * 60 * 60;
@@ -44,7 +45,7 @@ const LINK_SHRINKAGE = 2;
 
 /** Read on each call so that switching the flag and restarting takes effect cleanly. */
 const isHybridEngine = (): boolean => process.env.RECO_ENGINE === 'hybrid';
-const cacheKey = (songId: string): string => `${isHybridEngine() ? 'pn:h2:' : 'pn:v7:'}${songId}`;
+const cacheKey = (songId: string): string => `${isHybridEngine() ? 'pn:h3:' : 'pn:v8:'}${songId}`;
 const cacheTtl = (): number => (isHybridEngine() ? HYBRID_CACHE_TTL : CACHE_TTL);
 const SONG_ATTRS = [
   'id',
@@ -252,14 +253,35 @@ const candidateOrder = (language: string) =>
   );
 
 const computeForSong = async (baseSongId: string): Promise<string[]> => {
-  const baseSongRow = (await Song.findOne({
-    where: { songId: baseSongId },
-    attributes: [...SONG_ATTRS],
-    raw: true,
-  })) as unknown as SongRow | null;
+  const [baseSongRow] = await sequelize.query<SongRow & { devotional: boolean }>(
+    `SELECT s.*, ${devotionalMatch} AS devotional FROM songs s WHERE s."songId" = :baseSongId`,
+    {
+      replacements: { baseSongId, devotionalTitle, pattern: devotionalPlaylist },
+      type: QueryTypes.SELECT,
+    }
+  );
   if (!baseSongRow) return [];
 
   const baseSong = buildEntry(baseSongRow);
+  // A devotional singer's film credits are not evidence of devotional music. Keep
+  // even a short queue on topic, including when the next song becomes the seed.
+  if (baseSongRow.devotional) {
+    const pool = await stationPool('devotional', [baseSong.language || 'hindi']);
+    const candidates = pool
+      .filter(
+        (row) =>
+          row.songId !== baseSongId &&
+          !isVersionOfSeed(row.name, baseSong.name) &&
+          hasPlausibleLength(row, baseSong)
+      )
+      .map((row, index) => ({
+        songId: row.songId,
+        name: row.name,
+        topSinger: normalize(row.singer),
+        score: (baseSong.singers.includes(normalize(row.singer)) ? pool.length : 0) - index,
+      }));
+    return rankWithDiversity(candidates, 100);
+  }
   // Only the seed decides what follows it. Co-listening was dropped: with a handful of
   // listeners it mostly reflected one person's mixed taste, so party songs followed sad ones.
   const candidateMap = new Map<string, { songRow: SongRow; linkStrength?: number }>();

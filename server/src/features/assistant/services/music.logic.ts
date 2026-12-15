@@ -95,6 +95,8 @@ const collection = /\b(songs|tracks|music|gaane|gane|tunes)\b/i;
 const splitArtists = (names: string) => names.split(/\s+(?:and|aur|&)\s+|,\s*/i).filter(Boolean);
 
 const hindiWords: Record<string, string> = {
+  भक्ति: 'bhakti',
+  भजन: 'bhajan',
   हनुमान: 'Hanuman',
   चालीसा: 'Chalisa',
   श्री: 'Shri',
@@ -177,6 +179,14 @@ export function readRequest(command: string, planning = false): RequestDetails |
     .replace(/\b(songs|tracks|music) of /i, '$1 by ')
     .replace(/\bsung by\b/i, 'by')
     .replace(/\bhip hop\b/i, 'hiphop');
+  // Only canonicalize genre words in a collection or on their own. Keep named
+  // recordings and albums such as "Bhakti Sagar" intact.
+  if (/^(bhakti|bhajans?)$/i.test(text)) text = 'devotional';
+  else if (collection.test(text))
+    text = text.replace(
+      /\b(bhakti|bhajans?)\b(?= (?:ke |ki )?(?:gaane|gane|songs|tracks|music)\b)/i,
+      'devotional'
+    );
   // A singular request can name either a title or a singer. Keep both lookup paths.
   const subject = text
     .replace(/^(?:(?:a|the|one) )?(?:song|track|gaana|gana)(?: called| named)?(?: |$)/i, '')

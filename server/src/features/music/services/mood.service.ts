@@ -3,7 +3,7 @@ import { cache } from '@/utils/redis';
 import sequelize from '@/utils/sequelize';
 import { withoutBlockedArtists } from './artist-block.logic';
 import { languagesOf, loadSongData, type ListenerProfile } from './listener.service';
-import { MOODS, moodByKey } from './moods';
+import { devotionalMetadata, devotionalTitle, MOODS, moodByKey } from './moods';
 import { cleanTitle, normalize } from './play-next.scoring';
 import { artistWeights } from './recommendation.scoring';
 
@@ -19,6 +19,7 @@ interface StationRow {
   songId: string;
   name: string;
   singer: string;
+  duration: number;
   /** How many of the mood's playlists hold it. */
   lists: number;
 }
@@ -66,31 +67,37 @@ export const songMoods = async (songIds: string[]): Promise<Map<string, string>>
 };
 
 /** A mood's songs in these languages, the ones on most of its playlists first. Shared by all. */
-const stationPool = async (moodKey: string, languages: string[]): Promise<StationRow[]> => {
+export const stationPool = async (moodKey: string, languages: string[]): Promise<StationRow[]> => {
   const mood = moodByKey(moodKey);
   if (!mood) return [];
-  const key = `mood:v1:${mood.key}:${[...languages].sort().join(',')}`;
+  const devotional = mood.key === 'devotional';
+  const key = `mood:${devotional ? 'v2' : 'v1'}:${mood.key}:${[...languages].sort().join(',')}`;
   const cached = await cache.get<StationRow[]>(key);
   if (cached) return cached;
 
-  const rows = await sequelize.query<StationRow & { lists: string }>(
+  const rows = await sequelize.query<Omit<StationRow, 'lists'> & { lists: string }>(
     `
-    SELECT s."songId", s.name,
+    SELECT s."songId", s.name, s.duration,
       COALESCE(s."songData"#>>'{artist_map,primary_artists,0,name}', s."artistNames") AS singer,
-      COUNT(DISTINCT p.id) AS lists
-    FROM editorial_playlists p
-    JOIN editorial_playlist_songs ps ON ps."playlistId" = p.id
-    JOIN songs s ON s."songId" = ps."songId"
-    WHERE NOT p."isSingleArtist" AND p.name ~* :pattern AND s.language IN (:languages)
-      AND jsonb_array_length(COALESCE(s."songData"->'download_url', '[]'::jsonb)) > 0
-    GROUP BY s.id
+      COALESCE(matches.lists, 1) AS lists
+    FROM songs s
+    ${devotional ? 'LEFT JOIN' : 'JOIN'} (
+      SELECT ps."songId", COUNT(*) AS lists
+      FROM editorial_playlists p
+      JOIN editorial_playlist_songs ps ON ps."playlistId" = p.id
+      WHERE NOT p."isSingleArtist" AND p.name ~* :pattern
+      GROUP BY ps."songId"
+    ) matches ON matches."songId" = s."songId"
+    WHERE s.language IN (:languages)
+      ${devotional ? `AND (matches.lists IS NOT NULL OR ${devotionalMetadata})` : ''}
+      AND s."songData" #>> '{download_url,0,link}' IS NOT NULL
     ORDER BY lists DESC,
-      MAX(CASE WHEN s."songData"->>'play_count' ~ '^[0-9]+$'
-        THEN (s."songData"->>'play_count')::bigint ELSE 0 END) DESC
+      CASE WHEN s."songData"->>'play_count' ~ '^[0-9]+$'
+        THEN (s."songData"->>'play_count')::bigint ELSE 0 END DESC, s.id
     LIMIT :limit
     `,
     {
-      replacements: { pattern: mood.pattern, languages, limit: STATION_POOL },
+      replacements: { pattern: mood.pattern, devotionalTitle, languages, limit: STATION_POOL },
       type: QueryTypes.SELECT,
     }
   );

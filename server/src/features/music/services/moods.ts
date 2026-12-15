@@ -9,6 +9,25 @@ export interface Mood {
   pattern: string;
 }
 
+// Use whole words in both Postgres and the assistant's JS matcher. Singer credits and
+// standalone names like Shiv are too ambiguous to classify a recording.
+const devotionalTerms =
+  'devotional|bhakti|bhajans?|chalisa|chalisha|aart[iy]|mantras?|stotram?|kirtan|sankirtan|amritwani|hanuman ashtak|bajrang baan|om namah shivaya?|भक्ति|भजन|चालीसा|आरती|मंत्र|स्तोत्र|कीर्तन';
+const wholeTerm = (terms: string) =>
+  `(^|[^a-zA-Z0-9\u0900-\u097F])(${terms})($|[^a-zA-Z0-9\u0900-\u097F])`;
+export const devotionalTitle = wholeTerm(devotionalTerms);
+export const devotionalPlaylist = wholeTerm(
+  devotionalTerms + '|devi geet|chhath|krishna|shiv|hanuman|ganesh|navratri'
+);
+
+export const editorialMatch = `EXISTS (
+  SELECT 1 FROM editorial_playlist_songs ps
+  JOIN editorial_playlists p ON p.id = ps."playlistId"
+  WHERE ps."songId" = s."songId" AND NOT p."isSingleArtist" AND p.name ~* :pattern
+)`;
+export const devotionalMetadata = `(s.name ~* :devotionalTitle OR s."albumName" ~* :devotionalTitle)`;
+export const devotionalMatch = `(${devotionalMetadata} OR ${editorialMatch})`;
+
 export const MOODS: Mood[] = [
   { key: 'romantic', title: 'Romantic', pattern: '(love|romantic|romance|ishq|pyaar|valentine)' },
   { key: 'sad', title: 'Sad', pattern: '(sad|heartbreak|broken|breakup|dard|tears|bewafa)' },
@@ -28,8 +47,7 @@ export const MOODS: Mood[] = [
   {
     key: 'devotional',
     title: 'Bhakti',
-    pattern:
-      '(devotional|bhakti|bhajan|aart[iy]|devi geet|chhath|mantra|krishna|shiv|hanuman|ganesh|navratri)',
+    pattern: devotionalPlaylist,
   },
 ];
 

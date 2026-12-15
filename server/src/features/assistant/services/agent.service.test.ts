@@ -526,3 +526,67 @@ it('isolates contact results and caps the number of context rounds', async (t) =
   assert.equal(requests.length, 6);
   assert.deepEqual(reads, ['get_recent_chats', 'get_queue', 'list_devices', 'get_selection']);
 });
+
+it('handles Bhakti as a collection even when the model mistakes the genre for a credit', async (t) => {
+  const variants = [
+    { artists: ['Bhakti'] },
+    { title: 'Bhakti' },
+    { album: 'Bhakti' },
+    { personal: true },
+    { mood: 'bhakti' },
+  ];
+  provider(t, ...variants.map((music) => [call('search_music', { music, play: true })]));
+  for (const variant of variants) {
+    const plan = await assistantPlan(
+      'play bhakti songs',
+      async (filters) => {
+        assert.equal(filters.mood, 'devotional');
+        assert.deepEqual(filters.artists, []);
+        assert.equal(filters.title, undefined);
+        assert.equal(filters.album, undefined);
+        assert.equal(filters.limit, 20);
+        return [{ id: 'hymn' }];
+      },
+      signal()
+    );
+    assert.equal(plan?.kind, 'music', JSON.stringify(variant));
+    if (plan?.kind === 'music') assert.equal(plan.preview, false);
+  }
+});
+
+it('allows immediate owner messages after matching contact lookups only for explicitly named recipients', async (t) => {
+  const message = { recipient: 'Chandan Kumar', body: 'bye bye' };
+  const send = call('draft_message', { ...message, immediate: true });
+  const search = call('search_contacts', { query: 'Chandan' });
+  provider(
+    t,
+    [search],
+    [send],
+    [call('get_recent_chats', {})],
+    [send],
+    [search],
+    [send],
+    [search],
+    [send]
+  );
+  const run = (text: string, names: string[]) =>
+    runPlan(
+      text,
+      noSearch,
+      signal(),
+      async () => [],
+      undefined,
+      true,
+      true,
+      async () => names
+    );
+  const text = 'send bye bye to chandan kumar';
+  const direct = { kind: 'message', ...message, direct: true };
+  assert.deepEqual(await run(text, ['chandan kumar']), direct);
+  assert.deepEqual(await run(text, ['Chandan Kumar', 'Chandan Kumar']), direct);
+  assert.deepEqual(await run(text, ['Chandan Kumar Singh']), { ...direct, direct: false });
+  assert.deepEqual(await run('send bye bye to Chandan', ['Chandan Kumar']), {
+    ...direct,
+    direct: false,
+  });
+});
