@@ -10,6 +10,8 @@ import {
   type Meaning,
 } from './themes.logic';
 
+import { geminiEnabled, geminiVersion, indexGemini } from './gemini.service';
+
 const VERSION = 'themes-1';
 const model = process.env.MUSIC_EMBEDDING_MODEL?.trim();
 const port = Number(process.env.MUSIC_EMBEDDING_PORT);
@@ -78,12 +80,17 @@ export async function indexMeanings(onIndexed?: (id: string) => Promise<void>) {
         FROM jsonb_array_elements(CASE WHEN jsonb_typeof(l.lines)='array' THEN l.lines END)
           WITH ORDINALITY AS lines(line,n)),l.plain_text,''),16000) AS lyrics
     FROM song_lyrics l LEFT JOIN song_themes m ON m.song_id=l.song_id
-    WHERE l.kind <> 'none' AND (m.lyrics_at IS DISTINCT FROM l.fetched_at OR ($refresh AND m.version <> $version))
+    WHERE l.kind <> 'none' AND (m.lyrics_at IS DISTINCT FROM l.fetched_at OR ($refresh AND m.version <> $version AND m.version <> $preserve))
     ORDER BY (m.lyrics_at IS DISTINCT FROM l.fetched_at) DESC,l.fetched_at DESC,l.song_id
     LIMIT $batch`,
     {
       type: QueryTypes.SELECT,
-      bind: { version, refresh: !enabled || useModel, batch: useModel ? 8 : 64 },
+      bind: {
+        version,
+        preserve: enabled ? version : geminiVersion,
+        refresh: !enabled || useModel,
+        batch: useModel ? 8 : 64,
+      },
     }
   );
   if (!rows.length) return 60000;
@@ -143,10 +150,17 @@ export function startMeaningIndex(onIndexed: (id: string) => Promise<void>) {
     });
     if (!stopped) timer = setTimeout(run, delay).unref();
   };
+  let geminiTimer: ReturnType<typeof setInterval> | undefined;
+  if (!enabled && geminiEnabled()) {
+    geminiTimer = setInterval(() => {
+      void indexGemini(onIndexed).catch(() => console.warn('[Music] Gemini indexing failed.'));
+    }, 61000).unref();
+  }
   timer = setTimeout(run, 2000).unref();
   return () => {
     stopped = true;
     clearTimeout(timer);
+    clearInterval(geminiTimer);
   };
 }
 
