@@ -90,6 +90,7 @@ export async function startPlaylist(
     const reply = await sendRoomCommand(socket, roomId, 'add-many', { songs: tracks.slice(0, 50) });
     if (!reply.ok) throw new Error(reply.error);
     return {
+      completed: reply.addedCount === tracks.length && !reply.requestedCount,
       message:
         (reply.requestedCount ? 'Requested ' : 'Queued ') +
         (reply.requestedCount ?? reply.addedCount ?? 0) +
@@ -109,13 +110,16 @@ export async function startPlaylist(
     const fresh = tracks
       .filter((song) => !queued.has(song.id))
       .slice(0, session.live ? 200 : tracks.length);
-    if (!fresh.length) return { message: 'Already queued · ' + playlist.name };
+    if (!fresh.length) return { completed: false, message: 'Already queued · ' + playlist.name };
     if (session.live) await editSharedQueue({ type: 'add', songs: fresh, next: false });
     else player.addToQueue(fresh);
     const updated = new Set(usePlayerStore.getState().playlist.map((song) => song.id));
     const added = fresh.filter((song) => updated.has(song.id)).length;
     if (!added) throw new Error('Couldn’t verify the queue. Check your player.');
-    return { message: 'Queued ' + added + ' of ' + tracks.length + ' from ' + playlist.name };
+    return {
+      completed: added === tracks.length,
+      message: 'Queued ' + added + ' of ' + tracks.length + ' from ' + playlist.name,
+    };
   }
   if (
     destinationId &&

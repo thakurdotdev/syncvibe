@@ -1,4 +1,4 @@
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import type { SharedValue } from 'react-native-reanimated';
 import { useTheme } from '@/context/ThemeContext';
 import { typography } from '@/theme/typography';
@@ -9,10 +9,11 @@ import { Halo, type Mode } from './Halo';
 type Assistant = ReturnType<typeof useAssistant>;
 const captions = {
   idle: '',
-  finishing: 'Thinking',
-  starting: 'Working',
+  finishing: 'Processing speech…',
+  starting: 'Opening microphone…',
   listening: 'Listening',
-  thinking: 'Thinking',
+  thinking: 'Working on it…',
+  playback: 'Checking playback',
   saving: 'Saving playlist',
   choices: 'Choose a recipient',
   choosing: 'Say a name or number',
@@ -21,7 +22,7 @@ const captions = {
   sending: 'Sending',
   done: '',
 };
-export function useVoiceMode({ plan, phase, busy, error }: Assistant): Mode {
+export function useVoiceMode({ plan, phase, busy, error, success }: Assistant): Mode {
   const playback = usePlayerStore((s) => {
     if (
       phase !== 'done' ||
@@ -33,6 +34,7 @@ export function useVoiceMode({ plan, phase, busy, error }: Assistant): Mode {
     return s.isPlaying ? 'playing' : 'paused';
   });
   if (error) return 'error';
+  if (success) return 'success';
   if (phase === 'listening' || phase === 'choosing' || phase === 'confirming') return 'listening';
   if (busy) return 'working';
   return playback ?? 'idle';
@@ -51,6 +53,34 @@ export function VoicePanel({
 }) {
   const { colors } = useTheme();
   const { plan, phase, answer, busy, text, error, finishListening, speak } = assistant;
+  if (mode === 'success') {
+    return (
+      <View style={styles.voice}>
+        <Halo
+          mode={mode}
+          level={level}
+          compact={false}
+          active={assistant.visible}
+          onPress={assistant.stay}
+          label='Keep assistant open'
+        />
+        <View style={[styles.copy, styles.transcript]} accessibilityLiveRegion='polite'>
+          <Text
+            style={[
+              styles.prompt,
+              answer.length > 36 && styles.small,
+              { color: colors.foreground },
+            ]}
+          >
+            {answer}
+          </Text>
+          <Pressable accessibilityRole='button' onPress={assistant.stay} style={styles.stay}>
+            <Text style={[typography.bodyMd, { color: colors.mutedForeground }]}>Keep open</Text>
+          </Pressable>
+        </View>
+      </View>
+    );
+  }
   const playback = mode === 'playing' || mode === 'paused';
   const result = !!plan && assistant.showReview;
   const music = result && plan.kind === 'music';
@@ -102,16 +132,14 @@ export function VoicePanel({
         : 'Start listening';
   const hint =
     result && plan.kind === 'playlist_choice' && !busy
-      ? 'Choose a playlist or tap the mic and say its number.'
+      ? 'Tap a playlist or use the mic to say its number.'
       : music && !busy && !error && answer
         ? answer
-        : finishListening
-          ? 'Tap to finish'
-          : !busy && !result
-            ? error || answer || text
-              ? 'Tap to ask again'
-              : 'Tap to speak'
-            : null;
+        : !busy && !result
+          ? error || answer || text
+            ? 'Tap to ask again'
+            : 'Tap to speak'
+          : null;
   return (
     <View style={styles.voice}>
       <Halo
@@ -146,6 +174,7 @@ export function VoicePanel({
   );
 }
 const styles = StyleSheet.create({
+  stay: { minHeight: 48, paddingHorizontal: 20, justifyContent: 'center' },
   voice: { alignItems: 'center', gap: 8 },
   transcript: { minHeight: 116 },
   copy: { alignItems: 'center', maxWidth: 360, gap: 8 },

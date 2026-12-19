@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { router, useNavigation } from 'expo-router';
+import { useEffect, useLayoutEffect, useState } from 'react';
 import { SettingsGroup, SettingsRow } from '@/components/profile/SettingsGroup';
 import { RoomPreview } from '@/components/assistant/RoomPreview';
 import SwipeableModal from '@/components/SwipeableModal';
@@ -14,8 +15,17 @@ import { useTheme } from '@/context/ThemeContext';
 import { useUser } from '@/context/UserContext';
 import { useAssistantAccess, useAssistantMode } from '@/lib/assistant/access';
 import { control, deliver, play, save } from '@/lib/assistant/actions';
+import { scheduleDismissal } from '@/lib/assistant/dismissal';
+import { discardVoiceRequest } from '@/lib/assistant/speech';
 import { useAssistant } from '@/lib/assistant/useAssistant';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import {
+  AccessibilityInfo,
+  AppState,
+  ActivityIndicator,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -24,7 +34,10 @@ export default function AssistantScreen() {
   const { user } = useUser();
   const access = useAssistantAccess();
   const insets = useSafeAreaInsets();
-  const allowed = access.isSuccess && access.data.allowed;
+  const allowed = access.allowed;
+  useEffect(() => {
+    if (!access.isPending && !allowed) discardVoiceRequest();
+  }, [access.isPending, allowed]);
   const preference = useAssistantMode(access.data?.ownerMode);
   const [info, setInfo] = useState(false);
   const available = allowed && !!access.data?.agentAvailable;
@@ -50,7 +63,19 @@ export default function AssistantScreen() {
       return current.isSuccess && current.data.allowed;
     }
   );
-  const { plan, busy, typing, edit, run, showReview } = assistant;
+  const { plan, busy, typing, edit, run, success } = assistant;
+  const showReview = assistant.showReview && !success;
+  const navigation = useNavigation();
+  const dismiss = success && assistant.visible && !info && ready;
+  useLayoutEffect(() => {
+    if (!dismiss) return;
+    return scheduleDismissal(
+      assistant.answer,
+      (ms) => AccessibilityInfo.getRecommendedTimeoutMillis(ms),
+      () => navigation.isFocused() && AppState.currentState === 'active' && router.canGoBack(),
+      () => router.back()
+    );
+  }, [dismiss, navigation, assistant.answer]);
   const mode = useVoiceMode(assistant);
   const listening = allowed && !typing && assistant.visible && !info && mode === 'listening';
   const level = useVoiceLevel(listening);
@@ -58,6 +83,7 @@ export default function AssistantScreen() {
     allowed &&
     !typing &&
     (!showReview || (plan?.kind === 'music' && plan.songs.length === 1 && !plan.filters.playlist));
+  const voiceOnly = busy && !typing && !showReview;
   const playback = (index?: number) => {
     if (plan?.kind !== 'music') return;
     const current = usePlayerStore.getState().currentSong?.id;
@@ -81,8 +107,21 @@ export default function AssistantScreen() {
       {allowed && !typing && <VoiceAura listening={listening} />}
       <StackHeader
         title={!allowed || typing ? 'Ask SyncVibe' : undefined}
+        leading={
+          voiceOnly ? (
+            <HeaderOrb
+              label='Cancel and close assistant'
+              icon='close'
+              onPress={() => {
+                assistant.cancel();
+                if (router.canGoBack()) router.back();
+                else router.navigate('/(tabs)/home');
+              }}
+            />
+          ) : undefined
+        }
         right={
-          busy ? (
+          success || voiceOnly ? undefined : busy ? (
             <HeaderOrb label='Cancel request' icon='close' onPress={assistant.cancel} />
           ) : allowed ? (
             <>
@@ -109,7 +148,7 @@ export default function AssistantScreen() {
         >
           {access.isPending ? (
             <ActivityIndicator color={colors.primary} />
-          ) : access.isError ? (
+          ) : access.isError && !allowed ? (
             <Button title='Retry access check' onPress={() => void access.refetch()} />
           ) : !allowed ? (
             <Text style={{ color: colors.foreground }}>Available to admins only.</Text>
@@ -193,8 +232,10 @@ export default function AssistantScreen() {
                           if (!active()) return;
                           edit('');
                           assistant.rememberMusic(plan, alsoPlay, name);
-                          assistant.complete('Saved ' + name);
-                          if (alsoPlay) play(plan.songs);
+                          if (alsoPlay) {
+                            play(plan.songs);
+                            assistant.complete('Saved ' + name);
+                          } else assistant.succeeded('Saved ' + name);
                         }, 'saving')
                       }
                     />
@@ -215,7 +256,7 @@ export default function AssistantScreen() {
           title='Voice and privacy'
           description={[
             'Your phone may process speech online. Compatible phones switch between English and Hindi. Clear spoken messages like “Send I’ll be there soon to Chandan Thakur” can send immediately to the most recent chat with that exact full name if you’ve messaged them in the past 30 days. Uncertain messages open for review. Check the recipient and edit the text before sending.',
-            'This screen remembers your last music selection for five minutes. Say “start over” to clear it. Leaving the screen or putting the app in the background clears it too.',
+            'Tap Keep open after a voice action to ask a follow-up. This screen remembers your last music selection for five minutes. Say “start over” to clear it. Leaving the screen or putting the app in the background clears it too.',
             'Named routines keep music filters and an optional sleep timer on this phone for your account. Say “Remember this as my driving routine”, “Driving mode” or “Forget my driving routine”.',
             agent && access.data?.ownerMode
               ? 'Owner mode can share relevant music history, preferences, playlist names, chat partner names, room members, queue and device labels with Groq on request. It never shares chat history text. It can send clearly dictated messages to verified recent chats without asking first. It may read uncertain wording aloud for confirmation.'

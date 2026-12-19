@@ -402,8 +402,11 @@ export async function tryQuickMessage(
       matches(latestRecipient(command.recipient, response.data.conversations)),
   });
   if (decision.mode !== 'execute') return false;
+  // Chat sockets check chat permissions independently of assistant access.
+  await checkAccess();
+  if (!active() || !matches(current())) return false;
   sendMessage(chat.id, { body: command.body });
-  openConversation(chat.id);
+  openConversation(chat.id, 'replace');
   return true;
 }
 
@@ -418,5 +421,5 @@ export async function deliver(person: PersonResult, draft: Draft, active: () => 
   if (!active()) return;
   if (draft.song) await sendSong(id, draft.song);
   else sendMessage(id, { body: draft.body });
-  if (active()) openConversation(id);
+  if (active()) openConversation(id, 'replace');
 }

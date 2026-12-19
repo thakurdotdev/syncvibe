@@ -1,3 +1,4 @@
+import { measure } from './timing';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
@@ -68,8 +69,10 @@ export async function withTools<T>(
   });
   const [host, peer] = InMemoryTransport.createLinkedPair();
   try {
+    const done = measure('mcp');
     await server.connect(host);
     await client.connect(peer);
+    done('ok');
     return await run(client);
   } finally {
     await Promise.allSettled([client.close(), server.close()]);

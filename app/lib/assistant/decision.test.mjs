@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { it } from 'node:test';
 import { assessSpeech, decide } from './decision.ts';
 import { exactDraftRecipient, reviewDraft } from './recipients.ts';
-import { localCommand, titleAlternatives } from './commands.ts';
+import { localCommand, samePlaybackControl, titleAlternatives } from './commands.ts';
 
 const text = 'Pause';
 const speech = (confidence, ...others) => assessSpeech([{ text, confidence }, ...others]);
@@ -166,4 +166,26 @@ it('reads uncertain wording only for one exact safe recipient and waits for expl
     );
     assert.equal(result.action, action);
   }
+});
+
+it('accepts only harmless variants of the same exact playback control', () => {
+  const assess = (...texts) =>
+    assessSpeech(
+      texts.map((text) => ({ text })),
+      (a, b) => samePlaybackControl(a.text, b.text)
+    );
+  assert.equal(assess('Pause', 'Paws.', 'Please pause music'), 'unscored');
+  assert.equal(assess('Skip', 'Next track please'), 'unscored');
+  for (const other of [
+    'Play',
+    'do not pause',
+    'Send pause to Mira',
+    'pause and skip',
+    'cancel sleep timer',
+    'pause in room',
+  ]) {
+    assert.equal(assess('Pause', 'Paws', other), 'conflict');
+  }
+  assert.equal(assess('Paws', 'Pause'), 'conflict');
+  assert.equal(assess('sleep timer 5 minutes', 'sleep timer 50 minutes'), 'conflict');
 });

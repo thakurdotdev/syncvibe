@@ -1,3 +1,4 @@
+import { measure } from './services/timing';
 import { agentContext } from './services/agent.context';
 import { listSavedRooms } from '../rooms/services/saved-rooms.service';
 import { assistantPlan } from './services/agent.service';
@@ -9,7 +10,12 @@ import { saveSelection } from './services/playlist.service';
 import { sequenceSelection } from './services/sequence.logic';
 import { refineSelection } from './services/refine.logic';
 import { resolveMusic } from './services/resolve.logic';
-import { searchAssistantCatalog, musicSelector, selectRoutine } from './services/select.service';
+import {
+  searchAssistantCatalog,
+  musicSelector,
+  requestProfile,
+  selectRoutine,
+} from './services/select.service';
 import type { RequestHandler } from 'express';
 import { accessFor, setAccess } from './services/access.service';
 
@@ -184,6 +190,8 @@ export const plan: RequestHandler = async (req, res) => {
   }
   const controller = new AbortController();
   res.once('close', () => controller.abort());
+  const done = measure('plan');
+  res.once('finish', () => done(res.statusCode));
   const contextual = res.locals.ownerMode === true && req.body.planVersion === 3;
   const signal = AbortSignal.any([
     controller.signal,
@@ -191,15 +199,16 @@ export const plan: RequestHandler = async (req, res) => {
   ]);
   try {
     const titles = titleAlternatives(req.body.titleAlternatives);
+    const getProfile = requestProfile(req.user!.userid);
     const result = await assistantPlan(
       text,
-      musicSelector(req.user!.userid, catalogRanker(signal), titles),
+      musicSelector(req.user!.userid, catalogRanker(signal), titles, getProfile),
       signal,
       () => listSavedRooms(req.user!.userid),
-      musicSelector(req.user!.userid, undefined, titles),
+      musicSelector(req.user!.userid, undefined, titles, getProfile),
       req.body.planVersion === 2 || req.body.planVersion === 3,
       res.locals.ownerMode === true,
-      contextual ? agentContext(req.user!.userid, req.body.context) : undefined
+      contextual ? agentContext(req.user!.userid, req.body.context, getProfile) : undefined
     );
     if (!result) {
       res.status(422).json({ message: 'No matching action or music.' });

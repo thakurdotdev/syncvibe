@@ -4,6 +4,7 @@ import { useUser } from '@/context/UserContext';
 import { api } from '@/utils/hooks/useApi';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useFocusEffect } from 'expo-router';
+import axios from 'axios';
 import { useCallback } from 'react';
 
 type Access = {
@@ -14,26 +15,35 @@ type Access = {
   ownerMode?: boolean;
 };
 const path = '/api/assistant/access';
+const accessFreshMs = 60_000;
 export async function getAccess() {
   return (await api.get<Access>(path, { timeout: 4500 })).data;
 }
 
 export function useAssistantAccess() {
-  const { user } = useUser();
+  const userId = useUser().user?.userid;
+  const client = useQueryClient();
   const query = useQuery({
-    queryKey: ['assistant-access', user?.userid],
+    queryKey: ['assistant-access', userId],
     queryFn: getAccess,
-    enabled: Boolean(user?.userid),
+    enabled: Boolean(userId),
     retry: false,
-    gcTime: 0,
+    staleTime: accessFreshMs,
+    gcTime: 5 * 60_000,
   });
   const { refetch } = query;
   useFocusEffect(
     useCallback(() => {
-      if (user?.userid) void refetch({ cancelRefetch: false });
-    }, [refetch, user?.userid])
+      if (!userId) return;
+      const state = client.getQueryState(['assistant-access', userId]);
+      if (state && Date.now() - state.dataUpdatedAt >= accessFreshMs)
+        void refetch({ cancelRefetch: false });
+    }, [client, refetch, userId])
   );
-  return query;
+  const status = axios.isAxiosError(query.error) ? query.error.response?.status : undefined;
+  // A connection failure during refresh should not interrupt a recording.
+  const allowed = query.data?.allowed === true && (!query.isError || !status || status >= 500);
+  return { ...query, allowed };
 }
 
 export function useChangeAccess() {

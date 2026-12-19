@@ -133,11 +133,8 @@ export function RoomPreview({
       }
       if (active()) {
         assistant.edit('');
-        assistant.complete(
-          plan.kind === 'invite'
-            ? 'Invitation requested for ' + person.name
-            : person.name + ' is now a co-host'
-        );
+        if (plan.kind === 'invite') assistant.complete('Invitation requested for ' + person.name);
+        else assistant.succeeded(person.name + ' is now a co-host');
       }
     });
   }

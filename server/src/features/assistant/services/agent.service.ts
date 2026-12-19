@@ -1,3 +1,4 @@
+import { measure } from './timing';
 import {
   additionalTools,
   lookupNames,
@@ -275,7 +276,6 @@ export async function assistantPlan(
     if (lookup && lookupNames.has(name)) {
       if (name === 'search_contacts' && !literal(args.query)) return 'invalid';
       const data = await lookup(name, args);
-      results.set(name, data);
       return JSON.stringify(data);
     }
     if (lookup && additionalTools.some((t) => t.name === name)) {
@@ -485,7 +485,8 @@ export async function assistantPlan(
           })),
           messages,
         },
-        AbortSignal.any([signal, AbortSignal.timeout(5500)])
+        AbortSignal.any([signal, AbortSignal.timeout(5500)]),
+        round + 1
       ).catch(() => null);
       if (round && !choice) return null;
       // Reserve time for a catalog lookup on provider failure. Never reinterpret an abstention.
@@ -555,12 +556,22 @@ export async function assistantPlan(
           content: null,
           tool_calls: calls.map((c) => ({ id: c.id, type: 'function', function: c.function })),
         });
-        for (const [i, entry] of batch.entries()) {
-          if (signal.aborted) return null;
-          const response = await client.callTool({ name: entry.name, arguments: entry.args });
+        if (signal.aborted) return null;
+        const done = measure('lookups');
+        const responses = await Promise.all(
+          batch.map((entry) => client.callTool({ name: entry.name, arguments: entry.args }))
+        );
+        done(
+          signal.aborted ? 'aborted' : responses.some((r) => r.isError) ? 'error' : 'ok',
+          round + 1
+        );
+        if (signal.aborted) return null;
+        // Commit in provider order, including repeated tools with different arguments.
+        for (const [i, response] of responses.entries()) {
           const content = response.content as { type: string; text?: string }[];
           const value = content[0]?.text;
           if (response.isError || !value || value === 'invalid') return null;
+          results.set(batch[i]!.name, JSON.parse(value) as string[]);
           messages.push({ role: 'tool', tool_call_id: calls[i]!.id, content: value });
         }
         continue;

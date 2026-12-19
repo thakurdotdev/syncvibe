@@ -48,6 +48,7 @@ import {
   compareDictation,
   groundedMessage,
   sameTimedMusic,
+  samePlaybackControl,
   shouldPlay,
   titleAlternatives,
 } from './commands';
@@ -66,7 +67,18 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { resolveRoutine, routineCommand } from './routines';
 import { assessSpeech, decide, type InputQuality, type Action } from './decision';
 import { exactDraftRecipient, reviewDraft, voiceSafeDraft, spokenChoiceIndex } from './recipients';
-import { consumeVoiceRequest, listen, listenForRequest, microphone } from './speech';
+import {
+  consumeVoiceRequest,
+  pendingVoiceRequest,
+  readBack,
+  discardVoiceRequest,
+  listen,
+  listenForRequest,
+  microphone,
+  releaseIdleVoice,
+  startVoiceSession,
+  type VoiceSession,
+} from './speech';
 
 // A backend or proxy error can contain the original input. Only display fixed messages.
 function requestError(status?: number) {
@@ -90,6 +102,7 @@ type Phase =
   | 'listening'
   | 'finishing'
   | 'thinking'
+  | 'playback'
   | 'saving'
   | 'choices'
   | 'choosing'
@@ -123,6 +136,8 @@ export function useAssistant(
   const [foreground, setForeground] = useState(AppState.currentState === 'active');
   const [phase, setPhase] = useState<Phase>('idle');
   const [text, setText] = useState('');
+  const voiceRequest = useRef(false);
+  const [success, setSuccess] = useState(false);
   const [answer, setAnswer] = useState('');
   const [error, setError] = useState('');
   const [plan, setPlan] = useState<
@@ -151,8 +166,11 @@ export function useAssistant(
   }
 
   const permissionPending = useRef(false);
+  const recording = useRef<VoiceSession | undefined>(undefined);
 
   const cancel = useCallback(() => {
+    voiceRequest.current = false;
+    setSuccess(false);
     pending.current?.abort();
     pending.current = null;
     setPendingReview(null);
@@ -160,15 +178,26 @@ export function useAssistant(
     setPlan(null);
     setAnswer('');
     setError('');
-    void voice?.cancel().catch(() => {});
+    recording.current?.cancel();
+    recording.current = undefined;
     setPhase('idle');
   }, []);
+  const focusGeneration = useRef(0);
   useFocusEffect(
     useCallback(() => {
-      if (!userId || !allowed) return;
+      const generation = ++focusGeneration.current;
+      const incoming = pendingVoiceRequest();
+      if (userId && allowed) void voice?.prepare?.().catch(() => {});
       return () => {
         forget();
         cancel();
+        // React can replay focus effects on mount. Leave the incoming recording intact
+        // if a replacement effect takes ownership in the same turn.
+        queueMicrotask(() => {
+          if (generation !== focusGeneration.current) return;
+          if (incoming) discardVoiceRequest(incoming);
+          releaseIdleVoice();
+        });
       };
     }, [cancel, userId, allowed, forget])
   );
@@ -184,6 +213,7 @@ export function useAssistant(
   }, [cancel, forget]);
 
   function edit(value: string) {
+    setSuccess(false);
     setText(value);
     setPlan(null);
     setError('');
@@ -193,12 +223,19 @@ export function useAssistant(
     setAnswer(message);
     setPhase('done');
   }
+  // Answers, previews and unverified outcomes must stay available for review.
+  function succeeded(message: string) {
+    complete(message);
+    setSuccess(voiceRequest.current);
+  }
   async function run(
     task: Task,
-    progress: 'starting' | 'saving' | 'sending' | 'playback' = 'starting'
+    progress: 'starting' | 'saving' | 'sending' | 'playback' = 'starting',
+    verifyAccess = true
   ) {
     if (pending.current || !userId || !allowed || !focused || AppState.currentState !== 'active')
       return;
+    setSuccess(false);
     Keyboard.dismiss();
     const controller = new AbortController();
     pending.current = controller;
@@ -207,7 +244,7 @@ export function useAssistant(
     setError('');
     if (progress !== 'playback') setPhase(progress);
     try {
-      if (!(await verify())) throw new Error('Assistant access unavailable.');
+      if (verifyAccess && !(await verify())) throw new Error('Assistant access unavailable.');
       if (active()) await task(active);
     } catch (e) {
       if (active())
@@ -261,10 +298,29 @@ export function useAssistant(
               ? question + '\n' + (draft.song?.name ?? draft.body)
               : question
           );
-          const spoken = await speaker.speak(question, locale);
-          if (!active() || !spoken) return null;
-          setPhase(step === 'choose' ? 'choosing' : 'confirming');
-          return listen(locale, () => {});
+          const session = startVoiceSession();
+          recording.current = session;
+          try {
+            const spoken = await readBack(session, question, locale);
+            if (!active() || !spoken) return null;
+            const ready = () => {
+              if (active())
+                setPhase((current) =>
+                  current === 'starting' ? (step === 'choose' ? 'choosing' : 'confirming') : current
+                );
+            };
+            setPhase('starting');
+            if (!speaker.prepare) ready();
+            return await listen(session, locale, {
+              onReady: ready,
+              onPartial: ready,
+              onEndOfSpeech: () => {
+                if (active()) setPhase('finishing');
+              },
+            });
+          } finally {
+            session.done();
+          }
         },
         readBody
       );
@@ -325,7 +381,7 @@ export function useAssistant(
         await save(name, music.songs, canSave, id);
       },
       play: async () => {
-        setPhase('thinking');
+        setPhase('playback');
         const continuing = resume && matching();
         if (!continuing) {
           if (job.destinationId) await playSharedPlaylist(music.songs, job.destinationId);
@@ -352,7 +408,13 @@ export function useAssistant(
     if (outcome.error) {
       retry.current = job;
       setError(outcome.error);
-    } else complete(outcome.message ?? '');
+    } else
+      succeeded(
+        outcome.message ||
+          (music.songs.length === 1
+            ? 'Playing ' + music.songs[0]!.name
+            : 'Playing ' + music.songs.length + ' songs')
+      );
   }
 
   async function playChoice(choice: PlaylistChoice, id: number, active: Active) {
@@ -362,7 +424,8 @@ export function useAssistant(
     if (!active() || !result) return;
     if (!result.songs) {
       setPlan(null);
-      complete(result.message);
+      if (result.completed) succeeded(result.message);
+      else complete(result.message);
       return;
     }
     const { songs } = result;
@@ -381,7 +444,7 @@ export function useAssistant(
     const music: Music = { kind: 'music', songs, filters: { artists: [], limit: songs.length } };
     setPlan(music);
     rememberMusic(music, true, choice.matches.find((item) => item.id === id)?.name);
-    complete(result.message);
+    succeeded(result.message);
   }
 
   async function execute(
@@ -398,8 +461,15 @@ export function useAssistant(
     const canExecute = authorize({ kind: 'request' }).mode === 'execute';
     const prior = recall(memory.current, String(userId));
     const choiceIndex = choosing ? spokenChoiceIndex(request, true) : -1;
-    // AI sees the complete utterance before feature-specific parsers. Only a pending
-    // numbered choice belongs to an already resolved request.
+    const dictated = localCommand(request);
+    // Exact local playback and timer commands are unambiguous; execute them without an LLM round-trip.
+    if (
+      canExecute &&
+      choiceIndex < 0 &&
+      (dictated?.kind === 'control' || dictated?.kind === 'timer')
+    ) {
+      return applyPlan(dictated, request, undefined, false);
+    }
     const agent =
       agentEnabled && canExecute && choiceIndex < 0
         ? await prepareAgent(
@@ -412,7 +482,11 @@ export function useAssistant(
           )
         : undefined;
     if (!active()) return;
-    const dictated = localCommand(request);
+    // Typed requests and successful planner calls have already verified assistant access.
+    async function canChangeState() {
+      if (!agent && input !== 'typed') await checkAccess();
+      return active();
+    }
     const literal = !agent || agent.kind === 'context' ? dictated : agent;
     // A tool must never turn a dictated message body into another action.
     if (
@@ -477,7 +551,10 @@ export function useAssistant(
           setPlan(choosing);
           throw new Error('Choose a number from the list.');
         }
-        if (authorize({ kind: 'library', matches: 1 }).mode === 'execute')
+        if (
+          authorize({ kind: 'library', matches: 1 }).mode === 'execute' &&
+          (await canChangeState())
+        )
           return playChoice(choosing, item.id, active);
         return;
       }
@@ -485,7 +562,7 @@ export function useAssistant(
     if (agent?.kind === 'answer') return complete(agent.message);
     if (agent?.kind === 'seek' || agent?.kind === 'volume') {
       const message = await adjustPlayer(agent, active);
-      if (active()) complete(message);
+      if (active()) succeeded(message);
       return;
     }
     if (agent?.kind === 'playlist_edit') {
@@ -526,8 +603,10 @@ export function useAssistant(
       forget();
       const choice = await findPlaylist(library, pending.current.signal);
       if (!active()) return;
-      if (authorize({ kind: 'library', matches: choice.matches.length }).mode === 'execute')
+      if (authorize({ kind: 'library', matches: choice.matches.length }).mode === 'execute') {
+        if (!(await canChangeState())) return;
         return playChoice(choice, choice.matches[0]!.id, active);
+      }
       setPlan(choice);
       return;
     }
@@ -540,6 +619,7 @@ export function useAssistant(
     if (target === 'invalid') throw new Error('Try “Play here” or “Play on the other device”.');
     if (target) {
       if (authorize({ kind: 'device' }).mode !== 'execute') return;
+      if (!(await canChangeState())) return;
       const inRoom = () =>
         usePlayerStore.getState().activePlayerMode === 'group' ||
         !!useGroupSessionStore.getState().currentGroup ||
@@ -564,7 +644,9 @@ export function useAssistant(
       if (!active()) return;
       if (!playing || !confirmed())
         throw new Error('Couldn’t confirm playback. Check your devices.');
-      complete(goal.local ? 'Playing on this phone.' : 'Playback set to ' + goal.device.name + '.');
+      succeeded(
+        goal.local ? 'Playing on this phone.' : 'Playback set to ' + goal.device.name + '.'
+      );
       return;
     }
     const queue =
@@ -572,6 +654,7 @@ export function useAssistant(
     if (queue === 'invalid') throw new Error('Try “Play Sanam Re next” or “Remove the next song”.');
     if (queue) {
       if (authorize({ kind: 'queue' }).mode !== 'execute') return;
+      if (!(await canChangeState())) return;
       const selection = prior?.music;
       const reference =
         selection?.preview && selection.songs.length === 1 ? selection.songs[0] : undefined;
@@ -583,7 +666,8 @@ export function useAssistant(
       );
       if (active() && outcome) {
         queued.current = outcome.reference;
-        complete(outcome.message);
+        if (outcome.pendingApproval) complete(outcome.message);
+        else succeeded(outcome.message);
       }
       return;
     }
@@ -591,6 +675,7 @@ export function useAssistant(
       agent?.kind === 'routine' ? agent.command : contextual ? routineCommand(request) : null;
     if (routine) {
       if (authorize({ kind: 'routine' }).mode !== 'execute') return;
+      if (!(await canChangeState())) return;
       if (
         agent?.kind === 'routine' &&
         (routine.kind === 'forget' || routine.kind === 'replace' || routine.kind === 'remember')
@@ -627,7 +712,8 @@ export function useAssistant(
       );
       if (!active() || !resolved) return;
       if ('message' in resolved) {
-        complete(resolved.message);
+        if (routine.kind === 'list' || routine.kind === 'describe') complete(resolved.message);
+        else succeeded(resolved.message);
         return;
       }
       const { filters, minutes } = resolved.routine;
@@ -667,7 +753,7 @@ export function useAssistant(
     if (follow && authorize({ kind: 'followUp' }).mode !== 'execute') return;
     if (follow?.kind === 'forget') {
       forget();
-      complete('Selection cleared.');
+      succeeded('Selection cleared.');
       return;
     }
     if (follow?.kind === 'invalid') throw new Error('Try one music change at a time.');
@@ -749,13 +835,24 @@ export function useAssistant(
         const remote = remoteDeviceOf(sessionState());
         if (remote && !ownerMode) throw new Error('Sleep timers require playback on this phone.');
         if (remote && ownerMode) {
+          await checkAccess();
+          if (!active()) return;
           if (!(await remoteSleep(result.minutes, remote.deviceId)))
             throw new Error('Couldn’t confirm the remote timer.');
           if (!active()) return;
-        } else if (result.minutes) setSleepTimerMinutes(result.minutes);
-        else clearSleepTimer();
+        } else {
+          if (result.minutes) setSleepTimerMinutes(result.minutes);
+          else clearSleepTimer();
+          const timer = TrackPlayer.getSleepTimer();
+          if (
+            result.minutes
+              ? timer?.type !== 'time' || Math.abs(timer.remainingSeconds - result.minutes * 60) > 2
+              : timer?.type === 'time'
+          )
+            throw new Error('Couldn’t confirm the sleep timer. Check your player.');
+        }
         if (memory.current) memory.current.minutes = result.minutes || undefined;
-        complete(
+        succeeded(
           result.minutes
             ? 'Sleep timer set for ' + result.minutes + ' minutes'
             : 'Sleep timer canceled'
@@ -764,12 +861,20 @@ export function useAssistant(
       }
       if (result.kind === 'control') {
         const songId = usePlayerStore.getState().currentSong?.id;
+        setPhase('playback');
         control(result.action);
         const verified =
           songId &&
           (await waitForPlayback({ songId, action: result.action }, playbackState, active));
-        if (active())
-          complete(verified ? 'Playback updated' : 'Couldn’t confirm the playback change.');
+        if (!active()) return;
+        if (!verified) throw new Error('Couldn’t confirm the playback change.');
+        succeeded(
+          result.action === 'pause'
+            ? 'Paused'
+            : result.action === 'resume'
+              ? 'Playing'
+              : 'Playback updated'
+        );
         return;
       }
       if (result.kind === 'now_playing') {
@@ -803,71 +908,117 @@ export function useAssistant(
       );
     }
   }
-  function speak() {
+  function speak(fromHeader = false) {
+    if (pending.current || !userId || !allowed || !focused || AppState.currentState !== 'active')
+      return;
+    const entry = consumeVoiceRequest(userId);
+    if (fromHeader && !entry) return;
+    voiceRequest.current = true;
+    const tappedAt = entry?.tappedAt ?? Date.now();
+    const timing = (stage: string, at = Date.now()) => {
+      if (__DEV__) console.info('[assistant]', stage, at - tappedAt, 'ms since tap');
+    };
     const choosing = plan?.kind === 'playlist_choice' ? plan : undefined;
-    void run(async (active) => {
-      edit('');
-      setTyping(false);
-      permissionPending.current = true;
-      try {
-        await microphone();
-      } finally {
-        permissionPending.current = false;
-      }
-      if (!active() || AppState.currentState !== 'active') return;
-      setPhase('listening');
-      let lastPartial = '';
-      const results = await listenForRequest((value) => {
-        if (!active()) return;
-        lastPartial = privateInput(value) ? '' : value;
-        setText(lastPartial);
-      });
-      const transcript = results?.[0]?.text;
-      if (!active() || !transcript) return;
-      if (privateInput(transcript)) {
+    void run(
+      async (active) => {
         edit('');
-        throw new Error('Try a shorter request without private details.');
-      }
-      setText(transcript);
-      const input = assessSpeech(
-        results,
-        (a, b) => {
-          if (choosing) {
-            const index = spokenChoiceIndex(a.text, true);
-            if (index >= 0) return index === spokenChoiceIndex(b.text, true);
+        setTyping(false);
+        if (!entry?.attach && !voice?.canRecord?.()) {
+          permissionPending.current = true;
+          try {
+            await microphone();
+          } finally {
+            permissionPending.current = false;
           }
-          if (sameTimedMusic(a.text, b.text)) return true;
-          const dictation = compareDictation(a.text, b.text);
-          if (dictation) return dictation;
-          const primary = localCommand(a.text);
-          if (primary?.kind === 'control') {
-            const alternative = localCommand(b.text);
-            return alternative?.kind === 'control' && alternative.action === primary.action;
-          }
-          return (
-            sameDeviceRequest(a.text, b.text, sessionState().devices) ??
-            titleAlternatives([a, b]).length > 0
-          );
-        },
-        lastPartial,
-        ownerMode
-      );
-      await execute(transcript, input, active, titleAlternatives(results), choosing);
-    });
+        }
+        if (!active() || AppState.currentState !== 'active') return;
+        const session = entry?.session ?? startVoiceSession();
+        recording.current = session;
+        // Wait for onReadyForSpeech on updated native builds so opening words aren't clipped.
+        if (!voice?.prepare) setPhase('listening');
+        let sawPartial = false;
+        let lastPartial = '';
+        let results;
+        try {
+          const listenNow = entry?.attach ?? listenForRequest.bind(null, session);
+          results = await listenNow({
+            onReady: (capturedAt?: number) => {
+              timing('microphone ready', capturedAt);
+              if (active()) setPhase((current) => (current === 'starting' ? 'listening' : current));
+            },
+            onEndOfSpeech: () => {
+              timing('end of speech');
+              if (active())
+                setPhase((current) => (current === 'listening' ? 'finishing' : current));
+            },
+            onPartial: (value) => {
+              if (!active()) return;
+              setPhase((current) => (current === 'starting' ? 'listening' : current));
+              if (!sawPartial) timing('first partial');
+              sawPartial = true;
+              lastPartial = privateInput(value) ? '' : value;
+              setText(lastPartial);
+            },
+          });
+        } finally {
+          session.done();
+        }
+        timing('final result');
+        const transcript = results?.[0]?.text;
+        if (!active() || !results || !transcript) return;
+        if (privateInput(transcript)) {
+          edit('');
+          throw new Error('Try a shorter request without private details.');
+        }
+        setText(transcript);
+        const input = assessSpeech(
+          results,
+          (a, b) => {
+            if (choosing) {
+              const index = spokenChoiceIndex(a.text, true);
+              if (index >= 0) return index === spokenChoiceIndex(b.text, true);
+            }
+            if (sameTimedMusic(a.text, b.text)) return true;
+            const dictation = compareDictation(a.text, b.text);
+            if (dictation) return dictation;
+            const primary = localCommand(a.text);
+            if (primary?.kind === 'control') {
+              return samePlaybackControl(a.text, b.text);
+            }
+            return (
+              sameDeviceRequest(a.text, b.text, sessionState().devices) ??
+              titleAlternatives([a, b]).length > 0
+            );
+          },
+          lastPartial,
+          ownerMode
+        );
+        await execute(transcript, input, active, titleAlternatives(results), choosing);
+        if (active()) timing('request complete');
+      },
+      'starting',
+      false
+    );
   }
   const onVoiceEntry = useEffectEvent(speak);
   useEffect(() => {
-    if (!allowed || !focused || !foreground || !userId) return;
-    // Wait for the screen to mount before consuming the single use Search button tap.
+    if (!focused || !foreground) return;
+    // Defer consumption until after mount, including React's development effect replay.
     const frame = requestAnimationFrame(() => {
-      if (consumeVoiceRequest()) onVoiceEntry();
+      if (!allowed || !userId) return;
+      if (pending.current) {
+        discardVoiceRequest();
+        return;
+      }
+      if (pendingVoiceRequest()) onVoiceEntry(true);
     });
     return () => cancelAnimationFrame(frame);
   }, [allowed, focused, foreground, userId]);
 
   const finishListening = useCallback(() => {
     const request = pending.current;
-    if (!request || phase !== 'listening' || !voice?.stopListening) return;
+    if (!request || !recording.current?.current() || phase !== 'listening' || !voice?.stopListening)
+      return;
     setPhase('finishing');
     void voice.stopListening().catch(() => {
       if (pending.current === request) {
@@ -880,6 +1031,7 @@ export function useAssistant(
     const value = input.trim();
     if (!value) return;
     void run(async (active) => {
+      voiceRequest.current = false;
       edit(value);
       setTyping(false);
       try {
@@ -910,17 +1062,20 @@ export function useAssistant(
         const message = await review.apply(pending.current.signal);
         if (active()) {
           setPlan(null);
-          complete(message);
+          succeeded(message);
         }
       }),
     choosePlaylist: (choice: PlaylistChoice, id: number) =>
       void run((active) => playChoice(choice, id, active)),
     finishListening: phase === 'listening' && voice?.stopListening ? finishListening : undefined,
-    speak,
+    speak: () => speak(),
     cancel,
     complete,
+    succeeded,
+    success: success && phase === 'done' && !error && !typing,
+    stay: () => setSuccess(false),
     busy,
-    showReview: !!plan && (!busy || pendingReview === plan || plan.kind === 'music'),
+    showReview: !!plan && (!busy || pendingReview === plan),
     visible: focused && foreground,
   };
 }
