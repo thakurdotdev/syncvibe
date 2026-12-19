@@ -652,3 +652,246 @@ it('reports provider latency and status without recording any request or respons
     { stage: 'groq', round: 2, status: 429, ms: data.ms },
   ]);
 });
+
+it('plans colloquial music and Hinglish refinements in one model round each', async (t) => {
+  const requests = provider(
+    t,
+    [call('search_music', { music: { personal: true }, play: true })],
+    [call('refine_selection', { field: 'language', value: 'hindi' })],
+    [call('refine_selection', { field: 'mood', value: 'retro' })],
+    [call('save_selection', { name: 'Evening Vibes' })]
+  );
+  const plan = (text: string, hasSelection = true) =>
+    runPlan(
+      text,
+      async () => [{ id: 1 }],
+      signal(),
+      async () => [],
+      noSearch,
+      true,
+      false,
+      undefined,
+      { hasSelection }
+    );
+  const first = await plan('Kuch achha sa laga do', false);
+  assert.ok(first?.kind === 'music' && !first.preview && first.filters.personal);
+  assert.deepEqual(await plan('Hindi mein'), {
+    kind: 'follow',
+    command: { kind: 'refine', change: { field: 'language', value: 'hindi' } },
+  });
+  assert.deepEqual(await plan('thoda purana'), {
+    kind: 'follow',
+    command: { kind: 'refine', change: { field: 'mood', value: 'retro' } },
+  });
+  assert.deepEqual(await plan('isko Evening Vibes naam se rakho'), {
+    kind: 'save_selection',
+    name: 'Evening Vibes',
+  });
+  assert.equal(requests.length, 4);
+  assert.equal(
+    JSON.parse(requests[0]!).tools.some(
+      (x: { function: { name: string } }) => x.function.name === 'refine_selection'
+    ),
+    false
+  );
+});
+
+it('limits clarification to fixed questions and rejects ungrounded writes and legacy clients', async (t) => {
+  provider(
+    t,
+    [call('clarify', { topic: 'playlist', action: 'shuffle' })],
+    [call('clarify', { topic: 'send a message' })],
+    [call('save_selection', { name: 'Invented' })],
+    [call('refine_selection', { field: 'replay' })],
+    [call('clarify', { topic: 'repeat' })]
+  );
+  const plan = (hasSelection: boolean) =>
+    runPlan('that one', noSearch, signal(), async () => [], noSearch, true, false, undefined, {
+      hasSelection,
+    });
+  assert.deepEqual(await plan(false), {
+    kind: 'clarify',
+    topic: 'playlist',
+    action: 'shuffle',
+    destination: undefined,
+  });
+  assert.equal(await plan(false), null);
+  assert.equal(await plan(true), null);
+  assert.equal(await plan(false), null);
+  assert.equal(await assistantPlan('that one', noSearch, signal()), null);
+});
+
+it('answers playback context in one round without exposing labels and stops after two rounds for lookups', async (t) => {
+  const requests = provider(
+    t,
+    [call('show_context', { source: 'get_queue' })],
+    [call('list_playlists', {})],
+    [call('get_selection', {})]
+  );
+  const plan = () =>
+    runPlan(
+      'what is next',
+      noSearch,
+      signal(),
+      async () => [],
+      noSearch,
+      true,
+      true,
+      async (name) => (name === 'get_queue' ? ['Playing: private-title', '1: next-track'] : []),
+      { hasSelection: true }
+    );
+  assert.deepEqual(await plan(), {
+    kind: 'answer',
+    message: 'Playing: private-title · 1: next-track',
+  });
+  assert.equal(requests.length, 1);
+  assert.ok(!requests[0]!.includes('private-title'));
+  assert.equal(await plan(), null);
+  assert.equal(requests.length, 3);
+});
+
+it('keeps playlist intent and rejects missing actions or invented destinations', async (t) => {
+  provider(
+    t,
+    ...[
+      { action: 'queue' },
+      { action: 'shuffle', destination: 'on my laptop' },
+      { action: 'play', destination: 'on TV' },
+      {},
+    ].map((args) => [call('clarify', { topic: 'playlist', ...args })])
+  );
+  const plan = (text = 'shuffle my playlist on my laptop') =>
+    runPlan(text, noSearch, signal(), async () => [], noSearch, true, false, undefined, {
+      hasSelection: false,
+    });
+  assert.deepEqual(await plan('queue my playlist'), {
+    kind: 'clarify',
+    topic: 'playlist',
+    action: 'queue',
+    destination: undefined,
+  });
+  assert.deepEqual(await plan(), {
+    kind: 'clarify',
+    topic: 'playlist',
+    action: 'shuffle',
+    destination: 'on my laptop',
+  });
+  assert.equal(await plan(), null);
+  assert.equal(await plan(), null);
+});
+
+it('restricts a music answer to search and keeps original filters, preview and duration', async (t) => {
+  const search = call('search_music', { music: { mood: 'retro' }, play: true });
+  const requests = provider(
+    t,
+    [search],
+    [search],
+    [call('timer', { minutes: 1 })],
+    [call('search_music', { music: { mood: 'retro' }, play: true, playlist: 'oops' })]
+  );
+  const plan = (musicReply: unknown) =>
+    runPlan(
+      'retro',
+      async () => [{ id: 1 }],
+      signal(),
+      async () => [],
+      noSearch,
+      true,
+      false,
+      undefined,
+      { hasSelection: false, musicReply }
+    );
+  const filters = { language: 'hindi', limit: 6 };
+  const result = await plan({ filters, play: true, sleepMinutes: 20 });
+  assert.ok(result?.kind === 'music');
+  assert.equal(result.filters.language, 'hindi');
+  assert.equal(result.filters.mood, 'retro');
+  assert.equal(result.filters.limit, 6);
+  assert.equal(result.sleepMinutes, 20);
+  assert.equal(JSON.parse(requests[0]!).tools.length, 1);
+  const preview = await plan({ play: false });
+  assert.ok(preview?.kind === 'music' && preview.preview);
+  assert.equal(await plan({ play: true }), null);
+  assert.equal(await plan({ play: true }), null);
+  assert.equal(await plan({ play: true, filters: { playlist: 'oops' } }), null);
+  assert.equal(requests.length, 4);
+});
+
+it('distinguishes no catalog results, unsupported actions and a failed provider', async (t) => {
+  provider(t, [call('search_music', { music: { mood: 'retro' }, play: true })], []);
+  const plan = () =>
+    runPlan(
+      'something retro',
+      async () => [],
+      signal(),
+      async () => [],
+      noSearch,
+      true,
+      false,
+      undefined,
+      { hasSelection: false }
+    );
+  assert.deepEqual(await plan(), { kind: 'failure', reason: 'no_matches' });
+  assert.equal(await plan(), null);
+  t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 503 }));
+  assert.deepEqual(await plan(), { kind: 'failure', reason: 'unavailable' });
+});
+
+it('applies corrections without erasing unrelated filters or promoting a preview', async (t) => {
+  provider(
+    t,
+    [call('search_music', { music: { language: 'punjabi' }, play: true })],
+    [call('search_music', { music: { mood: 'retro' }, play: false })],
+    [call('search_music', { music: { personal: true }, play: true })]
+  );
+  const plan = (text: string, filters: object) =>
+    runPlan(
+      text,
+      async () => [{ id: 1 }],
+      signal(),
+      async () => [],
+      noSearch,
+      true,
+      false,
+      undefined,
+      { hasSelection: false, musicReply: { filters, play: true, sleepMinutes: 15 } }
+    );
+  const corrected = await plan('actually Punjabi', { language: 'hindi', mood: 'chill', limit: 7 });
+  assert.ok(corrected?.kind === 'music');
+  assert.equal(corrected.filters.language, 'punjabi');
+  assert.equal(corrected.filters.mood, 'chill');
+  assert.equal(corrected.filters.limit, 7);
+  assert.equal(corrected.sleepMinutes, 15);
+  const preview = await plan('retro, preview only', { language: 'hindi' });
+  assert.ok(preview?.kind === 'music' && preview.preview);
+  assert.equal(preview.sleepMinutes, undefined);
+  const anything = await plan('anything', {});
+  assert.ok(anything?.kind === 'music' && anything.filters.personal);
+});
+
+it('never searches for contextual references on a provider outage but retains title fallback', async (t) => {
+  provider(t);
+  t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 503 }));
+  const titles: string[] = [];
+  const plan = (text: string) =>
+    runPlan(
+      text,
+      noSearch,
+      signal(),
+      async () => [],
+      async (filters) => {
+        titles.push(filters.title ?? '');
+        return [{ id: 1 }];
+      },
+      true,
+      false,
+      undefined,
+      { hasSelection: true }
+    );
+  for (const request of ['play it', 'play these', 'play it for 10 minutes', 'play that mix']) {
+    assert.deepEqual(await plan(request), { kind: 'failure', reason: 'unavailable' });
+  }
+  assert.deepEqual(titles, []);
+  assert.equal((await plan('play Sanam Re'))?.kind, 'music');
+  assert.deepEqual(titles, ['Sanam Re']);
+});

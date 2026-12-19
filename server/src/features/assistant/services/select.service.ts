@@ -24,6 +24,7 @@ import {
 } from '../../music/services/catalog-search.service';
 import { chooseTitle, rankMix, type Rank } from './ranking.service';
 
+type CatalogSelection = Selection & { sourcePlaylistId?: number };
 type SongData = Record<string, unknown>;
 
 function hasPerformer(song: SongData, artist: string) {
@@ -63,7 +64,7 @@ export function musicSelector(
     return rank ? rank(songs, intent) : null;
   };
   return async (
-    filters: Selection,
+    filters: CatalogSelection,
     match?: 'exactArtist',
     hints: string[] = [],
     requireEveryArtist = false
@@ -131,10 +132,20 @@ export async function selectRoutine(userId: number, input: unknown) {
   };
 }
 
-async function readCatalog(userId: number | null, filters: Selection, match?: 'exactArtist') {
+async function readCatalog(
+  userId: number | null,
+  filters: CatalogSelection,
+  match?: 'exactArtist'
+) {
   const mood = filters.mood && moodByKey(filters.mood);
   // Apply catalog constraints before the popularity cutoff.
   const conditions = [`s."songData" #>> '{download_url,0,link}' IS NOT NULL`];
+  if (filters.sourcePlaylistId !== undefined)
+    conditions.push(`EXISTS (
+      SELECT 1 FROM playlist_songs ps JOIN playlists p ON p.id = ps."playlistId"
+      WHERE p.id = :sourcePlaylistId AND p."userId" = :userId
+      AND (ps."songRefId" = s.id OR (ps."songRefId" IS NULL AND ps."songId" = s."songId"))
+    )`);
   if (filters.title && filters.artists.length) {
     // The flattened artistNames column truncates credits after four entries.
     conditions.push(`EXISTS (
@@ -184,6 +195,7 @@ async function readCatalog(userId: number | null, filters: Selection, match?: 'e
         transaction,
         type: QueryTypes.SELECT,
         replacements: {
+          sourcePlaylistId: filters.sourcePlaylistId,
           primaryTheme: filters.themes?.[0],
           themes: filters.themes,
           excluded: filters.excludeThemes,
@@ -233,7 +245,7 @@ export async function roomCatalog() {
 
 export async function selectMusic(
   userId: number,
-  filters: Selection,
+  filters: CatalogSelection,
   match?: 'exactArtist',
   getProfile = () => loadProfile(userId),
   rank?: Rank,

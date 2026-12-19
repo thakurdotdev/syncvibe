@@ -47,3 +47,17 @@ it('rejects invalid, unsafe or incompatible changes', () => {
   assert.equal(liked?.personal, false);
   assert.equal(liked?.likedOnly, true);
 });
+
+it('allows the first filter on a scoped playlist and preserves it across changes', () => {
+  const initial = { artists: [], limit: 12 };
+  const hindi = { field: 'language', value: 'hindi' };
+  for (const id of [undefined, 0, -1, '2', 2.5, null])
+    assert.equal(refineSelection(initial, hindi, id), null);
+  const filtered = refineSelection(initial, hindi, 7);
+  assert.equal(filtered?.language, 'hindi');
+  assert.equal(filtered?.personal, false);
+  const next = refineSelection(filtered, { field: 'mood', value: 'retro' }, 7);
+  assert.equal(next?.language, 'hindi');
+  assert.equal(next?.mood, 'retro');
+  assert.equal(next?.limit, 12);
+});

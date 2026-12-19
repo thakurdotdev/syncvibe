@@ -192,3 +192,32 @@ it('shares one in-flight listener profile per request and never across requests'
   await Promise.all([first(), next(), other()]);
   assert.deepEqual(loads, [1, 1, 2]);
 });
+
+it('scopes refinements to the signed-in playlist before ranking and never widens an empty result', async (t) => {
+  const previous = process.env.DATABASE_URL;
+  process.env.DATABASE_URL = 'postgres://localhost/assistant_test';
+  t.after(() => {
+    if (previous === undefined) delete process.env.DATABASE_URL;
+    else process.env.DATABASE_URL = previous;
+  });
+  const { default: db } = await import('@/utils/sequelize');
+  const { musicSelector } = await import('./select.service');
+  const query = t.mock.method(db, 'query', async (sql, { replacements }) => {
+    assert.match(sql, /p.id = :sourcePlaylistId AND p."userId" = :userId/);
+    assert.match(sql, /ps."songRefId" = s.id/);
+    assert.match(sql, /s.language = :language/);
+    assert.equal(replacements.sourcePlaylistId, 77);
+    assert.equal(replacements.userId, 42);
+    assert.equal(replacements.language, 'hindi');
+    return [];
+  });
+  const select = musicSelector(42, undefined, [], async () => ({
+    listens: [],
+    dislikes: { artistIds: new Set(), songIds: new Set(), titles: new Set() },
+  }));
+  assert.deepEqual(
+    await select({ artists: [], limit: 12, language: 'hindi', sourcePlaylistId: 77 }),
+    []
+  );
+  assert.equal(query.mock.callCount(), 1);
+});
