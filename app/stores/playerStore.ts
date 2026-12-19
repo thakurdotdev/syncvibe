@@ -17,7 +17,12 @@ let isRemote: (() => boolean) | null = null;
 export const setIsRemote = (check: (() => boolean) | null) => {
   isRemote = check;
 };
-let isFetchingRecs = false;
+let pendingRecommendations: { id: string; controller: AbortController } | null = null;
+const resetRecommendations = () => {
+  pendingRecommendations?.controller.abort();
+  pendingRecommendations = null;
+  lastFetchedRecSongId = null;
+};
 
 export const checkAndFetchRecommendations = async (targetSong?: Song | null, force = false) => {
   const store = usePlayerStore.getState();
@@ -34,12 +39,12 @@ export const checkAndFetchRecommendations = async (targetSong?: Song | null, for
   const remaining = currentIndex === -1 ? 0 : playlist.length - currentIndex - 1;
 
   if (!force && (remaining > 2 || lastFetchedRecSongId === song.id)) return;
-  if (isFetchingRecs) return;
+  if (!force && pendingRecommendations?.id === song.id) return;
+  pendingRecommendations?.controller.abort();
+  const controller = new AbortController();
+  pendingRecommendations = { id: song.id, controller };
 
   try {
-    isFetchingRecs = true;
-    lastFetchedRecSongId = song.id;
-
     const headers: Record<string, string> = {
       Accept: 'application/json',
       ...(await getAuthHeaders()),
@@ -47,19 +52,39 @@ export const checkAndFetchRecommendations = async (targetSong?: Song | null, for
 
     const response = await axios.get(`${API_URL}/api/play-next/${song.id}`, {
       headers,
-      params: playNextParams(),
+      params: {
+        ...playNextParams(),
+        limit: force ? 20 : 6,
+        exclude: playlist
+          .slice(-100)
+          .map((item) => item.id)
+          .join(','),
+      },
+      signal: controller.signal,
       timeout: 10000,
     });
 
+    const latest = usePlayerStore.getState();
+    if (
+      controller.signal.aborted ||
+      latest.currentSong?.id !== store.currentSong?.id ||
+      latest.activePlayerMode === 'group' ||
+      isRemote?.() ||
+      (!force && !latest.autoFetchRecommendations)
+    )
+      return;
     if (response.data?.data?.length) {
+      lastFetchedRecSongId = song.id;
       const newRecommendations: Song[] = response.data.data.map(ensureHttpsForSongUrls);
       markRecommendations(song.id, newRecommendations);
       store.addRecommendations(newRecommendations, song.id);
     }
   } catch (err) {
-    console.error('Auto recommendation fetch error:', err);
+    if (controller.signal.aborted) return;
+    if (force) throw err;
+    console.error('Auto recommendation fetch failed');
   } finally {
-    isFetchingRecs = false;
+    if (pendingRecommendations?.controller === controller) pendingRecommendations = null;
   }
 };
 
@@ -282,6 +307,7 @@ export const usePlayerStore = create<PlayerStore>()(
       setPlaylist: (songs: Song[]) => {
         const secureSongs = songs.map(ensureHttpsForSongUrls);
         if (routed('setPlaylist', secureSongs)) return;
+        resetRecommendations();
         set({
           playlist: secureSongs,
           originalPlaylist: secureSongs,
@@ -381,7 +407,7 @@ export const usePlayerStore = create<PlayerStore>()(
       },
 
       clearQueue: () => {
-        lastFetchedRecSongId = null;
+        resetRecommendations();
         if (routed('clearQueue')) return;
         const { currentSong } = get();
         if (currentSong) {
@@ -400,7 +426,7 @@ export const usePlayerStore = create<PlayerStore>()(
       },
 
       replaceQueue: (songs: Song[], keepCurrentSong = false) => {
-        lastFetchedRecSongId = null;
+        resetRecommendations();
         const { currentSong } = get();
         const secureSongs = songs.map(ensureHttpsForSongUrls);
         if (routed('replaceQueue', secureSongs, keepCurrentSong)) return;
@@ -462,10 +488,8 @@ export const usePlayerStore = create<PlayerStore>()(
       setAutoFetchRecommendations: (value: boolean) => {
         if (routed('setAutoplay', value)) return;
         set({ autoFetchRecommendations: value });
-        if (value) {
-          lastFetchedRecSongId = null;
-          checkAndFetchRecommendations(null, true);
-        }
+        resetRecommendations();
+        if (value) checkAndFetchRecommendations();
       },
 
       setUserPlaylist: (playlists: any[]) => set({ userPlaylist: playlists }),
