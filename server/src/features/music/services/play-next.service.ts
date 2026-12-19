@@ -1,3 +1,4 @@
+import { loadIndex, audioMatch } from './play-next.audio';
 import { relatedThemes } from './themes.service';
 import { Op, QueryTypes } from 'sequelize';
 import { Song } from '@/models/index';
@@ -47,7 +48,12 @@ const LINK_SHRINKAGE = 2;
 /** Read on each call so that switching the flag and restarting takes effect cleanly. */
 const isHybridEngine = (): boolean =>
   !process.env.RECO_ENGINE || process.env.RECO_ENGINE === 'hybrid';
-const cacheKey = (songId: string): string => `${isHybridEngine() ? 'pn:h5:' : 'pn:v10:'}${songId}`;
+const audioIndex = loadIndex(process.env.PLAY_NEXT_AUDIO_INDEX);
+const neighborsFor = (id: string) => (isHybridEngine() ? audioIndex?.songs.get(id) : undefined);
+const cacheKey = (songId: string): string =>
+  neighborsFor(songId)
+    ? `pn:h5:audio1:${audioIndex?.revision}:${songId}`
+    : `${isHybridEngine() ? 'pn:h5:' : 'pn:v10:'}${songId}`;
 const cacheTtl = (): number => (isHybridEngine() ? HYBRID_CACHE_TTL : CACHE_TTL);
 const SONG_ATTRS = [
   'id',
@@ -347,6 +353,19 @@ const computeForSong = async (baseSongId: string): Promise<string[]> => {
     }
   }
 
+  const neighbors =
+    baseSong.language && baseSong.language !== 'unknown' ? neighborsFor(baseSongId) : undefined;
+  const missing = [...(neighbors?.keys() ?? [])].filter((id) => !candidateMap.has(id));
+  if (missing.length) {
+    const extra = await Song.findAll({
+      where: { songId: { [Op.in]: missing }, language: baseSong.language },
+      attributes: [...SONG_ATTRS],
+      raw: true,
+    }).catch(() => []);
+    for (const song of extra)
+      candidateMap.set(song.songId, { songRow: song as unknown as SongRow });
+  }
+
   // The same pool feeds Play Next, Daily Mix and Made for You. Lyrics can break a tie
   // only after the existing recording, language and minimum relevance checks.
   const ids = [...candidateMap.keys()];
@@ -359,22 +378,29 @@ const computeForSong = async (baseSongId: string): Promise<string[]> => {
 
   for (const { songRow, linkStrength } of candidateMap.values()) {
     const entry = buildEntry(songRow);
+    const audio = audioMatch(baseSong, entry, neighbors?.get(entry.songId));
+    const related = isRelatedToSeed(entry, baseSong, linkStrength);
     if (
       isVersionOfSeed(entry.name, baseSong.name) ||
       !hasPlausibleLength(entry, baseSong) ||
-      !isRelatedToSeed(entry, baseSong, linkStrength)
+      audio?.duplicate ||
+      (!related && !audio?.discover)
     ) {
       continue;
     }
-    const baseScore = scoreSong(entry, baseSong, linkStrength);
+    const baseScore = scoreSong(entry, baseSong, linkStrength) + (audio?.bonus ?? 0);
     if (baseScore < MIN_SCORE_THRESHOLD) continue;
-    const score = baseScore + moodFit(seedMood, moods.get(entry.songId));
+    const fit = moodFit(seedMood, moods.get(entry.songId));
+    if (audio && fit < 0 && (!related || baseScore - audio.bonus + fit < MIN_SCORE_THRESHOLD))
+      continue;
+    const score = baseScore + fit;
     if (score < MIN_SCORE_THRESHOLD) continue;
 
     scored.push({
       songId: entry.songId,
       score: score + 12 * (similarities.get(entry.songId) ?? 0),
       name: entry.name,
+      album: neighbors ? entry.albumId || entry.albumName : undefined,
       topSinger: entry.singers[0] || 'unknown',
     });
   }

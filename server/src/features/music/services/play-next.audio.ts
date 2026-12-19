@@ -1,0 +1,81 @@
+import { createHash } from 'node:crypto';
+import { readFileSync, statSync } from 'node:fs';
+import { cleanTitle, type SongEntry } from './play-next.scoring';
+
+const validId = (id: unknown): id is string =>
+  typeof id === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(id);
+
+export function parseAudioIndex(raw: string) {
+  const data = JSON.parse(raw);
+  if (
+    data?.version !== 1 ||
+    !data.songs ||
+    typeof data.songs !== 'object' ||
+    Array.isArray(data.songs) ||
+    Object.keys(data.songs).length > 1000
+  )
+    throw new Error('Invalid index');
+  const songs = new Map<string, Map<string, number>>();
+  for (const [seed, pairs] of Object.entries(data.songs)) {
+    if (!validId(seed) || !Array.isArray(pairs) || pairs.length > 30)
+      throw new Error('Invalid seed');
+    const neighbors = new Map<string, number>();
+    for (const pair of pairs) {
+      if (!Array.isArray(pair) || pair.length !== 2) throw new Error('Invalid pair');
+      const [id, score] = pair;
+      if (
+        !validId(id) ||
+        id === seed ||
+        neighbors.has(id) ||
+        !Number.isFinite(score) ||
+        score < 0.8 ||
+        score > 1
+      )
+        throw new Error('Invalid neighbor');
+      neighbors.set(id, score);
+    }
+    if (neighbors.size) songs.set(seed, neighbors);
+  }
+  return { songs, revision: createHash('sha256').update(raw).digest('hex').slice(0, 16) };
+}
+
+// Load once at startup. A missing or broken experiment must never interrupt playback.
+export function loadIndex(path?: string) {
+  if (!path) return;
+  try {
+    const stat = statSync(path);
+    if (!stat.isFile() || stat.size > 3_000_000) throw new Error('Invalid snapshot');
+    return parseAudioIndex(readFileSync(path, 'utf8'));
+  } catch {
+    console.warn('[PlayNext] Ignoring unavailable or invalid audio snapshot');
+    return;
+  }
+}
+
+const spelling = (name: string) =>
+  cleanTitle(name)
+    .replace(/[^\p{L}\p{N}]/gu, '')
+    .replace(/([aeiou])\1+/g, '$1');
+
+export function audioMatch(seed: SongEntry, song: SongEntry, similarity?: number) {
+  if (
+    !similarity ||
+    !seed.language ||
+    seed.language === 'unknown' ||
+    seed.language !== song.language
+  )
+    return;
+  const title = spelling(seed.name);
+  const duplicate =
+    similarity >= 0.97 &&
+    seed.duration > 0 &&
+    song.duration > 0 &&
+    Math.abs(seed.duration - song.duration) <= 4 &&
+    title.length >= 5 &&
+    title === spelling(song.name);
+  return {
+    duplicate,
+    discover: similarity >= 0.92 && seed.isVariant === song.isVariant,
+    bonus: Math.min(24, Math.round((similarity - 0.8) * 150)),
+  };
+}
