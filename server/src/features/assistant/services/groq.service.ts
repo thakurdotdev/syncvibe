@@ -1,3 +1,4 @@
+import { measure } from './timing';
 import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 import { moodHints } from './privacy.logic';
 import { decodeMood, moodTool, withCatalog } from './catalog.mcp';
@@ -5,25 +6,39 @@ import { decodeMood, moodTool, withCatalog } from './catalog.mcp';
 type Call = { id: string; function: { name: string; arguments: string } };
 
 type Choice = { finish_reason: string; message: { content?: string; tool_calls?: Call[] } };
-export async function complete(payload: Record<string, unknown>, signal: AbortSignal) {
+export async function complete(
+  payload: Record<string, unknown>,
+  signal: AbortSignal,
+  round?: number
+) {
   const key = process.env.GROQ_API_KEY;
   if (!key || signal.aborted) return null;
-  const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-    method: 'POST',
-    redirect: 'error',
-    signal,
-    headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      model: 'openai/gpt-oss-20b',
-      temperature: 0,
-      reasoning_effort: 'low',
-      max_completion_tokens: 384,
-      ...payload,
-    }),
-  });
-  if (!response.ok) return null;
-  const body = (await response.json()) as { choices?: Choice[] };
-  return body.choices?.[0] ?? null;
+  const done = measure('groq');
+  try {
+    const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+      method: 'POST',
+      redirect: 'error',
+      signal,
+      headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: 'openai/gpt-oss-20b',
+        temperature: 0,
+        reasoning_effort: 'low',
+        max_completion_tokens: 384,
+        ...payload,
+      }),
+    });
+    if (!response.ok) {
+      done(response.status, round);
+      return null;
+    }
+    const body = (await response.json()) as { choices?: Choice[] };
+    done(response.status, round);
+    return body.choices?.[0] ?? null;
+  } catch (error) {
+    done(signal.aborted ? 'aborted' : 'error', round);
+    throw error;
+  }
 }
 
 export async function searchWithGroq(

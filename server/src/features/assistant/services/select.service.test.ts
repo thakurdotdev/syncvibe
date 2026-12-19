@@ -176,3 +176,19 @@ it('plays Tinku Jia instead of Ye Dil Deewana even when Tinku Jiya appears in cr
   assert.equal(queries.at(-1).userId, 42);
   assert.equal(queries.at(-1).album, 'Bhakti Sagar');
 });
+
+it('shares one in-flight listener profile per request and never across requests', async () => {
+  const { requestProfile } = await import('./select.service');
+  const loads: number[] = [];
+  const load = async (userId: number) => {
+    loads.push(userId);
+    return { userId };
+  };
+  const first = requestProfile(1, load);
+  const next = requestProfile(1, load);
+  const other = requestProfile(2, load);
+  assert.deepEqual(loads, []);
+  assert.equal(first(), first());
+  await Promise.all([first(), next(), other()]);
+  assert.deepEqual(loads, [1, 1, 2]);
+});

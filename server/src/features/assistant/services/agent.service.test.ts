@@ -378,6 +378,7 @@ it('uses real MCP lookup results in the next model turn before combining search,
     ]
   );
   const reads: string[] = [];
+  const devicesStarted = Promise.withResolvers<void>();
   const result = await runPlan(
     'Play my liked Hindi music except this week on my laptop for half an hour',
     async (filters) => {
@@ -392,6 +393,8 @@ it('uses real MCP lookup results in the next model turn before combining search,
     true,
     async (name) => {
       reads.push(name);
+      if (name === 'list_devices') devicesStarted.resolve();
+      if (name === 'get_music_preferences') await devicesStarted.promise;
       return name === 'list_devices' ? ['My laptop'] : ['hindi'];
     }
   );
@@ -622,4 +625,30 @@ it('keeps explicit exclusions when the provider returns only a mood', async (t) 
     signal()
   );
   assert.equal(result?.kind, 'music');
+});
+
+it('reports provider latency and status without recording any request or response content', async (t) => {
+  const { complete } = await import('./groq.service');
+  const prior = process.env.ASSISTANT_TIMINGS;
+  t.after(() => {
+    if (prior === undefined) delete process.env.ASSISTANT_TIMINGS;
+    else process.env.ASSISTANT_TIMINGS = prior;
+  });
+  provider(t);
+  const entries: unknown[][] = [];
+  t.mock.method(console, 'info', (...args: unknown[]) => entries.push(args));
+  t.mock.method(globalThis, 'fetch', async () => new Response('private response', { status: 429 }));
+  const run = () => complete({ messages: ['private prompt'] }, signal(), 2);
+  process.env.ASSISTANT_TIMINGS = '0';
+  assert.equal(await run(), null);
+  assert.equal(entries.length, 0);
+  process.env.ASSISTANT_TIMINGS = '1';
+  assert.equal(await run(), null);
+  assert.equal(entries.length, 1);
+  const data = entries[0]![1] as { ms: number };
+  assert.ok(Number.isFinite(data.ms));
+  assert.deepEqual(entries[0], [
+    '[assistant]',
+    { stage: 'groq', round: 2, status: 429, ms: data.ms },
+  ]);
 });

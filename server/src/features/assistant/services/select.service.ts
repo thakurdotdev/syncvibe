@@ -1,3 +1,4 @@
+import { measure } from './timing';
 import { QueryTypes, type Transaction } from 'sequelize';
 import sequelize from '@/utils/sequelize';
 import { currentThemes } from '../../music/services/themes.service';
@@ -44,10 +45,18 @@ function hasPerformer(song: SongData, artist: string) {
   );
 }
 
-// Artist, title and spelling attempts share one profile, scoped to this request.
-export function musicSelector(userId: number, rank?: Rank, alternatives: readonly string[] = []) {
+// Keep ranking state separate, but share the in-flight profile across one request.
+export function requestProfile(userId: number, load = loadProfile) {
   let profile: ReturnType<typeof loadProfile> | undefined;
-  const getProfile = () => (profile ??= loadProfile(userId));
+  return () => (profile ??= load(userId));
+}
+
+export function musicSelector(
+  userId: number,
+  rank?: Rank,
+  alternatives: readonly string[] = [],
+  getProfile = requestProfile(userId)
+) {
   let hadTitleCandidates = false;
   const rankTitle: Rank = async (songs, intent) => {
     hadTitleCandidates = true;
@@ -122,7 +131,7 @@ export async function selectRoutine(userId: number, input: unknown) {
   };
 }
 
-function readCatalog(userId: number | null, filters: Selection, match?: 'exactArtist') {
+async function readCatalog(userId: number | null, filters: Selection, match?: 'exactArtist') {
   const mood = filters.mood && moodByKey(filters.mood);
   // Apply catalog constraints before the popularity cutoff.
   const conditions = [`s."songData" #>> '{download_url,0,link}' IS NOT NULL`];
@@ -192,7 +201,15 @@ function readCatalog(userId: number | null, filters: Selection, match?: 'exactAr
         },
       }
     );
-  return title ? withTrigrams(read) : read();
+  const done = measure('catalog');
+  try {
+    const rows = await (title ? withTrigrams(read) : read());
+    done('ok');
+    return rows;
+  } catch (error) {
+    done('error');
+    throw error;
+  }
 }
 
 // Anonymous discovery only sees playable public tracks. Signed-in searches follow Ask's

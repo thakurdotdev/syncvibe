@@ -1,6 +1,6 @@
 import { Playlist } from '@/models';
 import { listConversations } from '../../chat/services/conversation.service';
-import { loadProfile } from '../../music/services/listener.service';
+import type { loadProfile } from '../../music/services/listener.service';
 import { privateRequest } from './privacy.logic';
 import type { AgentContext } from './agent.tools';
 
@@ -10,9 +10,12 @@ const labels = (values: unknown) =>
   Array.isArray(values) ? values.slice(0, 20).map(label).filter(Boolean) : [];
 
 // Each request owns its own cache. Never serialize conversation objects, media URLs or account IDs.
-export function agentContext(userId: number, input: unknown): AgentContext {
+export function agentContext(
+  userId: number,
+  input: unknown,
+  getProfile: () => ReturnType<typeof loadProfile>
+): AgentContext {
   const state = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
-  let profile: ReturnType<typeof loadProfile> | undefined;
   let chats: ReturnType<typeof listConversations> | undefined;
   return async (name, args) => {
     switch (name) {
@@ -37,11 +40,11 @@ export function agentContext(userId: number, input: unknown): AgentContext {
           ).map((p) => p.name)
         );
       case 'get_music_preferences': {
-        const { taste } = await (profile ??= loadProfile(userId));
+        const { taste } = await getProfile();
         return labels([...taste.languages, ...taste.artists.map((a) => a.name)]);
       }
       case 'get_listening_history': {
-        const { listens } = await (profile ??= loadProfile(userId));
+        const { listens } = await getProfile();
         const offset =
           typeof state.offset === 'number' && Math.abs(state.offset) <= 840 ? state.offset : 0;
         const day = (time: number) => Math.floor((time - offset * 60000) / 86400000);
