@@ -32,9 +32,13 @@ export const registerConversationScreen = (): (() => void) => {
  * Opens a conversation. There is only ever one conversation screen: one already in front switches
  * to it, and one lower down (under a profile, say) is gone back to instead of pushing another.
  */
-export const openConversation = (conversationId: number): void => {
+export const openConversation = (
+  conversationId: number,
+  transition: 'push' | 'replace' = 'push'
+): void => {
   useChatStore.getState().setActive(conversationId);
   if (onScreen) return;
   if (mounted > 0) router.dismissTo('/message');
+  else if (transition === 'replace') router.replace('/message');
   else router.push('/message');
 };

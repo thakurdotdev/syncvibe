@@ -1,6 +1,7 @@
 import { HaloIcon } from '@/components/assistant/HaloIcon';
 import { useAssistantAccess } from '@/lib/assistant/access';
-import { requestVoice } from '@/lib/assistant/speech';
+import { discardVoiceRequest, requestVoice } from '@/lib/assistant/speech';
+import { voice } from '@/modules/assistant-voice';
 import { useTheme } from '@/context/ThemeContext';
 import { useUser } from '@/context/UserContext';
 import { BUTTON_PRESS_SCALE, EASE_OUT, PRESS_IN, rubberband, SPRING_SNAP } from '@/lib/motion';
@@ -9,7 +10,7 @@ import { useGroupInviteStore } from '@/stores/groupMusic/groupInviteStore';
 import { fonts, typography } from '@/theme/typography';
 import { getProfileCloudinaryUrl } from '@/utils/Cloudinary';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import {
   memo,
   useCallback,
@@ -168,14 +169,25 @@ export const HeaderOrb = memo(function HeaderOrb({
   );
 });
 
-function askByVoice() {
-  requestVoice();
-  router.push('/assistant');
-}
-
 export function HeaderAsk({ hidden = false }: { hidden?: boolean }) {
   const access = useAssistantAccess();
-  if (hidden || !access.isSuccess || !access.data.allowed) return null;
+  const userId = useUser().user?.userid;
+  const visible = !hidden && access.allowed && !!userId;
+  useFocusEffect(
+    useCallback(() => {
+      if (visible) void voice?.prepare?.().catch(() => {});
+    }, [visible])
+  );
+  if (!visible || !userId) return null;
+  function askByVoice() {
+    if (!userId || !requestVoice(userId)) return;
+    try {
+      router.push('/assistant');
+    } catch (error) {
+      discardVoiceRequest();
+      throw error;
+    }
+  }
   return (
     <PressableScale
       onPress={askByVoice}

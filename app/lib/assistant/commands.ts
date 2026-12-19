@@ -128,6 +128,23 @@ export function shouldPlay(
   return !music.preview && !autoPlaylist(text);
 }
 
+// Only tolerate filler and common transcription variants for the same playback action.
+// The top result must still be an exact command, and every competing result must agree.
+export function samePlaybackControl(primary: string, other: string) {
+  const command = localCommand(primary);
+  if (command?.kind !== 'control' || privateInput(other)) return false;
+  const normalized = other
+    .trim()
+    .toLowerCase()
+    .replace(/[.!?।]+$/, '')
+    .replace(/^(?:please |can you |could you )/, '')
+    .replace(/ please$/, '')
+    .replace(/^paws(?= music$|$)/, 'pause')
+    .replace(/^(next|previous) track$/, '$1 song');
+  const alternative = localCommand(normalized);
+  return alternative?.kind === 'control' && alternative.action === command.action;
+}
+
 // Extract only the title. Never forward alternative commands, artist names or dictation.
 function spokenTitle(text: string) {
   if (privateInput(text) || localCommand(text) !== null) return;

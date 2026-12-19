@@ -94,7 +94,11 @@ export async function updateQueue(
           : result.error
       );
     if (result.requestedCount)
-      return { message: 'Requested ' + song.name + ' for host approval.', reference: undefined };
+      return {
+        pendingApproval: true,
+        message: 'Requested ' + song.name + ' for host approval.',
+        reference: undefined,
+      };
   } else {
     const existing = state.items.find((item) => item.song.id === song.id);
     if (operation === 'append' && existing)

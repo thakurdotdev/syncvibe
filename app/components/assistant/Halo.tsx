@@ -49,8 +49,9 @@ const layers = [
   layer(require('../../assets/assistant/halo-rim-b.webp'), -9400, 2600, 1, 0.65),
 ];
 
-export type Mode = 'idle' | 'listening' | 'working' | 'playing' | 'paused' | 'error';
+export type Mode = 'success' | 'idle' | 'listening' | 'working' | 'playing' | 'paused' | 'error';
 const icons = {
+  success: 'checkmark',
   idle: 'mic-outline',
   error: 'mic-off-outline',
   paused: 'play',
