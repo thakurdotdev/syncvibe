@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 
 import { useSongRecommendationsQuery } from '@/hooks/queries/useSongQueries';
@@ -61,25 +61,31 @@ const BottomPlayer = () => {
   const setIsSheetOpen = useUiStore((s) => s.setPlayerSheetOpen);
   // Back closes the full player, and so does anything in it that opens a page.
   useBackCloses('player', isSheetOpen, () => setIsSheetOpen(false));
-  const lastFetchedForId = useRef(null);
 
   const currentIndex = playlist.findIndex((song) => song.id === currentSong?.id);
   const needsRecommendations = currentIndex === -1 || currentIndex >= playlist.length - 2;
   const shouldFetch =
     !remoteDevice &&
+    !isInGroup &&
     autoFetchRecommendations &&
     !!currentSong?.id &&
-    needsRecommendations &&
-    lastFetchedForId.current !== currentSong?.id;
+    needsRecommendations;
 
   const { data: recommendations = [], isLoading: loading } = useSongRecommendationsQuery(
     currentSong?.id,
-    { enabled: shouldFetch }
+    {
+      enabled: shouldFetch,
+      exclude: shouldFetch
+        ? playlist
+            .slice(-100)
+            .map((song) => song.id)
+            .join(',')
+        : undefined,
+    }
   );
 
   useEffect(() => {
     if (recommendations.length > 0 && shouldFetch) {
-      lastFetchedForId.current = currentSong?.id;
       addRecommendations(recommendations, currentSong?.id);
     }
   }, [recommendations, shouldFetch, currentSong?.id, addRecommendations]);

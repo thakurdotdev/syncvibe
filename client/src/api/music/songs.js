@@ -51,19 +51,22 @@ export const fetchExternalPlaylist = async (id) => {
  * What plays after a song. This session's quick skips and finished songs go along so autoplay
  * follows them.
  */
-export const fetchSongRecommendations = async (id) => {
+export const fetchSongRecommendations = async (id, { exclude, signal } = {}) => {
   try {
     const { skipped, finished } = sessionSignals();
-    const params = new URLSearchParams({ limit: '20' });
+    const params = new URLSearchParams({ limit: exclude !== undefined ? '6' : '20' });
+    if (exclude) params.set('exclude', exclude);
     if (skipped.length) params.set('skipped', skipped.join(','));
     if (finished.length) params.set('finished', finished.join(','));
     const { data } = await axios.get(`${API_URL}/api/play-next/${id}?${params}`, {
+      signal,
       withCredentials: true,
     });
     const songs = data?.data || [];
     markRecommendations(id, songs);
     return songs;
-  } catch {
+  } catch (error) {
+    if (signal) throw error;
     return [];
   }
 };
