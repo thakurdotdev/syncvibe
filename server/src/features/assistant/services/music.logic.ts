@@ -16,6 +16,7 @@ export interface Selection {
   excludeRecentDays?: number;
   playlist?: string;
   personal?: boolean;
+  mostPlayed?: boolean;
 }
 
 function validText(value: unknown): value is string {
@@ -43,6 +44,7 @@ export function validateSelection(input: unknown): Selection | null {
     excludeRecentDays,
     playlist,
     personal,
+    mostPlayed,
   } = value;
   if (!Array.isArray(artists) || artists.length > 4 || !artists.every(validText)) return null;
   if (
@@ -87,7 +89,8 @@ export function validateSelection(input: unknown): Selection | null {
   const filtered = Boolean(
     artists.length || title || album || likedOnly || mood || language || excludeRecentDays || themes
   );
-  if (personal ? filtered : !filtered) return null;
+  if (mostPlayed !== undefined && typeof mostPlayed !== 'boolean') return null;
+  if (personal || mostPlayed ? filtered : !filtered) return null;
   return {
     artists: artists.map((a) => a.trim()),
     ...(themes && { themes: [...new Set<Theme>(themes)] }),
@@ -100,7 +103,8 @@ export function validateSelection(input: unknown): Selection | null {
     limit,
     excludeRecentDays,
     playlist,
-    personal,
+    personal: mostPlayed ? undefined : personal,
+    ...(mostPlayed && { mostPlayed }),
   };
 }
 

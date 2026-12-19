@@ -3,7 +3,7 @@ import { QueryTypes, type Transaction } from 'sequelize';
 import sequelize from '@/utils/sequelize';
 import { currentThemes } from '../../music/services/themes.service';
 import { getDislikes } from '../../music/services/dislike.service';
-import { loadProfile } from '../../music/services/listener.service';
+import { loadProfile, loadSongData } from '../../music/services/listener.service';
 import { getRecommendationsForUser } from '../../music/services/recommendation.service';
 import {
   devotionalMatch,
@@ -71,7 +71,7 @@ export function musicSelector(
   ) => {
     // Don't reinterpret an ambiguous or declined title as an artist credit.
     if (match === 'exactArtist' && hadTitleCandidates) return [];
-    if (filters.title || filters.personal)
+    if (filters.title || filters.personal || filters.mostPlayed)
       return selectMusic(userId, filters, match, getProfile, rankTitle, alternatives);
     const rerank = rank && hints.length > 0;
     const limit = rerank ? Math.max(10, filters.limit) : filters.limit;
@@ -251,6 +251,32 @@ export async function selectMusic(
   rank?: Rank,
   alternatives: readonly string[] = []
 ): Promise<SongData[]> {
+  if (filters.mostPlayed) {
+    if (filters.sourcePlaylistId) return [];
+    const { listens, dislikes } = await getProfile();
+    const ranked = listens
+      .filter(
+        (item) =>
+          item.playedCount > 0 &&
+          !dislikes.songIds.has(item.songId) &&
+          !dislikes.titles.has(cleanTitle(item.name)) &&
+          !(item.artistId && dislikes.artistIds.has(item.artistId))
+      )
+      .sort(
+        (a, b) =>
+          b.playedCount - a.playedCount ||
+          new Date(b.lastPlayedAt).getTime() - new Date(a.lastPlayedAt).getTime()
+      );
+    const songs = await loadSongData(ranked.slice(0, filters.limit * 3).map((item) => item.songId));
+    return withoutBlockedArtists(songs, dislikes.artistIds)
+      .filter(
+        (song) =>
+          song.id &&
+          Array.isArray(song.download_url) &&
+          song.download_url.some((item) => item?.link)
+      )
+      .slice(0, filters.limit);
+  }
   if (filters.personal) return (await getRecommendationsForUser(userId, filters.limit)).songs;
   const [rows, profile] = await Promise.all([readCatalog(userId, filters, match), getProfile()]);
   const cutoff = Date.now() - (filters.excludeRecentDays ?? 3) * 86400000;

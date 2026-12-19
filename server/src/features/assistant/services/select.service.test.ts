@@ -221,3 +221,39 @@ it('scopes refinements to the signed-in playlist before ranking and never widens
   );
   assert.equal(query.mock.callCount(), 1);
 });
+
+it('orders real plays ahead of likes and excludes blocked and disliked songs', async (t) => {
+  const previous = process.env.DATABASE_URL;
+  process.env.DATABASE_URL = 'postgres://localhost/assistant_test';
+  t.after(() => {
+    if (previous === undefined) delete process.env.DATABASE_URL;
+    else process.env.DATABASE_URL = previous;
+  });
+  const { Song } = await import('@/models/index');
+  const { musicSelector } = await import('./select.service');
+  const tracks = ['liked', 'recent', 'favorite', 'blocked', 'disliked', 'unplayable'];
+  t.mock.method(Song, 'findAll', async () =>
+    tracks.map((songId) => ({
+      songId,
+      songData: {
+        id: songId,
+        download_url: songId === 'unplayable' ? [] : [{ link: 'audio' }],
+        artist_map: { primary_artists: [{ id: songId }] },
+      },
+    }))
+  );
+  const profile = async () => ({
+    listens: tracks.map((songId, playedCount) => ({ name: songId, songId, playedCount })),
+    dislikes: {
+      songIds: new Set(['disliked']),
+      titles: new Set(),
+      artistIds: new Set(['blocked']),
+    },
+  });
+  const select = musicSelector(1, undefined, [], profile);
+  const songs = await select({ artists: [], limit: 3, mostPlayed: true });
+  assert.deepEqual(
+    songs.map((song) => song.id),
+    ['favorite', 'recent']
+  );
+});

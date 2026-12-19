@@ -895,3 +895,24 @@ it('never searches for contextual references on a provider outage but retains ti
   assert.equal((await plan('play Sanam Re'))?.kind, 'music');
   assert.deepEqual(titles, ['Sanam Re']);
 });
+
+it('routes habitual listening to the user’s play counts in one planner round', async (t) => {
+  const requests = provider(t, [call('search_music', { music: { mostPlayed: true }, play: true })]);
+  const result = await runPlan(
+    'play what I listen mostly',
+    async (filters) => {
+      assert.equal(filters.mostPlayed, true);
+      assert.equal(filters.title, undefined);
+      return [{ id: 'repeat' }];
+    },
+    signal(),
+    async () => [],
+    noSearch,
+    true,
+    false,
+    undefined,
+    { hasSelection: false }
+  );
+  assert.ok(result?.kind === 'music' && !result.preview && result.filters.mostPlayed);
+  assert.equal(requests.length, 1);
+});
