@@ -28,7 +28,8 @@ import { Stack } from 'expo-router';
 import { ObserveRoot, useObserve } from 'expo-observe';
 import * as SplashScreen from 'expo-splash-screen';
 import { useEffect, useState } from 'react';
-import { StatusBar, StyleSheet } from 'react-native';
+import { recentSelection } from '@/lib/assistant/conversation';
+import { AppState, StatusBar, StyleSheet } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { configureReanimatedLogger, ReanimatedLogLevel } from 'react-native-reanimated';
@@ -142,6 +143,15 @@ function RootLayoutNav() {
   // first frame is the finished screen: no blank frame, no avatar or saved music popping in.
   const { restored: userRestored, user } = useUser();
   const signedIn = Boolean(user?.userid);
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'background') recentSelection.clear();
+    });
+    return () => {
+      sub.remove();
+      recentSelection.clear();
+    };
+  }, [user?.userid]);
   const queriesRestoring = useIsRestoring();
   const [onboardingKnown, setOnboardingKnown] = useState(false);
   const [timedOut, setTimedOut] = useState(false);

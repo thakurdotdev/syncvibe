@@ -6,6 +6,7 @@ import {
   isRelatedToSeed,
   isVersionOfSeed,
   rankWithDiversity,
+  moodFit,
   scoreSong,
   type SongEntry,
 } from './play-next.scoring';
@@ -134,6 +135,14 @@ describe('isRelatedToSeed', () => {
   });
 });
 
+it('uses compatible moods gently and leaves unknown labels neutral', () => {
+  assert.ok(moodFit('sad', 'sad') > moodFit('sad', 'chill'));
+  assert.ok(moodFit('party', 'workout') > 0);
+  assert.ok(moodFit('workout', 'sad') < 0);
+  assert.equal(moodFit('sad', undefined), 0);
+  assert.equal(moodFit('retro', 'chill'), 0);
+});
+
 describe('rankWithDiversity', () => {
   const item = (songId: string, score: number, topSinger: string, name = songId) => ({
     songId,
@@ -169,6 +178,13 @@ describe('rankWithDiversity', () => {
       10
     );
     assert.deepEqual(ranked, ['1', '2', '3', '4']);
+  });
+
+  it('does not pull a weak alternative ahead just to rotate artists', () => {
+    assert.deepEqual(
+      rankWithDiversity([item('a', 100, 'x'), item('b', 95, 'x'), item('c', 30, 'y')], 2),
+      ['a', 'b']
+    );
   });
 
   it('respects the limit', () => {

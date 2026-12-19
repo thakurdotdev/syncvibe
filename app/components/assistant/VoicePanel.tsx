@@ -15,6 +15,7 @@ const captions = {
   thinking: 'Working on it…',
   playback: 'Checking playback',
   saving: 'Saving playlist',
+  asking: 'One question',
   choices: 'Choose a recipient',
   choosing: 'Say a name or number',
   readback: 'Confirm message',
@@ -111,6 +112,8 @@ export function VoicePanel({
       : '';
   const prompt =
     error ||
+    assistant.question ||
+    (busy && answer) ||
     (result
       ? plan.kind === 'draft'
         ? text

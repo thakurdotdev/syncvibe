@@ -1,11 +1,11 @@
 import { relatedThemes } from './themes.service';
 import { Op, QueryTypes } from 'sequelize';
-import { Song, HistorySong } from '@/models/index';
+import { Song } from '@/models/index';
 import { cache } from '@/utils/redis';
 import sequelize from '@/utils/sequelize';
 import {
   cleanTitle,
-  dedupKey,
+  moodFit,
   hasPlausibleLength,
   hasVariantTag,
   isRelatedToSeed,
@@ -19,7 +19,7 @@ import {
 import {
   personalizePlayNext,
   steerPlayNext,
-  type PastListen,
+  recentlyPlayed,
   type Steer,
 } from './play-next.personal';
 import { loadProfile, loadSongFacts, type ListenerProfile } from './listener.service';
@@ -45,8 +45,9 @@ const MOOD_OR_GENRE_NAME =
 const LINK_SHRINKAGE = 2;
 
 /** Read on each call so that switching the flag and restarting takes effect cleanly. */
-const isHybridEngine = (): boolean => process.env.RECO_ENGINE === 'hybrid';
-const cacheKey = (songId: string): string => `${isHybridEngine() ? 'pn:h4:' : 'pn:v9:'}${songId}`;
+const isHybridEngine = (): boolean =>
+  !process.env.RECO_ENGINE || process.env.RECO_ENGINE === 'hybrid';
+const cacheKey = (songId: string): string => `${isHybridEngine() ? 'pn:h5:' : 'pn:v10:'}${songId}`;
 const cacheTtl = (): number => (isHybridEngine() ? HYBRID_CACHE_TTL : CACHE_TTL);
 const SONG_ATTRS = [
   'id',
@@ -94,7 +95,7 @@ const buildArtistILike = (name: string) => {
  * Saavn credits lyricists as "Singer, Lyricist" and lists actors in `artistNames`, so both are
  * left out: a shared lyricist or actor says little about how two songs sound.
  */
-const NOT_SINGING = ['lyricist', 'starring'];
+const NOT_SINGING = ['lyricist', 'starring', 'actor', 'composer', 'music director'];
 
 const extractSingers = (songData: Record<string, unknown>, artistNamesStr = ''): string[] => {
   const artistMap = songData?.artist_map as Record<string, unknown> | undefined;
@@ -128,9 +129,17 @@ const extractSingers = (songData: Record<string, unknown>, artistNamesStr = ''):
     .map((s) => normalize(s))
     .filter(Boolean);
 
-  return [...new Set([...primaryArtists, ...artists, subtitleSinger, ...fromStr])].filter(
-    (s) => s && s !== 'unknown' && !notSinging.has(s)
-  );
+  // Unstructured credits often include the entire film cast.
+  const structured = [...artists, ...primaryArtists];
+  return [
+    ...new Set(
+      structured.length
+        ? structured
+        : fromStr.length
+          ? fromStr
+          : subtitleSinger.split(',').map(normalize)
+    ),
+  ].filter((s) => s && s !== 'unknown' && !notSinging.has(s));
 };
 
 const extractMusicDirectors = (songData: Record<string, unknown>): string[] => {
@@ -287,12 +296,9 @@ const computeForSong = async (baseSongId: string): Promise<string[]> => {
   // listeners it mostly reflected one person's mixed taste, so party songs followed sad ones.
   const candidateMap = new Map<string, { songRow: SongRow; linkStrength?: number }>();
 
-  if (isHybridEngine()) {
-    const linked = await getLinkedCandidates(baseSongId, baseSong.language);
-    for (const { song, linkStrength } of linked) {
-      candidateMap.set(song.songId, { songRow: song, linkStrength });
-    }
-  }
+  const links = isHybridEngine()
+    ? getLinkedCandidates(baseSongId, baseSong.language)
+    : Promise.resolve([]);
 
   const singerConditions = baseSong.singers
     .filter((s) => s && s !== 'unknown')
@@ -314,6 +320,8 @@ const computeForSong = async (baseSongId: string): Promise<string[]> => {
     }
   }
 
+  for (const { song, linkStrength } of await links)
+    candidateMap.set(song.songId, { songRow: song, linkStrength });
   if (candidateMap.size < 100) {
     const mdConditions = baseSong.musicDirectors
       .filter((m) => m && m !== 'unknown')
@@ -341,10 +349,12 @@ const computeForSong = async (baseSongId: string): Promise<string[]> => {
 
   // The same pool feeds Play Next, Daily Mix and Made for You. Lyrics can break a tie
   // only after the existing recording, language and minimum relevance checks.
-  const similarities = await relatedThemes(baseSongId, [...candidateMap.keys()]).catch(
-    () => new Map<string, number>()
-  );
-  const seen = new Set<string>();
+  const ids = [...candidateMap.keys()];
+  const [similarities, moods] = await Promise.all([
+    relatedThemes(baseSongId, ids).catch(() => new Map<string, number>()),
+    songMoods([baseSongId, ...ids]),
+  ]);
+  const seedMood = moods.get(baseSongId);
   const scored: ScoredItem[] = [];
 
   for (const { songRow, linkStrength } of candidateMap.values()) {
@@ -356,11 +366,9 @@ const computeForSong = async (baseSongId: string): Promise<string[]> => {
     ) {
       continue;
     }
-    const dk = dedupKey(entry.name, entry.singers[0] || 'unknown');
-    if (seen.has(dk)) continue;
-    seen.add(dk);
-
-    const score = scoreSong(entry, baseSong, linkStrength);
+    const baseScore = scoreSong(entry, baseSong, linkStrength);
+    if (baseScore < MIN_SCORE_THRESHOLD) continue;
+    const score = baseScore + moodFit(seedMood, moods.get(entry.songId));
     if (score < MIN_SCORE_THRESHOLD) continue;
 
     scored.push({
@@ -371,32 +379,8 @@ const computeForSong = async (baseSongId: string): Promise<string[]> => {
     });
   }
 
-  scored.sort((a, b) => b.score - a.score);
+  // Deduplicate after scoring so a remix cannot hide a stronger original.
   return rankWithDiversity(scored, 100);
-};
-
-/** The listener's past plays of these songs only, keyed by songId. */
-const getPastListens = async (
-  userId: number,
-  candidates: Array<{ id: number; songId: string }>
-): Promise<Map<string, PastListen>> => {
-  const songIdByRef = new Map(candidates.map((song) => [song.id, song.songId]));
-  const rows = await HistorySong.findAll({
-    where: { userId, songRefId: { [Op.in]: [...songIdByRef.keys()] } },
-    attributes: ['songRefId', 'playedCount', 'skipCount', 'lastPlayedAt'],
-    raw: true,
-  });
-  const listens = new Map<string, PastListen>();
-  for (const row of rows) {
-    const songId = songIdByRef.get(row.songRefId);
-    if (!songId) continue;
-    listens.set(songId, {
-      lastPlayedAt: row.lastPlayedAt,
-      playedCount: row.playedCount || 0,
-      skipCount: row.skipCount || 0,
-    });
-  }
-  return listens;
 };
 
 /** Songs that fit after this one, best first, the same for every listener. */
@@ -439,41 +423,6 @@ const songDataFor = async (ids: string[]): Promise<Array<Record<string, unknown>
   return ids.map((id) => dataMap.get(id)).filter((d): d is Record<string, unknown> => !!d);
 };
 
-/** Reorders candidates by this session's skips and plays and what the listener asked for. */
-const steer = async (
-  baseSongId: string,
-  candidateIds: string[],
-  { skippedSongIds = [], finishedSongIds = [], steer: request = null }: PlayNextParams
-): Promise<string[]> => {
-  if (!request && skippedSongIds.length === 0 && finishedSongIds.length === 0) return candidateIds;
-  const [facts, moods] = await Promise.all([
-    loadSongFacts([baseSongId, ...candidateIds, ...skippedSongIds, ...finishedSongIds]),
-    request?.startsWith('mood:')
-      ? songMoods(candidateIds)
-      : Promise.resolve(new Map<string, string>()),
-  ]);
-  const singerOf = (id: string) => normalize(facts.get(id)?.artist);
-  const skippedArtists = new Map<string, number>();
-  for (const id of skippedSongIds) {
-    const singer = singerOf(id);
-    if (singer) skippedArtists.set(singer, (skippedArtists.get(singer) ?? 0) + 1);
-  }
-  const base = facts.get(baseSongId);
-  return steerPlayNext({
-    candidates: candidateIds.map((songId) => ({
-      songId,
-      singer: singerOf(songId),
-      album: normalize(facts.get(songId)?.album),
-      mood: moods.get(songId) ?? null,
-    })),
-    baseSingers: new Set(base ? [normalize(base.artist)] : []),
-    baseAlbum: normalize(base?.album),
-    skippedArtists,
-    finishedArtists: new Set(finishedSongIds.map(singerOf).filter(Boolean)),
-    steer: request,
-  });
-};
-
 /** Seeds from the parts of a listener's taste unlike this song, and songs related to them. */
 const anotherSide = async (baseSongId: string, profile: ListenerProfile): Promise<string[]> => {
   const seeds = pickSeeds(profile.listens, new Date());
@@ -509,55 +458,95 @@ export const getPlayNextSongs = async (
   params: PlayNextParams
 ): Promise<Array<Record<string, unknown>>> => {
   const { baseSongId, userId = null, limit = 20, excludeSongIds = [], steer: request } = params;
-  const cachedIds = await getRelatedSongIds(baseSongId);
-
-  const excluded = new Set(excludeSongIds);
-  let resultIds = cachedIds.filter((id) => !excluded.has(id));
-  const profile = userId ? await loadProfile(userId) : null;
-
-  if (profile && resultIds.length > 0) {
-    const candidates = await Song.findAll({
-      where: { songId: { [Op.in]: resultIds } },
-      attributes: ['id', 'songId', 'name'],
-      raw: true,
-    });
-    const nameById = new Map(candidates.map((song) => [song.songId, song.name || '']));
-    resultIds = personalizePlayNext({
-      candidates: resultIds.map((songId) => ({ songId, name: nameById.get(songId) ?? '' })),
-      history: await getPastListens(profile.userId, candidates),
-      dislikedIds: profile.dislikes.songIds,
-      blockedTitles: profile.dislikes.titles,
-      now: new Date(),
-      limit: Math.max(limit, STEER_POOL),
-    });
-  }
-
-  // "Something different" leaves this song's corner altogether: songs like another side of the
-  // listener's taste, in a different language or mood from this one.
+  const skipped = [...new Set(params.skippedSongIds)];
+  const finished = [...new Set(params.finishedSongIds)];
+  const excluded = new Set([baseSongId, ...excludeSongIds, ...skipped, ...finished]);
+  const [cachedIds, profile] = await Promise.all([
+    getRelatedSongIds(baseSongId),
+    userId ? loadProfile(userId) : null,
+  ]);
+  let ids = cachedIds.filter((id) => !excluded.has(id));
   if (request === 'different' && profile) {
     const elsewhere = await anotherSide(baseSongId, profile);
-    if (elsewhere.length > 0) {
-      resultIds = [...elsewhere.filter((id) => !excluded.has(id)), ...resultIds];
-    }
+    ids = [...new Set([...elsewhere, ...ids])].filter((id) => !excluded.has(id));
   }
-
-  resultIds = await steer(baseSongId, resultIds, params);
-
-  // Asked for a mood the related songs barely have: the mood's station fills the rest.
-  const moodKey = request?.startsWith('mood:') ? request.slice('mood:'.length) : null;
+  const moodKey = request?.startsWith('mood:') ? request.slice(5) : null;
   if (moodKey) {
-    const moods = await songMoods(resultIds);
-    const matching = resultIds.filter((id) => moods.get(id) === moodKey);
-    if (matching.length < limit) {
-      const station = await moodStation(moodKey, profile, limit);
-      const stationIds = station
-        .map((song) => String(song.id))
-        .filter((id) => id !== baseSongId && !excluded.has(id) && !matching.includes(id));
-      resultIds = [...matching, ...stationIds];
+    const moods = await songMoods(ids);
+    ids = ids.filter((id) => moods.get(id) === moodKey);
+    if (ids.length < limit) {
+      const station = await moodStation(moodKey, profile, STEER_POOL);
+      ids = [...new Set([...ids, ...station.map((song) => String(song.id))])].filter(
+        (id) => !excluded.has(id)
+      );
     }
   }
-
-  return songDataFor(resultIds.slice(0, limit));
+  if (!ids.length) return [];
+  const facts = await loadSongFacts([...new Set([baseSongId, ...ids, ...skipped, ...finished])]);
+  const singerOf = (id: string) => normalize(facts.get(id)?.artist);
+  const now = new Date();
+  const history = new Map(
+    profile?.listens.filter((row) => row.playedCount > 0).map((row) => [row.songId, row])
+  );
+  const affinity = artistWeights(profile?.listens ?? [], now);
+  for (const artist of profile?.taste.artists ?? []) affinity.set(normalize(artist.name), 1);
+  const skippedArtists = new Map<string, number>();
+  for (const id of skipped) {
+    const singer = singerOf(id);
+    if (singer) skippedArtists.set(singer, (skippedArtists.get(singer) ?? 0) + 1);
+  }
+  const seed = facts.get(baseSongId);
+  const candidates = ids.flatMap((songId) => {
+    const fact = facts.get(songId);
+    if (!fact || (seed && isVersionOfSeed(fact.name, seed.name))) return [];
+    return [{ songId, name: fact.name }];
+  });
+  const eligible = personalizePlayNext({
+    candidates,
+    history,
+    now,
+    limit: candidates.length,
+    dislikedIds: profile?.dislikes.songIds ?? new Set(),
+    blockedTitles: profile?.dislikes.titles ?? new Set(),
+  });
+  const ranked = steerPlayNext({
+    candidates: eligible.map((songId) => ({
+      songId,
+      singer: singerOf(songId),
+      album: normalize(facts.get(songId)?.album),
+      mood: moodKey,
+      affinity: affinity.get(singerOf(songId)),
+      recent: recentlyPlayed(history.get(songId), now),
+    })),
+    baseSingers: new Set([singerOf(baseSongId)].filter(Boolean)),
+    baseAlbum: normalize(seed?.album),
+    skippedArtists,
+    finishedArtists: new Set(finished.map(singerOf).filter(Boolean)),
+    steer: request ?? null,
+  });
+  // A blocked collaborator or missing stream shouldn't cost a slot.
+  const blocked = profile?.dislikes.artistIds ?? new Set<string>();
+  const result: Record<string, unknown>[] = [];
+  const titles = new Set<string>();
+  const batch = Math.max(12, limit);
+  for (let start = 0; start < ranked.length && result.length < limit; start += batch) {
+    const rows = await songDataFor(ranked.slice(start, start + batch));
+    for (const song of withoutBlockedArtists(rows, blocked)) {
+      const title = cleanTitle(String(song.name ?? song.title ?? ''));
+      if (
+        !song.id ||
+        !title ||
+        titles.has(title) ||
+        !Array.isArray(song.download_url) ||
+        !song.download_url.some((url) => url?.link)
+      )
+        continue;
+      titles.add(title);
+      result.push(song);
+      if (result.length === limit) break;
+    }
+  }
+  return result;
 };
 
 /**

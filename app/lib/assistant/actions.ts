@@ -31,6 +31,7 @@ import { openConversation } from '@/lib/chatScreen';
 
 export type Music = {
   kind: 'music';
+  sourcePlaylistId?: number;
   preview?: boolean;
   playRequested?: boolean;
   sleepMinutes?: number;
@@ -56,7 +57,12 @@ type PlayerAction = Extract<LocalCommand, { kind: 'control' | 'timer' }> | { kin
 type CreateRoom = { kind: 'create_room'; name?: string; songs: Song[] };
 type DraftCommand = Extract<LocalCommand, { kind: 'message' | 'share' }> & { direct?: boolean };
 type SavedRooms = { kind: 'saved_rooms'; rooms: Pick<SavedRoom, 'id' | 'name' | 'songCount'>[] };
-type AgentAction =
+type MusicReply = { play: boolean; filters?: Partial<Music['filters']>; sleepMinutes?: number };
+export type AgentAction =
+  | { kind: 'save_selection'; name?: string }
+  | { kind: 'clarify'; topic: 'repeat' }
+  | { kind: 'clarify'; topic: 'playlist'; action: PlaylistRequest['action']; destination?: string }
+  | ({ kind: 'clarify'; topic: 'music' } & MusicReply)
   | PlayerAdjustment
   | PlaylistEdit
   | { kind: 'answer'; message: string }
@@ -98,7 +104,8 @@ export async function prepareAgent(
   signal: AbortSignal,
   titles?: string[],
   ownerMode = false,
-  selection?: Music
+  selection?: Music,
+  musicReply?: MusicReply
 ): Promise<Plan | AgentAction | DraftCommand> {
   const room = useGroupSessionStore.getState();
   const initialRoom = room.currentGroup?.id;
@@ -109,11 +116,14 @@ export async function prepareAgent(
     {
       text,
       shareRequest: true,
-      planVersion: ownerMode ? 3 : 2,
+      planVersion: 4,
+      musicReply,
+      useOwnerContext: ownerMode,
+      hasSelection: !!selection,
       context: ownerMode ? runtimeContext(selection) : undefined,
       titleAlternatives: titles,
     },
-    { signal, timeout: ownerMode ? 22000 : 9500 }
+    { signal, timeout: ownerMode ? 10500 : 8000 }
   );
   // A multi-turn lookup can outlast the song or the queue it described.
   const latestRoom = useGroupSessionStore.getState();
@@ -143,6 +153,8 @@ export async function prepareAgent(
   )
     throw new Error('Playback changed. Try again.');
   switch (data.kind) {
+    case 'save_selection':
+    case 'clarify':
     case 'message':
     case 'share':
     case 'library':
@@ -241,12 +253,18 @@ export async function refineMusic(
   if (previous.filters.title) throw new Error('Ask for a mix first to change artists or filters.');
   const { data } = await api.post<Pick<Music, 'filters' | 'songs'>>(
     '/api/assistant/refine',
-    { filters: previous.filters, change },
+    { filters: previous.filters, change, sourcePlaylistId: previous.sourcePlaylistId },
     { signal, timeout: 9000 }
   );
   if (!data.songs.length)
     throw new Error('No matches with that change. Your previous selection is still available.');
-  return { kind: 'music', filters: data.filters, songs: data.songs, preview: previous.preview };
+  return {
+    kind: 'music',
+    sourcePlaylistId: previous.sourcePlaylistId,
+    filters: data.filters,
+    songs: data.songs,
+    preview: previous.preview,
+  };
 }
 
 export async function prepare(

@@ -1,0 +1,95 @@
+import assert from 'node:assert/strict';
+import { it } from 'node:test';
+
+it('ranks editorial matches by mood and applies listener vetoes even on a shared cache hit', async (t) => {
+  const previous = process.env.DATABASE_URL;
+  const engine = process.env.RECO_ENGINE;
+  process.env.DATABASE_URL = 'postgres://localhost/play_next_test';
+  delete process.env.RECO_ENGINE;
+  t.after(() => {
+    if (previous === undefined) delete process.env.DATABASE_URL;
+    else process.env.DATABASE_URL = previous;
+    if (engine === undefined) delete process.env.RECO_ENGINE;
+    else process.env.RECO_ENGINE = engine;
+  });
+  const { default: db } = await import('@/utils/sequelize');
+  const { cache } = await import('@/utils/redis');
+  const { Song, HistorySong, SongLike, SongDislike, ArtistDislike, MusicTaste } =
+    await import('@/models/index');
+  const { getRelatedSongIds, getPlayNextSongs } = await import('./play-next.service');
+  const track = (id: string, singer = id, name = id) => ({
+    songId: id,
+    name,
+    language: 'hindi',
+    duration: 210,
+    artistNames: singer + ', Film Star',
+    singer,
+    songData: {
+      id,
+      name,
+      artist_map: { primary_artists: [{ id: singer, name: singer }] },
+      download_url: id === 'broken' ? [] : [{ link: 'audio' }],
+    },
+  });
+  const seed = track('seed', 'voice');
+  const local = [
+    track('party', 'voice'),
+    track('actor', 'unrelated'),
+    track('mix', 'voice', 'Melody (Remix)'),
+    track('original', 'voice', 'Melody'),
+  ];
+  const linked = [
+    'match',
+    'skip',
+    'finish',
+    'queued',
+    'disliked',
+    'blocked',
+    'broken',
+    'reserve',
+  ].map((id) => track(id));
+  let pool: string[] | null = null;
+  t.mock.method(cache, 'get', async () => pool);
+  t.mock.method(cache, 'set', async (_key: string, value: string[]) => {
+    pool = value;
+    return true;
+  });
+  t.mock.method(db, 'query', async (sql: string) => {
+    if (sql.includes('AS devotional')) return [seed];
+    if (sql.includes('AS strength')) return linked.map((row) => ({ ...row, strength: '0.35' }));
+    if (sql.includes('AS mood'))
+      return ['seed', 'match', 'party'].map((songId) => ({
+        songId,
+        mood: songId === 'party' ? 'party' : 'sad',
+        lists: '2',
+      }));
+    return [];
+  });
+  t.mock.method(Song, 'findAll', async ({ limit }) =>
+    limit ? local : [seed, ...local, ...linked]
+  );
+  t.mock.method(HistorySong, 'findAll', async () => []);
+  t.mock.method(SongLike, 'findAll', async () => []);
+  t.mock.method(MusicTaste, 'findByPk', async () => null);
+  t.mock.method(ArtistDislike, 'findAll', async () => [{ artistId: 'blocked' }]);
+  t.mock.method(SongDislike, 'findAll', async () => [{ song: track('disliked') }]);
+  const related = await getRelatedSongIds('seed');
+  assert.equal(related[0], 'match');
+  assert.ok(related.includes('original'));
+  for (const id of ['mix', 'party', 'actor']) assert.ok(!related.includes(id), id);
+  const params = {
+    baseSongId: 'seed',
+    skippedSongIds: ['skip'],
+    finishedSongIds: ['finish'],
+    excludeSongIds: ['queued'],
+    limit: 3,
+  };
+  assert.deepEqual(
+    (await getPlayNextSongs({ ...params, userId: 1 })).map((s) => s.id),
+    ['match', 'reserve', 'original']
+  );
+  assert.deepEqual(
+    (await getPlayNextSongs(params)).map((s) => s.id),
+    ['match', 'disliked', 'blocked']
+  );
+});

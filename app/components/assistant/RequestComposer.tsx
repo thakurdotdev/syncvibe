@@ -57,7 +57,24 @@ export function RequestComposer({
   return (
     <KeyboardAvoidingView behavior='padding' automaticOffset style={styles.flex}>
       <ScrollView keyboardShouldPersistTaps='handled' contentContainerStyle={styles.content}>
-        {!text.trim() && (
+        {assistant.question && (
+          <View style={styles.suggestions}>
+            <Text style={[typography.bodyMd, { color: colors.foreground }]}>
+              {assistant.question}
+            </Text>
+            <PressableScale
+              accessibilityRole='button'
+              disabled={busy}
+              onPress={assistant.cancelQuestion}
+              style={styles.more}
+            >
+              <Text style={[typography.bodyMd, { color: colors.mutedForeground }]}>
+                Cancel question
+              </Text>
+            </PressableScale>
+          </View>
+        )}
+        {!assistant.question && !text.trim() && (
           <View style={styles.suggestions}>
             <Text
               accessibilityRole='header'
@@ -122,7 +139,7 @@ export function RequestComposer({
             containerStyle={styles.flex}
             inputStyle={styles.input}
             accessibilityLabel='Ask SyncVibe'
-            placeholder='Ask SyncVibe…'
+            placeholder={assistant.question ? 'Type your answer…' : 'Ask SyncVibe…'}
             maxLength={300}
             value={text}
             onChangeText={edit}

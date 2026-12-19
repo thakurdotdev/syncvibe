@@ -136,7 +136,7 @@ export const saveMix: RequestHandler = async (req, res) => {
 
 export const refine: RequestHandler = async (req, res) => {
   res.set('Cache-Control', 'private, no-store');
-  const filters = refineSelection(req.body?.filters, req.body?.change);
+  const filters = refineSelection(req.body?.filters, req.body?.change, req.body?.sourcePlaylistId);
   if (!filters) {
     res.status(422).json({ message: 'Unsupported selection change.' });
     return;
@@ -144,7 +144,7 @@ export const refine: RequestHandler = async (req, res) => {
   try {
     const select = musicSelector(req.user!.userid);
     const songs = await select(
-      filters,
+      { ...filters, sourcePlaylistId: req.body.sourcePlaylistId },
       filters.artists.length ? 'exactArtist' : undefined,
       [],
       req.body.change.field === 'artist'
@@ -192,30 +192,55 @@ export const plan: RequestHandler = async (req, res) => {
   res.once('close', () => controller.abort());
   const done = measure('plan');
   res.once('finish', () => done(res.statusCode));
-  const contextual = res.locals.ownerMode === true && req.body.planVersion === 3;
+  const interactive = req.body.planVersion === 4;
+  const contextual =
+    res.locals.ownerMode === true &&
+    (req.body.planVersion === 3 || (interactive && req.body.useOwnerContext === true));
   const signal = AbortSignal.any([
     controller.signal,
-    AbortSignal.timeout(contextual ? 20000 : 8000),
+    AbortSignal.timeout(interactive ? (contextual ? 9000 : 6500) : contextual ? 20000 : 8000),
   ]);
+  let searched = false;
   try {
     const titles = titleAlternatives(req.body.titleAlternatives);
     const getProfile = requestProfile(req.user!.userid);
+    const trackSearch =
+      (select: ReturnType<typeof musicSelector>) =>
+      (...args: Parameters<typeof select>) => {
+        searched = true;
+        return select(...args);
+      };
     const result = await assistantPlan(
       text,
-      musicSelector(req.user!.userid, catalogRanker(signal), titles, getProfile),
+      trackSearch(
+        musicSelector(
+          req.user!.userid,
+          interactive ? undefined : catalogRanker(signal),
+          titles,
+          getProfile
+        )
+      ),
       signal,
       () => listSavedRooms(req.user!.userid),
-      musicSelector(req.user!.userid, undefined, titles, getProfile),
-      req.body.planVersion === 2 || req.body.planVersion === 3,
-      res.locals.ownerMode === true,
-      contextual ? agentContext(req.user!.userid, req.body.context, getProfile) : undefined
+      trackSearch(musicSelector(req.user!.userid, undefined, titles, getProfile)),
+      interactive || req.body.planVersion === 2 || req.body.planVersion === 3,
+      interactive ? contextual : res.locals.ownerMode === true,
+      contextual ? agentContext(req.user!.userid, req.body.context, getProfile) : undefined,
+      interactive
+        ? { hasSelection: req.body.hasSelection === true, musicReply: req.body.musicReply }
+        : undefined
     );
+    if (interactive && (!result || result.kind === 'failure')) {
+      const reason = signal.aborted ? 'unavailable' : (result?.reason ?? 'unsupported');
+      res.status(reason === 'unavailable' ? 503 : 422).json({ reason, searched });
+      return;
+    }
     if (!result) {
       res.status(422).json({ message: 'No matching action or music.' });
       return;
     }
     res.json(result);
   } catch {
-    res.status(503).json({ message: 'Assistant unavailable.' });
+    res.status(503).json({ message: 'Assistant unavailable.', ...(interactive && { searched }) });
   }
 };

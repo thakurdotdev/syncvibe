@@ -18,6 +18,10 @@ export interface Candidate {
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Played this recently, a song is still fresh in mind and would only repeat. */
 const RECENT_DAYS = 3;
+export const recentlyPlayed = (listen: PastListen | undefined, now: Date) =>
+  !!listen &&
+  listen.playedCount > 0 &&
+  now.getTime() - new Date(listen.lastPlayedAt).getTime() < RECENT_DAYS * DAY_MS;
 /** One song the listener knows after every few new ones: enough to feel familiar, no more. */
 const FAMILIAR_EVERY = 5;
 
@@ -71,7 +75,7 @@ export const personalizePlayNext = ({
     }
     if (isMostlySkipped(listen)) continue;
     const playedAt = new Date(listen.lastPlayedAt).getTime();
-    if (now.getTime() - playedAt < RECENT_DAYS * DAY_MS) {
+    if (recentlyPlayed(listen, now)) {
       recent.push({ songId, lastPlayedAt: playedAt });
     } else {
       familiar.push(songId);
@@ -101,6 +105,8 @@ export interface SteerCandidate {
   singer: string;
   album: string;
   mood: string | null;
+  affinity?: number;
+  recent?: boolean;
 }
 
 /**
@@ -129,9 +135,12 @@ export const steerPlayNext = ({
   const score = (candidate: SteerCandidate, index: number): number => {
     const isBase =
       baseSingers.has(candidate.singer) || (!!baseAlbum && candidate.album === baseAlbum);
-    let value = -index;
+    // Preference may break a close tie, but cannot pull a distant match to the top.
+    let value = -index + 4 * (candidate.affinity ?? 0);
+    if (candidate.recent) value -= 2000;
     if ((skippedArtists.get(candidate.singer) ?? 0) >= 2) value -= 1000;
-    else if (finishedArtists.has(candidate.singer)) value += 3;
+    else if (!skippedArtists.has(candidate.singer) && finishedArtists.has(candidate.singer))
+      value += 3;
     if (steer === 'more' && isBase) value += 500;
     if (steer === 'different' && isBase) value -= 500;
     if (steerMood && candidate.mood === steerMood) value += 500;

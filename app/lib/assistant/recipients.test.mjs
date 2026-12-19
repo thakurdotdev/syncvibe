@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
-import { rankRecipients, reviewDraft } from './recipients.ts';
+import { playlistReply, rankRecipients, reviewDraft } from './recipients.ts';
 
 const sharma = { userid: 1, name: 'Pankaj Sharma', username: 'p_sharma' };
 const kumar = { userid: 2, name: 'Pankaj Kumar', username: 'pkumar' };
@@ -162,4 +162,31 @@ it('keeps confirmation for handles, single names, unlisted choices and song shar
     );
     assert.equal(result.action, 'review');
   }
+});
+
+it('binds spoken playlist choices to one displayed item without interpreting new commands', () => {
+  const list = [{ name: 'Road Trip' }, { name: 'Old Hindi' }, { name: 'Road Trip' }];
+  for (const reply of ['the second one', 'doosra wala', 'दूसरी', 'Old Hindi.'])
+    assert.equal(playlistReply(reply, list), 1);
+  for (const reply of [
+    'Road Trip',
+    'fourth',
+    '2 and delete it',
+    'not the second one',
+    'send hello',
+  ])
+    assert.equal(playlistReply(reply, list), -1);
+});
+
+it('requires an unambiguous choice when playlist names resemble numbers or cancellation', () => {
+  const list = ['Road Trip', 'One', '2', 'Cancel', 'No'].map((name) => ({ name }));
+  for (const reply of ['One', '2', 'cancel', 'No.']) assert.equal(playlistReply(reply, list), -1);
+  assert.equal(playlistReply('number two', list), 1);
+  assert.equal(playlistReply('the first one', list), 0);
+  assert.equal(playlistReply('one', [{ name: 'One' }]), 0);
+});
+
+it('only accepts exact names when no numbered choices have been presented', () => {
+  assert.equal(playlistReply('One', [{ name: 'One Love' }], 'name'), -1);
+  assert.equal(playlistReply('Two', [{ name: 'Two' }], 'name'), 0);
 });

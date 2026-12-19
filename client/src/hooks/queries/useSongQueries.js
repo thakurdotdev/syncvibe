@@ -61,12 +61,15 @@ export const useExternalPlaylistQuery = (id, options = {}) => {
   });
 };
 
-export const useSongRecommendationsQuery = (id, options = {}) => {
+export const useSongRecommendationsQuery = (id, { exclude, ...options } = {}) => {
+  const { user } = useProfile() ?? {};
   return useQuery({
-    queryKey: songKeys.recommendations(id),
-    queryFn: () => fetchSongRecommendations(id),
+    queryKey: [...songKeys.recommendations(id), user?.userid, exclude],
+    queryFn: ({ signal }) => fetchSongRecommendations(id, { exclude, signal }),
+    retry: 1,
+    gcTime: 0,
     enabled: !!id,
-    staleTime: 1000 * 60 * 5,
+    staleTime: 0,
     ...options,
   });
 };

@@ -252,3 +252,23 @@ export function hasRecentReply(
       Date.parse(m.createdAt) >= now - 30 * 86400000
   );
 }
+
+// A reply to a choice is scoped to the displayed list, never a fresh command.
+export function playlistReply(
+  reply: string,
+  items: readonly { name: string }[],
+  mode: 'choice' | 'name' = 'choice'
+) {
+  const value = words(reply)
+    .replace(/[.!?।]+$/, '')
+    .trim();
+  const index = mode === 'choice' ? spokenChoiceIndex(value, true) : -1;
+  if (!value || /^(cancel|stop|never mind|no|नहीं|रद्द करो)$/iu.test(value)) return -1;
+  const matches = items.flatMap((item, i) => (words(item.name) === value ? [i] : []));
+  // A name like “One” may point to a different row than its spoken number.
+  if (index >= 0) {
+    if (matches.some((match) => match !== index)) return -1;
+    return index < items.length ? index : -1;
+  }
+  return matches.length === 1 ? matches[0]! : -1;
+}

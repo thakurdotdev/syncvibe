@@ -313,6 +313,7 @@ musicRouter.get(
       }
       const limitRaw = parseInt(req.query.limit as string, 10);
       const limit = Math.min(Math.max(limitRaw || 20, 1), 50);
+      res.set('Cache-Control', 'private, no-store');
       const excludeSongIds = idList(req.query.exclude);
       const data = await getPlayNextSongs({
         baseSongId: songId,

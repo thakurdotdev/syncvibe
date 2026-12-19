@@ -103,6 +103,16 @@ describe('steerPlayNext', () => {
       ...options,
     });
 
+  it('lets taste break ties without promoting recent plays or repeatedly skipped artists', () => {
+    const list = [
+      candidate('a', 'x'),
+      candidate('b', 'y', { affinity: 1 }),
+      candidate('c', 'z', { affinity: 1, recent: true }),
+    ];
+    assert.deepEqual(steerRun(list, { finishedArtists: new Set(['z']) }), ['b', 'a', 'c']);
+    assert.equal(steerRun(list, { skippedArtists: new Map([['y', 2]]) })[0], 'a');
+  });
+
   it('keeps the order when nothing happened this session', () => {
     assert.deepEqual(steerRun([candidate('a', 'x'), candidate('b', 'y')]), ['a', 'b']);
   });

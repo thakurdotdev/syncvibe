@@ -3,7 +3,7 @@ import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useChat } from '@/context/SocketContext';
 import { findPlaylist, startPlaylist } from './playlistActions';
 import { playlistCommand, type PlaylistChoice } from './playlists';
-import { queueCommand, type QueueReference } from './queue';
+import { queueCommand } from './queue';
 import {
   destinationDevice,
   deviceCommand,
@@ -53,12 +53,16 @@ import {
   titleAlternatives,
 } from './commands';
 import {
+  pendingQuestion,
+  questionFor,
+  cancelsQuestion,
+  failedMusicSearch,
+  type PendingQuestion,
+  type Question,
   followUp,
-  recall,
+  recentSelection,
   remember,
   sameSelection,
-  selectionLifetime,
-  type SelectionMemory,
 } from './conversation';
 import * as Crypto from 'expo-crypto';
 import TrackPlayer from '@rntp/player';
@@ -66,7 +70,7 @@ import { executeSteps, parseSequence, planSteps, type MusicRun } from './sequenc
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { resolveRoutine, routineCommand } from './routines';
 import { assessSpeech, decide, type InputQuality, type Action } from './decision';
-import { exactDraftRecipient, reviewDraft, voiceSafeDraft, spokenChoiceIndex } from './recipients';
+import { playlistReply, exactDraftRecipient, reviewDraft, voiceSafeDraft } from './recipients';
 import {
   consumeVoiceRequest,
   pendingVoiceRequest,
@@ -81,7 +85,12 @@ import {
 } from './speech';
 
 // A backend or proxy error can contain the original input. Only display fixed messages.
-function requestError(status?: number) {
+function requestError(status?: number, reason?: unknown) {
+  if (status === 422 && reason === 'no_matches')
+    return 'No songs matched. Try a different title or fewer filters.';
+  if (status === 422 && reason === 'unsupported')
+    return 'I couldn’t carry out that request. Try one supported action at a time.';
+  if (status === 503) return 'The assistant is temporarily unavailable. Try again shortly.';
   switch (status) {
     case 403:
       return 'Assistant access unavailable.';
@@ -105,6 +114,7 @@ type Phase =
   | 'playback'
   | 'saving'
   | 'choices'
+  | 'asking'
   | 'choosing'
   | 'readback'
   | 'confirming'
@@ -148,27 +158,39 @@ export function useAssistant(
   const [typing, setTyping] = useState(false);
   const pending = useRef<AbortController | null>(null);
 
+  const [waiting, setWaiting] = useState<PendingQuestion>();
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setTimeout(
+      () => {
+        setWaiting(undefined);
+        setAnswer('');
+        setPlan(null);
+        setText('');
+        setError('Question expired. Ask again.');
+      },
+      Math.max(0, waiting.expires - Date.now())
+    );
+    return () => clearTimeout(timer);
+  }, [waiting]);
+
   const retry = useRef<MusicRun | null>(null);
-  const memory = useRef<SelectionMemory | null>(null);
-  const queued = useRef<QueueReference | undefined>(undefined);
-  const expiry = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   const forget = useCallback(() => {
+    setWaiting(undefined);
     retry.current = null;
-    memory.current = null;
-    queued.current = undefined;
-    if (expiry.current) clearTimeout(expiry.current);
-    expiry.current = null;
+    recentSelection.clear();
   }, []);
   function rememberMusic(music: Music, autoplay: boolean, savedAs?: string, minutes?: number) {
     forget();
-    memory.current = { ...remember(String(userId), music, autoplay, savedAs), minutes };
-    expiry.current = setTimeout(forget, selectionLifetime);
+    recentSelection.save({ ...remember(String(userId), music, autoplay, savedAs), minutes });
   }
 
   const permissionPending = useRef(false);
   const recording = useRef<VoiceSession | undefined>(undefined);
 
   const cancel = useCallback(() => {
+    setWaiting(undefined);
     voiceRequest.current = false;
     setSuccess(false);
     pending.current?.abort();
@@ -189,7 +211,7 @@ export function useAssistant(
       const incoming = pendingVoiceRequest();
       if (userId && allowed) void voice?.prepare?.().catch(() => {});
       return () => {
-        forget();
+        retry.current = null;
         cancel();
         // React can replay focus effects on mount. Leave the incoming recording intact
         // if a replacement effect takes ownership in the same turn.
@@ -199,7 +221,7 @@ export function useAssistant(
           releaseIdleVoice();
         });
       };
-    }, [cancel, userId, allowed, forget])
+    }, [cancel, userId, allowed])
   );
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => {
@@ -220,6 +242,7 @@ export function useAssistant(
     setAnswer('');
   }
   function complete(message: string) {
+    setWaiting(undefined);
     setAnswer(message);
     setPhase('done');
   }
@@ -250,7 +273,7 @@ export function useAssistant(
       if (active())
         setError(
           axios.isAxiosError(e)
-            ? requestError(e.response?.status)
+            ? requestError(e.response?.status, e.response?.data?.reason)
             : e instanceof Error
               ? e.message
               : 'Please try again.'
@@ -441,10 +464,90 @@ export function useAssistant(
     if (!active()) return;
     if (!verified || !current())
       throw new Error('Couldn’t confirm playlist playback. Check your player.');
-    const music: Music = { kind: 'music', songs, filters: { artists: [], limit: songs.length } };
+    const music: Music = {
+      kind: 'music',
+      sourcePlaylistId: id,
+      songs,
+      filters: { artists: [], limit: Math.min(50, songs.length) },
+    };
     setPlan(music);
     rememberMusic(music, true, choice.matches.find((item) => item.id === id)?.name);
     succeeded(result.message);
+  }
+
+  async function askDetail(detail: Question, question: string, active: Active, listenNow = true) {
+    const item = pendingQuestion(String(userId), detail, question);
+    setWaiting(item);
+    setText('');
+    setAnswer(question);
+    if (!listenNow) return;
+    const reply = await askOnce(
+      question,
+      active,
+      detail.kind === 'choice' ? detail.choice : undefined
+    );
+    if (!active() || !reply || !questionFor(item, String(userId))) return;
+    setWaiting(undefined);
+    return reply;
+  }
+
+  async function askOnce(question: string, active: Active, choice?: PlaylistChoice) {
+    setAnswer(question);
+    if (!voiceRequest.current || !voice || !active() || AppState.currentState !== 'active') return;
+    const session = startVoiceSession();
+    recording.current = session;
+    try {
+      setPhase('asking');
+      if (
+        !(await readBack(session, question, 'en-IN')) ||
+        !active() ||
+        AppState.currentState !== 'active'
+      )
+        return;
+      setPhase('starting');
+      const ready = () => {
+        if (active()) setPhase((current) => (current === 'starting' ? 'listening' : current));
+      };
+      if (!voice.prepare) ready();
+      const results = await listenForRequest(session, {
+        onReady: ready,
+        onPartial: ready,
+        onEndOfSpeech: () => {
+          if (active()) setPhase('finishing');
+        },
+      });
+      const reply = results?.[0]?.text.trim();
+      if (!active() || !results || !reply || privateInput(reply)) return;
+      if (followUp(reply)?.kind === 'forget') {
+        forget();
+        edit('');
+        complete('Selection cleared.');
+        return;
+      }
+      if (cancelsQuestion(reply)) {
+        setWaiting(undefined);
+        edit('');
+        complete('Canceled');
+        return;
+      }
+      const quality = assessSpeech(results, (a, b) => {
+        if (!choice) return false;
+        const index = playlistReply(a.text, choice.matches);
+        return index >= 0 && index === playlistReply(b.text, choice.matches);
+      });
+      if (decide(quality, { kind: 'request' }).mode !== 'execute') return;
+      setText(reply);
+      setAnswer('');
+      setPhase('thinking');
+      return reply;
+    } catch {
+      if (active())
+        setError(
+          choice ? 'Tap a playlist to continue.' : 'Tap the mic to try again, or type a request.'
+        );
+    } finally {
+      session.done();
+    }
   }
 
   async function execute(
@@ -452,26 +555,80 @@ export function useAssistant(
     input: InputQuality,
     active: Active,
     titles?: string[],
-    choosing?: PlaylistChoice
-  ) {
+    choosing?: PlaylistChoice,
+    repeated = false
+  ): Promise<void> {
     setPhase('thinking');
     if (!pending.current) return;
     if (privateInput(request)) throw new Error('Try a shorter request without private details.');
     const authorize = (action: Action) => decide(input, action);
     const canExecute = authorize({ kind: 'request' }).mode === 'execute';
-    const prior = recall(memory.current, String(userId));
-    const choiceIndex = choosing ? spokenChoiceIndex(request, true) : -1;
-    const dictated = localCommand(request);
+    const prior = recentSelection.read(String(userId));
+    if (!prior) retry.current = null;
+    const localFollow = followUp(request);
+    if (canExecute && localFollow?.kind === 'forget') {
+      forget();
+      succeeded('Selection cleared.');
+      return;
+    }
+    if (waiting && !repeated) {
+      const detail = questionFor(waiting, String(userId));
+      if (!detail) throw new Error('Question expired. Ask again.');
+      if (cancelsQuestion(request)) {
+        setWaiting(undefined);
+        edit('');
+        complete('Canceled');
+        return;
+      }
+      if (!canExecute) {
+        setError('I missed that. Say your answer again or type it.');
+        return;
+      }
+      if (detail.kind === 'choice') choosing = detail.choice;
+      else {
+        setWaiting(undefined);
+        if (detail.kind === 'name') {
+          if (!prior || prior !== detail.selection) throw new Error('Ask for a mix first.');
+          return reviewSelectionName(prior.music, request);
+        }
+        if (!agentEnabled) throw new Error('Assistant mode changed. Ask again.');
+        return answerDetail(detail, request);
+      }
+    }
+    if (choosing) {
+      const index = playlistReply(request, choosing.matches);
+      const item = choosing.matches[index];
+      if (!canExecute || !item || authorize({ kind: 'library', matches: 1 }).mode !== 'execute') {
+        setPlan(choosing);
+        setError('Tap a playlist or say its number.');
+        return;
+      }
+      setWaiting(undefined);
+      if (input !== 'typed') await checkAccess();
+      if (active()) return playChoice(choosing, item.id, active);
+      return;
+    }
+    const dictated = localCommand(request, true);
     // Exact local playback and timer commands are unambiguous; execute them without an LLM round-trip.
-    if (
-      canExecute &&
-      choiceIndex < 0 &&
-      (dictated?.kind === 'control' || dictated?.kind === 'timer')
-    ) {
+    if (canExecute && (dictated?.kind === 'control' || dictated?.kind === 'timer')) {
       return applyPlan(dictated, request, undefined, false);
     }
+    if (!canExecute && !repeated && !dictated && input !== 'wording') {
+      const reply = await askOnce('Could you say the full request again?', active);
+      if (reply && active()) await execute(reply, 'ordinary', active, undefined, undefined, true);
+      return;
+    }
+    // Replay is already grounded in this account's selection. Never search for a song called “it”.
+    if (canExecute && localFollow?.kind === 'replay') {
+      if (!prior) throw new Error('Ask for music first. There’s no recent selection.');
+      if (input !== 'typed') await checkAccess();
+      if (!active()) return;
+      if (recentSelection.read(String(userId)) !== prior)
+        throw new Error('Selection expired. Ask for music again.');
+      return applyPlan({ ...prior.music, preview: false }, request, localFollow.minutes, true);
+    }
     const agent =
-      agentEnabled && canExecute && choiceIndex < 0
+      agentEnabled && canExecute
         ? await prepareAgent(
             request,
             userId!,
@@ -479,9 +636,98 @@ export function useAssistant(
             titles,
             ownerMode,
             prior?.music
-          )
+          ).catch((error) => {
+            if (!active() || !axios.isAxiosError(error)) throw error;
+            const { status, data } = error.response ?? {};
+            // On provider outages, a local playlist lookup clears the previous selection itself.
+            if (
+              status === 503 &&
+              !data?.searched &&
+              !dictated &&
+              (localFollow || playlistCommand(request))
+            )
+              return undefined;
+            if (failedMusicSearch(status, data, request)) forget();
+            throw error;
+          })
         : undefined;
     if (!active()) return;
+    if (agent?.kind === 'clarify') {
+      const question =
+        agent.topic === 'music'
+          ? 'What would you like to hear? Say a song, artist or mood.'
+          : agent.topic === 'playlist'
+            ? agent.action === 'queue'
+              ? 'Which playlist should I add to the queue?'
+              : agent.action === 'shuffle'
+                ? 'Which playlist should I shuffle?'
+                : 'Which playlist should I play?'
+            : 'Could you rephrase the full request?';
+      if (
+        dictated?.kind === 'message' ||
+        dictated?.kind === 'share' ||
+        (agent.topic === 'repeat' && (repeated || input === 'typed'))
+      ) {
+        setAnswer(question);
+        return;
+      }
+      const reply =
+        agent.topic === 'repeat'
+          ? await askOnce(question, active)
+          : await askDetail(agent, question, active, !repeated && input !== 'typed');
+      if (!reply || !active()) return;
+      return answerDetail(agent, reply);
+    }
+    async function answerDetail(agent: Extract<Question, { kind: 'clarify' }>, reply: string) {
+      if (!pending.current || !active()) return;
+      if (agent.topic === 'playlist') {
+        if (localCommand(reply, true) || reply.length > 80)
+          throw new Error('Try a shorter playlist name.');
+        forget();
+        const choice = await findPlaylist(
+          { action: agent.action, destination: agent.destination, name: reply },
+          pending.current.signal
+        );
+        if (!active()) return;
+        if (choice.matches.length !== 1 || playlistReply(reply, choice.matches, 'name') !== 0) {
+          setPlan(choice);
+          setWaiting(
+            pendingQuestion(
+              String(userId),
+              { kind: 'choice', choice },
+              'Which playlist? Say or type its number.'
+            )
+          );
+          return;
+        }
+        await checkAccess();
+        return playChoice(choice, choice.matches[0]!.id, active);
+      }
+      if (agent.topic === 'music') {
+        if (localCommand(reply, true)) throw new Error('Try naming a song or artist.');
+        forget();
+        const music = await prepareAgent(
+          reply,
+          userId!,
+          pending.current.signal,
+          undefined,
+          false,
+          undefined,
+          { play: agent.play, filters: agent.filters, sleepMinutes: agent.sleepMinutes }
+        );
+        if (!active()) return;
+        if (
+          music.kind !== 'music' ||
+          music.filters.playlist ||
+          music.destination ||
+          music.sleepMinutes !== (music.preview ? undefined : agent.sleepMinutes) ||
+          (!agent.play && !music.preview)
+        )
+          throw new Error('Try naming a song or artist.');
+        return applyPlan(music, reply, music.sleepMinutes, false);
+      }
+      return execute(reply, 'ordinary', active, undefined, undefined, true);
+    }
     // Typed requests and successful planner calls have already verified assistant access.
     async function canChangeState() {
       if (!agent && input !== 'typed') await checkAccess();
@@ -534,30 +780,17 @@ export function useAssistant(
       return;
     }
     if (!canExecute) {
-      if (choosing) {
-        setPlan(choosing);
-        setError('Tap a playlist or say its number.');
-      } else {
-        setTyping(true);
-        setError('Check what I heard before continuing.');
-      }
+      setTyping(true);
+      setError('Check what I heard before continuing.');
       return;
     }
-    if (choosing) {
-      const index = choiceIndex;
-      if (index >= 0) {
-        const item = choosing.matches[index];
-        if (!item) {
-          setPlan(choosing);
-          throw new Error('Choose a number from the list.');
-        }
-        if (
-          authorize({ kind: 'library', matches: 1 }).mode === 'execute' &&
-          (await canChangeState())
-        )
-          return playChoice(choosing, item.id, active);
-        return;
-      }
+    if (agent?.kind === 'save_selection') {
+      if (!prior || recentSelection.read(String(userId)) !== prior)
+        throw new Error('Ask for a mix first.');
+      const explicit = followUp(request);
+      if (explicit?.kind === 'save' && explicit.name === agent.name && !repeated)
+        return savePrior(explicit.name);
+      return reviewSelectionName(prior.music, agent.name);
     }
     if (agent?.kind === 'answer') return complete(agent.message);
     if (agent?.kind === 'seek' || agent?.kind === 'volume') {
@@ -608,6 +841,33 @@ export function useAssistant(
         return playChoice(choice, choice.matches[0]!.id, active);
       }
       setPlan(choice);
+      if (input !== 'typed' && !repeated) {
+        const names = choice.matches.slice(0, 3).map((item) => item.name);
+        const question = names.every(
+          (n) => n.length <= 36 && !privateInput(n) && /^[\p{L}\p{N}\p{M} .'-]+$/u.test(n)
+        )
+          ? 'Which playlist? ' +
+            names.map((name, i) => i + 1 + ', ' + name).join('. ') +
+            '. Say its number.'
+          : 'Which playlist? Say a number from the screen.';
+        const reply = await askDetail({ kind: 'choice', choice }, question, active);
+        if (!reply || !active()) return;
+        const index = playlistReply(reply, choice.matches);
+        if (index < 0) {
+          setWaiting(pendingQuestion(String(userId), { kind: 'choice', choice }, question));
+          setError('Choose a playlist on screen or say “number” followed by its position.');
+          return;
+        }
+        await checkAccess();
+        return playChoice(choice, choice.matches[index]!.id, active);
+      }
+      setWaiting(
+        pendingQuestion(
+          String(userId),
+          { kind: 'choice', choice },
+          'Which playlist? Say or type its number.'
+        )
+      );
       return;
     }
     const target =
@@ -660,12 +920,12 @@ export function useAssistant(
         selection?.preview && selection.songs.length === 1 ? selection.songs[0] : undefined;
       const outcome = await updateQueue(
         queue,
-        queued.current ?? reference,
+        recentSelection.queued(String(userId)) ?? reference,
         socket,
         pending.current.signal
       );
       if (active() && outcome) {
-        queued.current = outcome.reference;
+        recentSelection.rememberQueue(String(userId), outcome.reference);
         if (outcome.pendingApproval) complete(outcome.message);
         else succeeded(outcome.message);
       }
@@ -731,7 +991,7 @@ export function useAssistant(
       throw new Error('Try a playlist name, “play it”, and one optional sleep timer.');
     if (sequence) {
       if (authorize({ kind: 'sequence' }).mode !== 'execute') return;
-      if (!sequence.description && !prior)
+      if (!sequence.description && (!prior || recentSelection.read(String(userId)) !== prior))
         throw new Error('Ask for music first. There’s no recent selection.');
       if (sequence.description) forget();
       const music = sequence.description
@@ -749,7 +1009,7 @@ export function useAssistant(
         !sequence.description
       );
     }
-    const follow = agent?.kind === 'follow' ? agent.command : followUp(request);
+    const follow = agent?.kind === 'follow' ? agent.command : localFollow;
     if (follow && authorize({ kind: 'followUp' }).mode !== 'execute') return;
     if (follow?.kind === 'forget') {
       forget();
@@ -757,14 +1017,13 @@ export function useAssistant(
       return;
     }
     if (follow?.kind === 'invalid') throw new Error('Try one music change at a time.');
-    if (follow && !prior) throw new Error('Ask for music first. There’s no recent selection.');
-    if (follow?.kind === 'needsName' && prior) {
-      setPlan(prior.music);
-      complete('Say “Save these as” followed by a playlist name.');
-      return;
-    }
-    if (follow?.kind === 'save' && prior) {
-      const { name } = follow;
+    if (follow && (!prior || recentSelection.read(String(userId)) !== prior))
+      throw new Error('Ask for music first. There’s no recent selection.');
+    if (follow?.kind === 'needsName' && prior) return reviewSelectionName(prior.music);
+    if (follow?.kind === 'save' && prior) return savePrior(follow.name);
+    async function savePrior(name: string) {
+      if (!prior || recentSelection.read(String(userId)) !== prior)
+        throw new Error('Ask for a mix first.');
       setPlan(prior.music);
       if (prior.savedAs?.toLowerCase() === name.toLowerCase()) {
         complete('Already saved as ' + prior.savedAs + '.');
@@ -790,7 +1049,7 @@ export function useAssistant(
           ? { ...prior.music, preview: false }
           : await prepare(
               command,
-              aiAvailable,
+              aiAvailable && !agentEnabled,
               userId!,
               pending.current.signal,
               agentEnabled,
@@ -798,6 +1057,25 @@ export function useAssistant(
             );
     if (!active()) return;
     return applyPlan(result, command, minutes, follow?.kind === 'replay');
+
+    async function reviewSelectionName(music: Music, proposed?: string) {
+      setPlan(music);
+      if (!prior) throw new Error('Ask for a mix first.');
+      const name =
+        proposed ??
+        (await askDetail(
+          { kind: 'name', selection: prior },
+          'What should I call this playlist?',
+          active,
+          !repeated && input !== 'typed'
+        ));
+      if (!name || !active()) return;
+      if (!prior || recentSelection.read(String(userId)) !== prior)
+        throw new Error('Ask for a mix first.');
+      if (privateInput(name) || followUp('Save these as ' + name)?.kind !== 'save')
+        throw new Error('Check the playlist name.');
+      setPlan({ ...music, preview: true, filters: { ...music.filters, playlist: name } });
+    }
 
     async function applyPlan(
       result: Plan,
@@ -826,11 +1104,6 @@ export function useAssistant(
         }
         return;
       }
-      if (
-        prior &&
-        (result.kind === 'timer' || result.kind === 'control' || result.kind === 'now_playing')
-      )
-        rememberMusic(prior.music, !prior.music.preview, prior.savedAs, prior.minutes);
       if (result.kind === 'timer') {
         const remote = remoteDeviceOf(sessionState());
         if (remote && !ownerMode) throw new Error('Sleep timers require playback on this phone.');
@@ -851,7 +1124,8 @@ export function useAssistant(
           )
             throw new Error('Couldn’t confirm the sleep timer. Check your player.');
         }
-        if (memory.current) memory.current.minutes = result.minutes || undefined;
+        const current = recentSelection.read(String(userId));
+        if (current) current.minutes = result.minutes || undefined;
         succeeded(
           result.minutes
             ? 'Sleep timer set for ' + result.minutes + ' minutes'
@@ -918,10 +1192,16 @@ export function useAssistant(
     const timing = (stage: string, at = Date.now()) => {
       if (__DEV__) console.info('[assistant]', stage, at - tappedAt, 'ms since tap');
     };
-    const choosing = plan?.kind === 'playlist_choice' ? plan : undefined;
+    const choosing =
+      waiting?.question.kind === 'choice'
+        ? waiting.question.choice
+        : plan?.kind === 'playlist_choice'
+          ? plan
+          : undefined;
     void run(
       async (active) => {
         edit('');
+        if (choosing) setPlan(choosing);
         setTyping(false);
         if (!entry?.attach && !voice?.canRecord?.()) {
           permissionPending.current = true;
@@ -975,9 +1255,10 @@ export function useAssistant(
           results,
           (a, b) => {
             if (choosing) {
-              const index = spokenChoiceIndex(a.text, true);
-              if (index >= 0) return index === spokenChoiceIndex(b.text, true);
+              const index = playlistReply(a.text, choosing.matches);
+              return index >= 0 && index === playlistReply(b.text, choosing.matches);
             }
+            if (waiting) return false;
             if (sameTimedMusic(a.text, b.text)) return true;
             const dictation = compareDictation(a.text, b.text);
             if (dictation) return dictation;
@@ -1054,6 +1335,11 @@ export function useAssistant(
     setTyping,
     run,
     rememberMusic,
+    question: waiting?.prompt,
+    cancelQuestion: () => {
+      cancel();
+      setTyping(false);
+    },
     submit: () => submitText(text),
     submitText,
     confirmChange: (review: ChangeReview) =>
@@ -1066,7 +1352,10 @@ export function useAssistant(
         }
       }),
     choosePlaylist: (choice: PlaylistChoice, id: number) =>
-      void run((active) => playChoice(choice, id, active)),
+      void run((active) => {
+        setWaiting(undefined);
+        return playChoice(choice, id, active);
+      }),
     finishListening: phase === 'listening' && voice?.stopListening ? finishListening : undefined,
     speak: () => speak(),
     cancel,
@@ -1075,7 +1364,12 @@ export function useAssistant(
     success: success && phase === 'done' && !error && !typing,
     stay: () => setSuccess(false),
     busy,
-    showReview: !!plan && (!busy || pendingReview === plan),
+    showReview:
+      !!plan &&
+      (!busy ||
+        pendingReview === plan ||
+        (plan.kind === 'playlist_choice' &&
+          ['asking', 'starting', 'listening', 'finishing'].includes(phase))),
     visible: focused && foreground,
   };
 }
