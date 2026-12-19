@@ -153,10 +153,11 @@ export const scoreSong = (candidate: SongEntry, baseSong: SongEntry, linkStrengt
   else if (candidate.albumName && candidate.albumName === baseSong.albumName) score += 50;
 
   const sharedSingers = candidate.singers.filter((s) => baseSong.singers.includes(s));
-  score += Math.min(sharedSingers.length, 3) * 35;
+  // Ensemble credits describe one recording, not independent votes for similarity.
+  if (sharedSingers.length) score += 35 + Math.min(sharedSingers.length - 1, 2) * 5;
 
   const sharedMDs = candidate.musicDirectors.filter((m) => baseSong.musicDirectors.includes(m));
-  score += Math.min(sharedMDs.length, 2) * 20;
+  if (sharedMDs.length) score += 20;
 
   const sharedLyricists = candidate.lyricists.filter((l) => baseSong.lyricists.includes(l));
   if (sharedLyricists.length > 0) score += 10;
@@ -204,10 +205,29 @@ export const rankWithDiversity = (scored: ScoredItem[], limit: number): string[]
   const result: string[] = [];
   let lastSinger: string | null = null;
   while (pool.length > 0 && result.length < limit) {
-    const differentSinger = pool.findIndex((item) => item.topSinger !== lastSinger);
+    // Avoid a large jump in relevance just to alternate artists.
+    const differentSinger = pool.findIndex(
+      (item) => item.topSinger !== lastSinger && item.score >= pool[0]!.score - 18
+    );
     const [next] = pool.splice(Math.max(differentSinger, 0), 1);
     result.push(next!.songId);
     lastSinger = next!.topSinger;
   }
   return result;
 };
+
+// Editorial labels are incomplete. Missing evidence is neutral, and overlapping
+// moods are a softer signal than a direct match.
+const energyGroups = [
+  ['chill', 'sad', 'romantic'],
+  ['party', 'workout'],
+];
+export function moodFit(seed?: string, candidate?: string) {
+  if (!seed || !candidate) return 0;
+  if (seed === candidate) return 32;
+  if (seed === 'devotional' || candidate === 'devotional') return -80;
+  const group = energyGroups.find((g) => g.includes(seed));
+  if (!group) return 0;
+  if (group.includes(candidate)) return 8;
+  return energyGroups.some((g) => g.includes(candidate)) ? -42 : 0;
+}
