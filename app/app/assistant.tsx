@@ -98,7 +98,8 @@ export default function AssistantScreen() {
     }, 'playback');
   };
   const toggle = () => {
-    if (typing) assistant.cancel();
+    if (assistant.question) assistant.edit('');
+    else if (typing) assistant.cancel();
     else assistant.edit(assistant.text);
     assistant.setTyping(!typing);
   };
@@ -256,7 +257,7 @@ export default function AssistantScreen() {
           title='Voice and privacy'
           description={[
             'Your phone may process speech online. Compatible phones switch between English and Hindi. Clear spoken messages like “Send I’ll be there soon to Chandan Thakur” can send immediately to the most recent chat with that exact full name if you’ve messaged them in the past 30 days. Uncertain messages open for review. Check the recipient and edit the text before sending.',
-            'Tap Keep open after a voice action to ask a follow-up. This screen remembers your last music selection for five minutes. Say “start over” to clear it. Leaving the screen or putting the app in the background clears it too.',
+            'Ask a follow-up by tapping the orb again. Your last music selection and queue reference stay in memory for 10 minutes, even after the orb closes. Say “start over”, background the app or sign out to clear it. The assistant may ask one follow-up and listen for your reply.',
             'Named routines keep music filters and an optional sleep timer on this phone for your account. Say “Remember this as my driving routine”, “Driving mode” or “Forget my driving routine”.',
             agent && access.data?.ownerMode
               ? 'Owner mode can share relevant music history, preferences, playlist names, chat partner names, room members, queue and device labels with Groq on request. It never shares chat history text. It can send clearly dictated messages to verified recent chats without asking first. It may read uncertain wording aloud for confirmation.'

@@ -1,4 +1,6 @@
-import type { Music } from './actions';
+import type { QueueReference } from './queue';
+import type { Music, AgentAction } from './actions';
+import type { PlaylistChoice } from './playlists';
 
 export type Refinement =
   | { field: 'artist' | 'mood' | 'language'; value: string }
@@ -105,7 +107,7 @@ export function followUp(input: string): FollowUp | null {
   return null;
 }
 
-export const selectionLifetime = 5 * 60 * 1000;
+export const selectionLifetime = 10 * 60 * 1000;
 
 export type SelectionMemory = {
   owner: string;
@@ -128,6 +130,7 @@ export function remember(
     savedAs,
     music: {
       kind: 'music',
+      sourcePlaylistId: selection.sourcePlaylistId,
       preview: !autoplay,
       songs: [...selection.songs],
       filters: {
@@ -153,4 +156,80 @@ export function sameSelection(
     songs.some((song) => song.id === currentId) &&
     songs.every((song, i) => queue[i]?.id === song.id)
   );
+}
+
+// Keep only the music selection and a scoped queue reference. Drafts, recordings and transcripts stay screen-local.
+export function createSelectionStore() {
+  let last: SelectionMemory | null = null;
+  let queued: { owner: string; ref: QueueReference } | undefined;
+  let queueExpiry: ReturnType<typeof setTimeout> | undefined;
+  function clearQueue() {
+    clearTimeout(queueExpiry);
+    queued = undefined;
+  }
+  let expiry: ReturnType<typeof setTimeout> | undefined;
+  function clear() {
+    clearQueue();
+    clearTimeout(expiry);
+    last = null;
+  }
+  return {
+    clear,
+    queued(owner: string) {
+      return queued?.owner === owner && queued.ref.expires > Date.now() ? queued.ref : undefined;
+    },
+    rememberQueue(owner: string, ref?: QueueReference) {
+      clearQueue();
+      if (!ref) return;
+      queued = { owner, ref };
+      queueExpiry = setTimeout(clearQueue, Math.max(0, ref.expires - Date.now()));
+    },
+    read: (owner: string) => recall(last, owner),
+    save(selection: SelectionMemory) {
+      clear();
+      last = selection;
+      expiry = setTimeout(
+        () => {
+          last = null;
+        },
+        Math.max(0, selection.expires - Date.now())
+      );
+    },
+  };
+}
+export const recentSelection = createSelectionStore();
+
+// A retry belongs to one open orb. Never retain transcripts or message drafts here.
+export type Question =
+  | Extract<AgentAction, { kind: 'clarify' }>
+  | { kind: 'name'; selection: SelectionMemory }
+  | { kind: 'choice'; choice: PlaylistChoice };
+export function pendingQuestion(
+  owner: string,
+  question: Question,
+  prompt: string,
+  now = Date.now()
+) {
+  return { owner, question, prompt, expires: now + 60000 };
+}
+export type PendingQuestion = ReturnType<typeof pendingQuestion>;
+export function questionFor(pending: PendingQuestion, owner: string, now = Date.now()) {
+  return pending.owner === owner && now < pending.expires ? pending.question : undefined;
+}
+export function cancelsQuestion(text: string) {
+  return /^(cancel|stop|never mind|no|नहीं|रद्द करो)[.!?।]?$/iu.test(text.trim());
+}
+export function failedMusicSearch(status: number | undefined, data: unknown, request = '') {
+  // No server metadata arrives when a new search times out on the phone.
+  if (
+    (status === undefined || status === 503 || status === 504) &&
+    !followUp(request) &&
+    /^(?:please )?(?:play|find|recommend|suggest|put on) (?!it\b|this\b|that\b|these\b|those\b|them\b|on\b|here\b|there\b)/i.test(
+      request.trim()
+    )
+  )
+    return true;
+  if (!data || typeof data !== 'object') return false;
+  const result = data as { reason?: unknown; searched?: unknown };
+  return (status === 422 && result.reason === 'no_matches') || result.searched === true;
 }
