@@ -26,6 +26,7 @@ export const artistOf = (song: { singer: string | null; artistNames: string | nu
   song.singer || (song.artistNames || '').split(',')[0]!.trim();
 
 export interface ProfileListen extends Listen {
+  totalPlayTime?: number | null;
   artistId: string | null;
 }
 
@@ -43,7 +44,14 @@ const loadListens = async (userId: number): Promise<ProfileListen[]> => {
   const [history, likes] = await Promise.all([
     HistorySong.findAll({
       where: { userId },
-      attributes: ['songRefId', 'playedCount', 'completionRate', 'skipCount', 'lastPlayedAt'],
+      attributes: [
+        'songRefId',
+        'playedCount',
+        'totalPlayTime',
+        'completionRate',
+        'skipCount',
+        'lastPlayedAt',
+      ],
       raw: true,
     }),
     SongLike.findAll({ where: { userId }, attributes: ['songRefId', 'createdAt'], raw: true }),
@@ -62,7 +70,10 @@ const loadListens = async (userId: number): Promise<ProfileListen[]> => {
 
   const toListen = (
     song: SongRow,
-    row: Pick<Listen, 'playedCount' | 'completionRate' | 'skipCount' | 'lastPlayedAt'>
+    row: Pick<
+      ProfileListen,
+      'totalPlayTime' | 'playedCount' | 'completionRate' | 'skipCount' | 'lastPlayedAt'
+    >
   ): ProfileListen => ({
     songId: song.songId,
     name: song.name || '',
@@ -79,6 +90,7 @@ const loadListens = async (userId: number): Promise<ProfileListen[]> => {
       if (!song) return [];
       return toListen(song, {
         playedCount: row.playedCount || 1,
+        totalPlayTime: row.totalPlayTime,
         completionRate: row.completionRate || 0,
         skipCount: row.skipCount || 0,
         lastPlayedAt: row.lastPlayedAt,

@@ -232,18 +232,29 @@ it('orders real plays ahead of likes and excludes blocked and disliked songs', a
   const { Song } = await import('@/models/index');
   const { musicSelector } = await import('./select.service');
   const tracks = ['liked', 'recent', 'favorite', 'blocked', 'disliked', 'unplayable'];
+  const { default: db } = await import('@/utils/sequelize');
+  t.mock.method(db, 'query', async () =>
+    tracks.map((songId) => ({ songId, mood: 'party', lists: '1' }))
+  );
   t.mock.method(Song, 'findAll', async () =>
     tracks.map((songId) => ({
       songId,
       songData: {
         id: songId,
+        language: 'hindi',
         download_url: songId === 'unplayable' ? [] : [{ link: 'audio' }],
         artist_map: { primary_artists: [{ id: songId }] },
       },
     }))
   );
   const profile = async () => ({
-    listens: tracks.map((songId, playedCount) => ({ name: songId, songId, playedCount })),
+    listens: tracks.map((songId, playedCount) => ({
+      name: songId,
+      songId,
+      playedCount: playedCount * 2,
+      totalPlayTime: playedCount * 120,
+      skipCount: 0,
+    })),
     dislikes: {
       songIds: new Set(['disliked']),
       titles: new Set(),

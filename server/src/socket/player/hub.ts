@@ -117,7 +117,7 @@ export const playbackOf = (session: PlayerSession, now = Date.now()) => {
     jumps: session.jumps,
     shuffle: Boolean(session.unshuffled),
     repeat: session.repeat,
-    autoplay: session.autoplay,
+    autoplay: session.autoplay && !session.fixedQueue,
     active: session.active,
     /** Whether the active device is connected now. Commands still reach it once it's back. */
     activeOnline: isOnline(session.userId, session.active?.deviceId),
@@ -322,6 +322,7 @@ export interface PlayerCommand {
   mode?: unknown;
   next?: boolean;
   autoplay?: boolean;
+  fixedQueue?: boolean;
   /** For autoplay songs: the item they were picked for. Stale once that one isn't playing. */
   basedOn?: string;
   /** Start on the device asking rather than on the one playing now. */
@@ -465,7 +466,12 @@ export const runCommand = async (
       const target = command.deviceId ? devicesOf(userId).get(command.deviceId) : undefined;
       if (!target) return fail('offline-device');
       if (!Array.isArray(command.songs)) return fail('invalid');
-      const change = load(session, command.songs, {}, now);
+      const change = load(
+        session,
+        command.songs,
+        { fixedQueue: command.fixedQueue, startIndex: command.startIndex },
+        now
+      );
       if (typeof change === 'string') return fail(change);
       clearSleep(userId);
       session.active = deviceInfo(target);
@@ -486,6 +492,7 @@ export const runCommand = async (
           session,
           songs,
           {
+            fixedQueue: command.fixedQueue,
             startIndex: command.startIndex,
             positionMs: command.positionMs,
             playing: command.playing,
@@ -499,7 +506,12 @@ export const runCommand = async (
       const songs = Array.isArray(command.songs) ? command.songs : [command.song];
       if (command.autoplay) {
         // Only the device playing picks songs for what's playing, so two can't both add some.
-        if (!isActive || !session.autoplay || command.basedOn !== session.currentId) {
+        if (
+          !isActive ||
+          session.fixedQueue ||
+          !session.autoplay ||
+          command.basedOn !== session.currentId
+        ) {
           return { ok: true, ignored: true };
         }
       }
