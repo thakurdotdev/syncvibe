@@ -3,64 +3,114 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>SyncVibe: listen to music together, in sync</title>
-
-    <meta
-      name="description"
-      content="Listen to the same song at the same second with your friends. Start a room, share the queue, and react together on the web or Android."
-    />
+    <meta name="author" content="Pankaj Thakur" />
+    <meta name="application-name" content="SyncVibe" />
+    <meta name="apple-mobile-web-app-title" content="SyncVibe" />
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0e0e10" media="(prefers-color-scheme: dark)" />
     <meta
       name="keywords"
-      content="SyncVibe, listen together, group music, synced music, music rooms, shared queue, listen with friends, music app"
+      content="SyncVibe, listen together, group music, synced music, music rooms, shared queue, listen with friends, SyncVibe app, syncvibe.thakur.dev"
     />
-    <meta name="author" content="Panth Thakur" />
+
+    <!-- SEO_START -->
+    <title>SyncVibe — Listen to music together, in sync</title>
+    <meta
+      name="description"
+      content="SyncVibe is a synced music app for web and Android. Start a room, share a code or QR link, manage a shared queue, and hear the same song at the same second with friends."
+    />
+    <meta
+      name="robots"
+      content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1"
+    />
+    <link rel="canonical" href="https://syncvibe.thakur.dev/" />
 
     <!-- Open Graph -->
-    <meta property="og:title" content="SyncVibe: listen to music together, in sync" />
+    <meta property="og:site_name" content="SyncVibe" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:title" content="SyncVibe — Listen to music together, in sync" />
     <meta
       property="og:description"
-      content="Listen to the same song at the same second with your friends. Start a room, share the queue, and react together on the web or Android."
+      content="SyncVibe is a synced music app for web and Android. Start a room, share a code or QR link, manage a shared queue, and hear the same song at the same second with friends."
     />
-    <meta
-      property="og:image"
-      content="https://res.cloudinary.com/dr7lkelwl/image/upload/c_thumb,h_500,w_500/f_auto/v1736541047/posts/sjzxfa31iet8ftznv2mo.webp"
-    />
-    <meta property="og:url" content="https://syncvibe.thakur.dev" />
+    <meta property="og:url" content="https://syncvibe.thakur.dev/" />
     <meta property="og:type" content="website" />
+    <meta property="og:image" content="https://syncvibe.thakur.dev/landing/room-web-dark.webp" />
+    <meta property="og:image:type" content="image/webp" />
+    <meta property="og:image:width" content="1913" />
+    <meta property="og:image:height" content="1015" />
+    <meta
+      property="og:image:alt"
+      content="A live SyncVibe room on the web showing the synced player, shared queue, reactions, and room chat"
+    />
 
-    <!-- Twitter -->
+    <!-- Twitter / X -->
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="SyncVibe: listen to music together, in sync" />
+    <meta name="twitter:site" content="@thakurdotdev" />
+    <meta name="twitter:creator" content="@thakurdotdev" />
+    <meta name="twitter:title" content="SyncVibe — Listen to music together, in sync" />
     <meta
       name="twitter:description"
-      content="Listen to the same song at the same second with your friends. Start a room, share the queue, and react together on the web or Android."
+      content="SyncVibe is a synced music app for web and Android. Start a room, share a code or QR link, manage a shared queue, and hear the same song at the same second with friends."
     />
+    <meta name="twitter:image" content="https://syncvibe.thakur.dev/landing/room-web-dark.webp" />
     <meta
-      name="twitter:image"
-      content="https://res.cloudinary.com/dr7lkelwl/image/upload/q_auto,w_1200,h_650/v1736625931/posts/zatzde5mcjetiunctkye.webp"
+      name="twitter:image:alt"
+      content="A live SyncVibe room on the web showing the synced player, shared queue, reactions, and room chat"
     />
 
-    <!-- Favicon -->
-    <link rel="icon" type="image/svg+xml" href="/favicon.ico" />
+    <!-- Schema -->
+    <script id="syncvibe-jsonld" type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "Organization",
+            "@id": "https://syncvibe.thakur.dev/#organization",
+            "name": "SyncVibe",
+            "url": "https://syncvibe.thakur.dev/",
+            "logo": {
+              "@type": "ImageObject",
+              "url": "https://syncvibe.thakur.dev/android-chrome-512x512.png",
+              "width": 512,
+              "height": 512
+            },
+            "founder": {
+              "@type": "Person",
+              "@id": "https://thakur.dev/#person",
+              "name": "Pankaj Thakur",
+              "url": "https://thakur.dev",
+              "sameAs": ["https://x.com/thakurdotdev", "https://github.com/thakurdotdev"]
+            },
+            "sameAs": [
+              "https://thakur.dev",
+              "https://x.com/thakurdotdev",
+              "https://github.com/thakurdotdev"
+            ]
+          },
+          {
+            "@type": "WebSite",
+            "@id": "https://syncvibe.thakur.dev/#website",
+            "name": "SyncVibe",
+            "alternateName": ["SyncVibe Music", "SyncVibe Listen Together"],
+            "url": "https://syncvibe.thakur.dev/",
+            "description": "SyncVibe is a synced music app for web and Android. Start a room, share a code or QR link, manage a shared queue, and hear the same song at the same second with friends.",
+            "inLanguage": "en",
+            "publisher": { "@id": "https://syncvibe.thakur.dev/#organization" },
+            "creator": { "@id": "https://thakur.dev/#person" }
+          }
+        ]
+      }
+    </script>
+    <!-- SEO_END -->
+
+    <!-- Favicon & App Icons -->
+    <link rel="icon" type="image/x-icon" href="/favicon.ico" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
     <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png" />
     <link rel="manifest" href="/site.webmanifest" />
-
-    <!-- Schema -->
-    <script type="application/ld+json">
-      {
-        "@context": "https://schema.org",
-        "@type": "WebSite",
-        "name": "SyncVibe",
-        "url": "https://syncvibe.thakur.dev",
-        "description": "Listen to the same song at the same second with your friends. Start a room, share the queue, and react together on the web or Android.",
-        "creator": {
-          "@type": "Person",
-          "name": "Panth Thakur"
-        }
-      }
-    </script>
+    <link rel="alternate" type="text/plain" href="/llms.txt" title="SyncVibe LLM Summary" />
   </head>
   <body>
     <div id="root"></div>

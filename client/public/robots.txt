@@ -1,24 +1,75 @@
 User-agent: *
-# Block authenticated routes
-Disallow: /profile
-Disallow: /user/
-Disallow: /my/posts
-Disallow: /feed
-Disallow: /post/
-Disallow: /passkey-login
-Disallow: /verify
-Disallow: /chat
-Disallow: /stories/
-Disallow: /music/
-Disallow: /post/search
-Disallow: /post/update/
-
-# Allow public pages
-Allow: /
-Allow: /login
-Allow: /register
+# Allow public pages and AI/search summaries
+Allow: /$
+Allow: /plans
+Allow: /download
+Allow: /releases
 Allow: /privacy-policy
 Allow: /terms-of-services
+Allow: /refund-policy
+Allow: /llms.txt
+Allow: /llms-full.txt
+Allow: /landing/
 
-# Sitemap location
+# Block authenticated app routes and legacy paths
+Disallow: /home
+Disallow: /rooms
+Disallow: /messages
+Disallow: /library
+Disallow: /history
+Disallow: /liked
+Disallow: /recap
+Disallow: /blend/
+Disallow: /playlist/
+Disallow: /album/
+Disallow: /artist/
+Disallow: /profile
+Disallow: /u/
+Disallow: /languages
+Disallow: /billing
+Disallow: /admin/
+Disallow: /verify
+Disallow: /forgot-password
+Disallow: /reset-password
+Disallow: /passkey-login
+Disallow: /music
+Disallow: /chat
+Disallow: /payments
+Disallow: /user/
+Disallow: /feed
+Disallow: /post
+Disallow: /my/
+Disallow: /stories/
+
+# Explicitly welcome search and AI answer crawlers for public content
+User-agent: Googlebot
+Allow: /
+
+User-agent: Bingbot
+Allow: /
+
+User-agent: OAI-SearchBot
+Allow: /
+
+User-agent: GPTBot
+Allow: /
+
+User-agent: ChatGPT-User
+Allow: /
+
+User-agent: ClaudeBot
+Allow: /
+
+User-agent: PerplexityBot
+Allow: /
+
+User-agent: Applebot
+Allow: /
+
+User-agent: Applebot-Extended
+Allow: /
+
+User-agent: Google-Extended
+Allow: /
+
 Sitemap: https://syncvibe.thakur.dev/sitemap.xml

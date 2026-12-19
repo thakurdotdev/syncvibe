@@ -23,8 +23,8 @@ const Hero = memo(() => (
 
         <motion.div {...rise(0.12)} className='lg:pb-2'>
           <p className='max-w-xl text-base leading-relaxed text-muted-foreground sm:text-lg'>
-            Start a room and your friends hear the same song at the same second, on a phone or in a
-            browser. Skip, add the next song, or react, and every screen follows.
+            Start a SyncVibe room and your friends hear the same song at the same second, on a phone
+            or in a browser. Skip, add the next song, or react, and every screen follows.
           </p>
           <CtaButtons className='mt-6' />
         </motion.div>

@@ -1,0 +1,79 @@
+# SyncVibe — Complete Factual Reference
+
+Official website: https://syncvibe.thakur.dev
+Creator: Pankaj Thakur (https://thakur.dev)
+GitHub: https://github.com/thakurdotdev
+X (Twitter): https://x.com/thakurdotdev
+Contact: info@thakur.dev
+Android package name: `com.thakurdotdev.syncvibe`
+
+## What is SyncVibe?
+
+SyncVibe is a music listening app for the web and Android that lets friends listen to the same song at the same second in a shared room. It also includes solo music streaming, playlists, listening history across devices, direct messages, and browser-based video calls.
+
+**Disambiguation:** SyncVibe (`syncvibe.thakur.dev`) is specifically the synced music streaming and group listening room platform created by Pankaj Thakur. It is unrelated to developer CLI collaboration tools, audio-to-vibration apps, team-building platforms, or marketing agencies that share the name "SyncVibe".
+
+## How SyncVibe Works
+
+1. **Start a room:** Give it a name and pick a song, or turn the song you are already playing into a room.
+2. **Bring your friends:** Invite friends who are online, send the room code, or let them scan the QR code. A browser is enough to join.
+3. **Listen together:** Every player follows the room. Pause, skip, or add the next song, and react when the chorus hits. SyncVibe continuously corrects for connection drift so nobody falls out of sync.
+
+## Core Features
+
+- Real-time synced music playback across web browsers and Android with automatic drift correction.
+- Shared room queue with drag-and-drop reordering and Autoplay when the queue runs dry.
+- Join rooms via direct invite, shareable room code, or QR code scan.
+- Host and co-host roles to control playback and manage listeners.
+- Live emoji reactions in rooms, plus room chat with GIFs and sound clips on Pro.
+- Direct messages and web-based video calls between friends.
+- Solo music streaming with trending songs, charts, new albums, playlists, and cross-device listening history.
+- Android features: background playback with the screen off, media controls in notifications, push alerts for room invites, and "Play here" device handoff.
+
+## Platforms & Availability
+
+- **Web:** Works in modern desktop and mobile browsers at https://syncvibe.thakur.dev.
+- **Android:** Universal signed APK for Android 8.0 and higher, available directly at https://syncvibe.thakur.dev/download with release notes and SHA-256 checksums at https://syncvibe.thakur.dev/releases.
+- **iPhone / iOS:** No native iPhone app yet. On an iPhone, open https://syncvibe.thakur.dev in your browser to listen and join rooms.
+
+## Plans & Pricing
+
+Room limits follow the person who created the room, so invited friends can join from a browser or Android app on any plan.
+
+| Feature | Free | Pro |
+| --- | --- | --- |
+| Price | ₹0 forever | ₹299 / year (one-time, no auto-renewal) |
+| Listeners per room | 2 | Up to 10 |
+| Songs in room queue | 3 | Up to 50 |
+| Synced playback & reactions | Yes | Yes |
+| Solo streaming & playlists | Yes | Yes |
+| Room chat, GIFs & sound clips | — | Yes |
+| Pro badge & priority support | — | Yes |
+
+Payments are processed securely via Razorpay. SyncVibe does not store payment card details. All purchases are final and non-refundable; duplicate charges reported within 7 days are investigated and refunded for the duplicate charge only.
+
+## Frequently Asked Questions
+
+### What is SyncVibe?
+SyncVibe is a music listening app for the web and Android that lets friends listen to the same song at the same second in a shared room. It also includes solo music streaming, playlists, listening history, direct messages, and web video calls. Built by Pankaj Thakur, it is hosted at syncvibe.thakur.dev.
+
+### How does listening together work?
+Everyone in a room follows the same player. When someone plays, pauses, skips, or moves through a song, every other device follows, and SyncVibe keeps correcting for each connection so nobody drifts.
+
+### Do my friends need the app or a Pro plan?
+No. They can join from a browser or the Android app, on any plan. Room limits come from the plan of the person who created the room.
+
+### Is there an iPhone app?
+Not yet. On an iPhone, open SyncVibe in your browser to listen and join rooms.
+
+### What does Pro add?
+Rooms with up to 10 listeners and 50 queued songs, room chat with GIFs and sound clips, a Pro badge, and priority support. It costs ₹299 a year.
+
+### Can I use SyncVibe on my own?
+Yes. Stream music, build playlists, and pick up from your history without ever opening a room.
+
+## Legal & Policies
+
+- Privacy Policy (updated February 15, 2026): https://syncvibe.thakur.dev/privacy-policy
+- Terms of Service (updated February 15, 2026, governed by the laws of India, minimum age 13): https://syncvibe.thakur.dev/terms-of-services
+- Refund & Cancellation Policy (updated February 15, 2026): https://syncvibe.thakur.dev/refund-policy

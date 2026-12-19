@@ -1,6 +1,9 @@
+import { useEffect } from 'react';
+
 const TermsOfService = () => {
-  document.title = 'Terms of Service - SyncVibe';
-  window.scrollTo(0, 0);
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, []);
 
   return (
     <div className='py-10'>

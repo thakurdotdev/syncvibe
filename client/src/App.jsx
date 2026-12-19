@@ -10,6 +10,7 @@ import { GroupMusicProvider } from './Context/GroupMusicContext';
 import { PlayerProvider } from './Context/PlayerContext';
 import { ThemeProvider } from './Context/ThemeProvider';
 import { ProtectedRoutes, PublicRoutes, privateRoutes, publicRoutes } from './Routes';
+import SeoManager from './components/SeoManager';
 import { setQueryClient } from './stores/uploadStore';
 
 const queryClient = new QueryClient();
@@ -37,6 +38,7 @@ function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <Router>
+        <SeoManager />
         <ThemeProvider defaultTheme='dark' storageKey='vite-ui-theme'>
           <TooltipProvider delayDuration={200}>
             <ContextProvider>
