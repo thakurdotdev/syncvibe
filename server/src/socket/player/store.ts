@@ -29,6 +29,7 @@ export const serializeCore = (session: PlayerSession): string =>
     timeline: session.timeline,
     repeat: session.repeat,
     autoplay: session.autoplay,
+    fixedQueue: session.fixedQueue === true,
     active: session.active,
     revs: session.revs,
     jumps: session.jumps,
@@ -59,6 +60,7 @@ export const deserializeSession = (
     timeline: currentId && stored.timeline ? stored.timeline : { ...STOPPED },
     repeat: stored.repeat === 'all' || stored.repeat === 'one' ? stored.repeat : 'off',
     autoplay: stored.autoplay !== false,
+    fixedQueue: stored.fixedQueue === true,
     active: stored.active ?? null,
     revs: {
       playback: Number(stored.revs?.playback) || 1,

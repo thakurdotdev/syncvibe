@@ -40,6 +40,8 @@ export interface PlayerSession {
   timeline: Timeline;
   repeat: RepeatMode;
   autoplay: boolean;
+  /** Keep this selection intact without overwriting the listener’s autoplay preference. */
+  fixedQueue?: boolean;
   /** The device that plays. Null when nothing is playing anywhere. */
   active: DeviceInfo | null;
   revs: { playback: number; queue: number };
@@ -245,6 +247,7 @@ const makeRoom = (session: PlayerSession, needed: number): string[] => {
 };
 
 export interface LoadOptions {
+  fixedQueue?: boolean;
   startIndex?: number;
   positionMs?: number;
   playing?: boolean;
@@ -279,6 +282,7 @@ export const load = (
   } else {
     session.items = items;
   }
+  session.fixedQueue = options.fixedQueue === true;
   session.currentId = start.id;
   const positionMs = Math.max(0, Number(options.positionMs) || 0);
   session.timeline =
@@ -391,7 +395,8 @@ export const setRepeat = (session: PlayerSession, mode: unknown): Change | Playe
 };
 
 export const setAutoplay = (session: PlayerSession, enabled: boolean): Change => {
-  if (session.autoplay === enabled) return NOTHING;
+  if (!session.fixedQueue && session.autoplay === enabled) return NOTHING;
+  session.fixedQueue = false;
   session.autoplay = enabled;
   return PLAYBACK;
 };

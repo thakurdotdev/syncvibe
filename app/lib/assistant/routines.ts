@@ -100,7 +100,9 @@ export function recipe(name: string, filters: Music['filters'], minutes?: number
     [filters.title, filters.album, filters.mood, filters.language].some(
       (v) => v !== undefined && (typeof v !== 'string' || !v.trim() || v.length > 80)
     ) ||
-    [filters.personal, filters.likedOnly].some((v) => v !== undefined && typeof v !== 'boolean') ||
+    [filters.personal, filters.likedOnly, filters.mostPlayed].some(
+      (v) => v !== undefined && typeof v !== 'boolean'
+    ) ||
     (filters.excludeRecentDays !== undefined &&
       (!Number.isInteger(filters.excludeRecentDays) ||
         filters.excludeRecentDays < 1 ||
@@ -126,6 +128,7 @@ export function recipe(name: string, filters: Music['filters'], minutes?: number
       limit,
       excludeRecentDays,
       personal,
+      ...(filters.mostPlayed && { mostPlayed: true }),
       likedOnly,
     },
   };
@@ -172,7 +175,7 @@ export async function resolveRoutine(
     if (command.kind === 'describe') {
       const f = routine.filters;
       const details = [
-        f.personal ? 'Personal recommendations' : f.mood,
+        f.mostPlayed ? 'Most played' : f.personal ? 'Personal recommendations' : f.mood,
         f.themes?.join(', '),
         f.excludeThemes ? 'Without ' + f.excludeThemes.join(', ') : null,
         f.language,
@@ -186,7 +189,7 @@ export async function resolveRoutine(
       ].filter(Boolean);
       return { message: routine.name + ' · ' + details.join(' · ') };
     }
-    if (command.language && routine.filters.personal)
+    if (command.language && (routine.filters.personal || routine.filters.mostPlayed))
       throw new Error('Use a language with Gym or Night mode.');
     return {
       routine: recipe(

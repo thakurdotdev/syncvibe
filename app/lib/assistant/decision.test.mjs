@@ -41,11 +41,10 @@ it('only exempts matching title variants, even with a third candidate', () => {
 });
 const quick = { kind: 'quickMessage', familiar: true, verified: true };
 const draft = { kind: 'draft', multiple: false, voiceSafe: true, exact: false };
-const music = { kind: 'music', autoplay: true };
+const music = { kind: 'music', autoplay: true, playbackOnly: false };
 const direct = [
   'device',
   'queue',
-  'request',
   'control',
   'timer',
   'now_playing',
@@ -188,4 +187,21 @@ it('accepts only harmless variants of the same exact playback control', () => {
   }
   assert.equal(assess('Paws', 'Pause'), 'conflict');
   assert.equal(assess('sleep timer 5 minutes', 'sleep timer 50 minutes'), 'conflict');
+});
+
+it('plays resolved music despite Android uncertainty without authorizing extra actions', () => {
+  const text = 'play Achi Lagti Ho';
+  for (const results of [
+    [{ text, confidence: 0.3 }],
+    [{ text }, { text: 'play अच्छी लगती हो' }],
+    [{ text }, { text: text + '?' }],
+  ]) {
+    const input = assessSpeech(results, (a, b) => titleAlternatives([a, b]).length > 0, text);
+    assert.ok(input === 'weak' || input === 'conflict');
+    const play = { ...music, playbackOnly: true };
+    assert.equal(decide(input, play).mode, 'execute');
+    assert.equal(decide(input, { ...play, autoplay: false }).mode, 'review');
+    assert.equal(decide(input, music).mode, 'clarify');
+    assert.equal(decide(input, quick).mode, 'clarify');
+  }
 });

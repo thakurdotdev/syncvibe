@@ -327,3 +327,29 @@ test('a cancelled or superseded sleep timer cannot pause new playback', async ()
     assert.ok(last('player:playback').timeline.playing, action);
   }
 });
+
+test('a fixed mix rejects autoplay additions until the next queue or explicit opt-in', async () => {
+  const { io, last } = setup();
+  await deviceHello(io, USER, { device: PHONE, socketId: 's-phone' });
+  const command = (data: Parameters<typeof runCommand>[3]) => runCommand(io, USER, PHONE, data);
+  const fixed = { type: 'load', songs: [song('one')], fixedQueue: true };
+  await command(fixed);
+  const playback = () => last('player:playback');
+  assert.equal(playback().autoplay, false);
+  const added = await command({
+    type: 'add',
+    autoplay: true,
+    basedOn: playback().itemId,
+    songs: [song('unrelated')],
+  });
+  assert.deepEqual(added, { ok: true, ignored: true });
+  await command({ type: 'load', songs: [song('two')] });
+  assert.equal(playback().autoplay, true);
+  await command(fixed);
+  await command({ type: 'autoplay', enabled: true });
+  assert.equal(playback().autoplay, true);
+  await command({ type: 'autoplay', enabled: false });
+  await command(fixed);
+  await command({ type: 'load', songs: [song('three')] });
+  assert.equal(playback().autoplay, false);
+});

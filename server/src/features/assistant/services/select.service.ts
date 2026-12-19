@@ -3,7 +3,7 @@ import { QueryTypes, type Transaction } from 'sequelize';
 import sequelize from '@/utils/sequelize';
 import { currentThemes } from '../../music/services/themes.service';
 import { getDislikes } from '../../music/services/dislike.service';
-import { loadProfile } from '../../music/services/listener.service';
+import { loadProfile, loadSongData } from '../../music/services/listener.service';
 import { getRecommendationsForUser } from '../../music/services/recommendation.service';
 import {
   devotionalMatch,
@@ -14,6 +14,8 @@ import {
 import { normalize, cleanTitle } from '../../music/services/play-next.scoring';
 import { artistIdsOf, withoutBlockedArtists } from '../../music/services/artist-block.logic';
 import { engagement, artistWeights } from '../../music/services/recommendation.scoring';
+import { songMoods } from '../../music/services/mood.service';
+import { listeningMix, meaningfulPlays } from './listening-mix.logic';
 import { interleave } from './mix.logic';
 import { validateSelection, type Selection } from './music.logic';
 import { privateRequest } from './privacy.logic';
@@ -71,7 +73,7 @@ export function musicSelector(
   ) => {
     // Don't reinterpret an ambiguous or declined title as an artist credit.
     if (match === 'exactArtist' && hadTitleCandidates) return [];
-    if (filters.title || filters.personal)
+    if (filters.title || filters.personal || filters.mostPlayed)
       return selectMusic(userId, filters, match, getProfile, rankTitle, alternatives);
     const rerank = rank && hints.length > 0;
     const limit = rerank ? Math.max(10, filters.limit) : filters.limit;
@@ -251,7 +253,34 @@ export async function selectMusic(
   rank?: Rank,
   alternatives: readonly string[] = []
 ): Promise<SongData[]> {
-  if (filters.personal) return (await getRecommendationsForUser(userId, filters.limit)).songs;
+  if (filters.mostPlayed || filters.personal) {
+    if (filters.sourcePlaylistId) return [];
+    const { listens, dislikes } = await getProfile();
+    const ranked = listens
+      .filter(
+        (item) =>
+          !dislikes.songIds.has(item.songId) &&
+          !dislikes.titles.has(cleanTitle(item.name)) &&
+          !(item.artistId && dislikes.artistIds.has(item.artistId))
+      )
+      .map((item) => ({ item, plays: meaningfulPlays(item) }))
+      .filter(({ plays }) => plays > 0)
+      .sort(
+        (a, b) =>
+          b.plays - a.plays ||
+          new Date(b.item.lastPlayedAt).getTime() - new Date(a.item.lastPlayedAt).getTime()
+      );
+    const weights = new Map(ranked.map(({ item, plays }) => [item.songId, plays]));
+    const pool = filters.mostPlayed
+      ? await loadSongData(ranked.slice(0, 150).map(({ item }) => item.songId))
+      : (await getRecommendationsForUser(userId, Math.max(30, filters.limit))).songs;
+    const songs = withoutBlockedArtists(pool, dislikes.artistIds).filter(
+      (song) =>
+        song.id && Array.isArray(song.download_url) && song.download_url.some((item) => item?.link)
+    );
+    const moods = await songMoods(songs.map((song) => String(song.id)));
+    return listeningMix(songs, moods, weights, filters.limit, !!filters.mostPlayed);
+  }
   const [rows, profile] = await Promise.all([readCatalog(userId, filters, match), getProfile()]);
   const cutoff = Date.now() - (filters.excludeRecentDays ?? 3) * 86400000;
   const recent = new Set(
