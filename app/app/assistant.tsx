@@ -14,7 +14,7 @@ import { Button } from '@/components/ui/button';
 import { useTheme } from '@/context/ThemeContext';
 import { useUser } from '@/context/UserContext';
 import { useAssistantAccess, useAssistantMode } from '@/lib/assistant/access';
-import { control, deliver, play, save } from '@/lib/assistant/actions';
+import { control, deliver, playSelection, save } from '@/lib/assistant/actions';
 import { scheduleDismissal } from '@/lib/assistant/dismissal';
 import { discardVoiceRequest } from '@/lib/assistant/speech';
 import { useAssistant } from '@/lib/assistant/useAssistant';
@@ -93,7 +93,7 @@ export default function AssistantScreen() {
       const player = usePlayerStore.getState();
       if (index === undefined && player.currentSong?.id !== target) return;
       if (player.currentSong?.id === target) control(player.isPlaying ? 'pause' : 'resume');
-      else if (index !== undefined) play(plan.songs, index);
+      else if (index !== undefined) await playSelection(plan, index);
       assistant.complete(assistant.answer);
     }, 'playback');
   };
@@ -234,7 +234,7 @@ export default function AssistantScreen() {
                           edit('');
                           assistant.rememberMusic(plan, alsoPlay, name);
                           if (alsoPlay) {
-                            play(plan.songs);
+                            await playSelection(plan);
                             assistant.complete('Saved ' + name);
                           } else assistant.succeeded('Saved ' + name);
                         }, 'saving')

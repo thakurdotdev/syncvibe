@@ -877,10 +877,14 @@ export async function editSharedQueue(
     throw new Error('The queue changed. Check the song before trying again.');
 }
 
-export async function playSharedPlaylist(songs: Song[], deviceId?: string) {
+export async function playSharedPlaylist(
+  songs: Song[],
+  deviceId?: string,
+  options: { fixedQueue?: boolean; startIndex?: number } = {}
+) {
   if (!session().live || inRoom()) throw new Error('Reconnect to your player first.');
   const reply = await send(
-    { type: deviceId ? 'load-on-device' : 'load', songs, deviceId },
+    { type: deviceId ? 'load-on-device' : 'load', songs, deviceId, ...options },
     { quiet: true }
   );
   if (!reply?.ok)

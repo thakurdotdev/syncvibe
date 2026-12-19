@@ -11,7 +11,7 @@ import {
   transferConfirmed,
   sameDeviceRequest,
 } from './devices';
-import { playSharedPlaylist, remoteSleep, transferTo } from '@/lib/player';
+import { remoteSleep, transferTo } from '@/lib/player';
 import { updateQueue } from './queueActions';
 import { AppState, Keyboard } from 'react-native';
 import { useFocusEffect, useIsFocused } from 'expo-router';
@@ -25,7 +25,7 @@ import {
   tryQuickMessage,
   control,
   deliver,
-  play,
+  playSelection,
   prepare,
   prepareDraft,
   prepareAgent,
@@ -407,8 +407,7 @@ export function useAssistant(
         setPhase('playback');
         const continuing = resume && matching();
         if (!continuing) {
-          if (job.destinationId) await playSharedPlaylist(music.songs, job.destinationId);
-          else play(music.songs);
+          await playSelection(music, 0, job.destinationId);
         }
         const verified = await waitForPlayback(
           { songId: continuing || music.songs[0]!.id, action: 'play' },

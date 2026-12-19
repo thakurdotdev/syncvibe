@@ -9,6 +9,7 @@ import type { destinationDevice } from './devices';
 import type { QueueCommand } from './queue';
 import type { Refinement } from './conversation';
 import type { SavedRoom } from '@/api/rooms';
+import { playSharedPlaylist } from '@/lib/player';
 import { sessionState } from '@/stores/playerSessionStore';
 import { useGroupSessionStore } from '@/stores/groupMusic/groupSessionStore';
 import {
@@ -323,11 +324,19 @@ export function control(action: Extract<Plan, { kind: 'control' }>['action']) {
   else if (player.isPlaying !== (action === 'resume')) player.handlePlayPause();
 }
 
-export function play(songs: Song[], index = 0) {
+export async function playSelection(music: Music, index = 0, deviceId?: string) {
+  const fixedQueue = !!(music.filters.mostPlayed || music.filters.personal);
+  if (deviceId || (fixedQueue && sessionState().live))
+    return playSharedPlaylist(music.songs, deviceId, { fixedQueue, startIndex: index });
+  play(music.songs, index, fixedQueue);
+}
+
+export function play(songs: Song[], index = 0, fixedQueue = false) {
   const player = personalPlayer();
   const song = songs[index];
   if (!song) return;
   player.setPlaylist(songs);
+  if (fixedQueue) player.setAutoFetchRecommendations(false);
   player.playSong(song);
 }
 
