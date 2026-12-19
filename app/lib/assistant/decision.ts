@@ -55,10 +55,10 @@ export function assessSpeech(
 type Direct = Exclude<Plan['kind'], 'music' | 'draft'>;
 export type Action =
   | {
-      kind: Direct | 'device' | 'queue' | 'request' | 'retry' | 'routine' | 'sequence' | 'followUp';
+      kind: Direct | 'device' | 'queue' | 'retry' | 'routine' | 'sequence' | 'followUp';
     }
   | { kind: 'library'; matches: number }
-  | { kind: 'music'; autoplay: boolean }
+  | { kind: 'music'; autoplay: boolean; playbackOnly: boolean }
   | { kind: 'draft'; voiceSafe: boolean; multiple: boolean; exact: boolean }
   | { kind: 'quickMessage'; familiar: boolean; verified: boolean };
 
@@ -78,6 +78,10 @@ type Decision =
   | { mode: 'ask'; reason: 'choose-recipient' | 'confirm-message' }
   | { mode: 'execute'; reason: 'explicit' | 'verified-message' };
 
+export function uncertain(input: InputQuality) {
+  return input === 'weak' || input === 'conflict' || input === 'wording';
+}
+
 // Keep reasons fixed and free of names and transcripts. New plan kinds must opt into execution.
 export function decide(input: InputQuality, action: Action): Decision {
   if (input === 'wording') {
@@ -88,7 +92,11 @@ export function decide(input: InputQuality, action: Action): Decision {
   }
   if (action.kind === 'draft' && (input === 'weak' || input === 'conflict'))
     return { mode: 'review', reason: 'unverified-speech' };
-  if (input === 'weak' || input === 'conflict') return { mode: 'clarify', reason: input };
+  if (
+    (input === 'weak' || input === 'conflict') &&
+    !(action.kind === 'music' && action.playbackOnly)
+  )
+    return { mode: 'clarify', reason: input };
   switch (action.kind) {
     case 'quickMessage':
       if (input !== 'strong') return { mode: 'review', reason: 'unverified-speech' };
@@ -116,7 +124,6 @@ export function decide(input: InputQuality, action: Action): Decision {
       return { mode: 'review', reason: 'room' };
     case 'device':
     case 'queue':
-    case 'request':
     case 'retry':
     case 'routine':
     case 'sequence':

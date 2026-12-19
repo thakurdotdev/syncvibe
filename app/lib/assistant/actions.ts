@@ -49,6 +49,7 @@ export type Music = {
     likedOnly?: boolean;
     language?: string;
     personal?: boolean;
+    mostPlayed?: boolean;
     excludeRecentDays?: number;
   };
 };
