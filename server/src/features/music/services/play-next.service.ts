@@ -1,4 +1,4 @@
-import { loadIndex, audioMatch } from './play-next.audio';
+import { loadIndex, audioMatch, audioBaseline } from './play-next.audio';
 import { relatedThemes } from './themes.service';
 import { Op, QueryTypes } from 'sequelize';
 import { Song } from '@/models/index';
@@ -52,8 +52,8 @@ const audioIndex = loadIndex(process.env.PLAY_NEXT_AUDIO_INDEX);
 const neighborsFor = (id: string) => (isHybridEngine() ? audioIndex?.songs.get(id) : undefined);
 const cacheKey = (songId: string): string =>
   neighborsFor(songId)
-    ? `pn:h5:audio1:${audioIndex?.revision}:${songId}`
-    : `${isHybridEngine() ? 'pn:h5:' : 'pn:v10:'}${songId}`;
+    ? `pn:h6:audio2:${audioIndex?.revision}:${songId}`
+    : `${isHybridEngine() ? 'pn:h6:' : 'pn:v11:'}${songId}`;
 const cacheTtl = (): number => (isHybridEngine() ? HYBRID_CACHE_TTL : CACHE_TTL);
 const SONG_ATTRS = [
   'id',
@@ -65,6 +65,7 @@ const SONG_ATTRS = [
   'duration',
   'songData',
 ] as const;
+const devotionalRecording = new RegExp(devotionalTitle, 'iu');
 const MIN_SCORE_THRESHOLD = 25;
 /** A room's taste is read from at most this many people, so a full room stays quick. */
 const MAX_ROOM_LISTENERS = 8;
@@ -355,6 +356,7 @@ const computeForSong = async (baseSongId: string): Promise<string[]> => {
 
   const neighbors =
     baseSong.language && baseSong.language !== 'unknown' ? neighborsFor(baseSongId) : undefined;
+  const baseline = audioBaseline(neighbors);
   const missing = [...(neighbors?.keys() ?? [])].filter((id) => !candidateMap.has(id));
   if (missing.length) {
     const extra = await Song.findAll({
@@ -378,7 +380,7 @@ const computeForSong = async (baseSongId: string): Promise<string[]> => {
 
   for (const { songRow, linkStrength } of candidateMap.values()) {
     const entry = buildEntry(songRow);
-    const audio = audioMatch(baseSong, entry, neighbors?.get(entry.songId));
+    const audio = audioMatch(baseSong, entry, neighbors?.get(entry.songId), baseline);
     const related = isRelatedToSeed(entry, baseSong, linkStrength);
     if (
       isVersionOfSeed(entry.name, baseSong.name) ||
@@ -388,11 +390,15 @@ const computeForSong = async (baseSongId: string): Promise<string[]> => {
     ) {
       continue;
     }
-    const baseScore = scoreSong(entry, baseSong, linkStrength) + (audio?.bonus ?? 0);
-    if (baseScore < MIN_SCORE_THRESHOLD) continue;
-    const fit = moodFit(seedMood, moods.get(entry.songId));
-    if (audio && fit < 0 && (!related || baseScore - audio.bonus + fit < MIN_SCORE_THRESHOLD))
+    // Devotional seeds already use their own station. Shared film credits cannot cross that boundary.
+    const mood = moods.get(entry.songId);
+    if (mood === 'devotional' || devotionalRecording.test(entry.name + ' ' + entry.albumName))
       continue;
+    const fit = moodFit(seedMood, mood);
+    if (fit < 0 && !related) continue;
+    const boost = audio && fit >= 0 ? audio.bonus + (related ? audio.standout : 0) : 0;
+    const baseScore = scoreSong(entry, baseSong, linkStrength) + boost;
+    if (baseScore < MIN_SCORE_THRESHOLD) continue;
     const score = baseScore + fit;
     if (score < MIN_SCORE_THRESHOLD) continue;
 

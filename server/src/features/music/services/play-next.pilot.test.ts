@@ -10,6 +10,8 @@ it('discovers strong matches, keeps mood vetoes and isolates the pilot cache', a
   const songs = {
     seed: [
       ['new', 0.95],
+      ['prayer', 0.99],
+      ['bhakti', 0.99],
       ['weak', 0.824],
       ['conflict', 0.99],
       ['alternate', 0.98],
@@ -51,6 +53,7 @@ it('discovers strong matches, keeps mood vetoes and isolates the pilot cache', a
     if (sql.includes('AS mood'))
       return [
         { songId: 'seed', mood: 'sad', lists: '2' },
+        { songId: 'prayer', mood: 'devotional', lists: '4' },
         { songId: 'conflict', mood: 'party', lists: '2' },
       ];
     return [];
@@ -60,6 +63,8 @@ it('discovers strong matches, keeps mood vetoes and isolates the pilot cache', a
       ? []
       : [
           track('new'),
+          track('prayer'),
+          { ...track('bhakti'), albumName: 'Morning Bhajans' },
           track('weak'),
           track('conflict'),
           track('alternate', 'Kun Faya Kun'),
@@ -67,8 +72,8 @@ it('discovers strong matches, keeps mood vetoes and isolates the pilot cache', a
         ]
   );
   assert.deepEqual(await getRelatedSongIds('seed'), ['artist', 'new']);
-  assert.ok(keys.some((key) => key.startsWith('pn:h5:audio1:')));
+  assert.ok(keys.some((key) => key.startsWith('pn:h6:audio2:')));
   process.env.RECO_ENGINE = 'legacy';
   assert.deepEqual(await getRelatedSongIds('seed'), []);
-  assert.ok(keys.includes('pn:v10:seed'));
+  assert.ok(keys.includes('pn:v11:seed'));
 });

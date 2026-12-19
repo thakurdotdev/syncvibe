@@ -25,3 +25,5 @@ The export selects up to 1,000 tracks by catalog play count. Build soon after ex
 Set `PLAY_NEXT_AUDIO_INDEX` to the absolute path of the completed index for a local API process. Compare identical queues with and without the setting. Restart after changing the path or contents. Unset the variable and restart to roll back.
 
 The initial cutoffs are experimental. Same-language scores of 0.80 or higher can reinforce existing relationships. Discovery without a metadata link requires at least 0.92 and matching variant status. Similarity of at least 0.97 plus a close duration and matching normalized spelling flags an alternate recording. Check alternate versions, mood mismatches, singer and album repetition, cold request latency and skip rates before wider rollout.
+
+For seeds with at least six indexed neighbors, an existing metadata match can earn up to nine extra points for standing out above the median neighbor similarity. This requires at least 0.85 similarity and matching variant status. Conflicting editorial energy labels disable all audio boosts. Non-devotional seeds exclude devotional mood, title and album matches even without a snapshot.

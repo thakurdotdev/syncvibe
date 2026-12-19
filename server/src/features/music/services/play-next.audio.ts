@@ -57,7 +57,19 @@ const spelling = (name: string) =>
     .replace(/[^\p{L}\p{N}]/gu, '')
     .replace(/([aeiou])\1+/g, '$1');
 
-export function audioMatch(seed: SongEntry, song: SongEntry, similarity?: number) {
+// Compare against the typical neighbor once per seed. Sparse lists lack a stable baseline.
+export function audioBaseline(neighbors?: ReadonlyMap<string, number>) {
+  if (!neighbors || neighbors.size < 6) return;
+  const scores = [...neighbors.values()].sort((a, b) => a - b);
+  return scores[Math.floor(scores.length / 2)];
+}
+
+export function audioMatch(
+  seed: SongEntry,
+  song: SongEntry,
+  similarity?: number,
+  baseline?: number
+) {
   if (
     !similarity ||
     !seed.language ||
@@ -73,8 +85,13 @@ export function audioMatch(seed: SongEntry, song: SongEntry, similarity?: number
     Math.abs(seed.duration - song.duration) <= 4 &&
     title.length >= 5 &&
     title === spelling(song.name);
+  const standout =
+    baseline !== undefined && similarity >= 0.85 && seed.isVariant === song.isVariant
+      ? Math.min(9, Math.max(0, Math.round((similarity - baseline) * 200)))
+      : 0;
   return {
     duplicate,
+    standout,
     discover: similarity >= 0.92 && seed.isVariant === song.isVariant,
     bonus: Math.min(24, Math.round((similarity - 0.8) * 150)),
   };

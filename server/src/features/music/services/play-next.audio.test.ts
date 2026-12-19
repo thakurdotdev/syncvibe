@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
-import { audioMatch, parseAudioIndex } from './play-next.audio';
+import { audioMatch, audioBaseline, parseAudioIndex } from './play-next.audio';
 import type { SongEntry } from './play-next.scoring';
 
 it('isolates cache revisions and rejects invalid, duplicate and self edges', () => {
@@ -39,4 +39,21 @@ it('requires duration and title support to remove alternate spellings', () => {
   assert.ok(!audioMatch(seed, song, 0.824)?.discover);
   assert.ok(audioMatch(seed, song, 0.94)?.discover);
   assert.ok(!audioMatch(seed, { ...song, isVariant: true }, 0.95)?.discover);
+});
+
+it('recognizes relative standouts without lowering the discovery threshold', () => {
+  const seed = { name: 'Excuses', language: 'punjabi', isVariant: false } as SongEntry;
+  const candidate = { ...seed, name: 'Saada Pyaar' };
+  const scores = new Map(
+    [0.82, 0.84, 0.86591, 0.81, 0.83, 0.8].map((value, i) => [String(i), value])
+  );
+  const baseline = audioBaseline(scores);
+  assert.equal(baseline, 0.83);
+  const match = audioMatch(seed, candidate, 0.86591, baseline)!;
+  assert.equal(match.standout, 7);
+  assert.equal(match.discover, false);
+  assert.equal(audioMatch(seed, candidate, 0.86591, 0.87)?.standout, 0);
+  assert.equal(audioMatch(seed, { ...candidate, isVariant: true }, 0.86591, baseline)?.standout, 0);
+  scores.delete('0');
+  assert.equal(audioBaseline(scores), undefined);
 });
