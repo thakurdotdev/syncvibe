@@ -1,3 +1,4 @@
+import { captureRequest } from './voiceEntry';
 import { adjustPlayer, reviewPlaylistEdit, type ChangeReview } from './agentRuntime';
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useChat } from '@/context/SocketContext';
@@ -187,6 +188,7 @@ export function useAssistant(
   }
 
   const permissionPending = useRef(false);
+  const manualFinish = useRef<VoiceSession | undefined>(undefined);
   const recording = useRef<VoiceSession | undefined>(undefined);
 
   const cancel = useCallback(() => {
@@ -563,7 +565,8 @@ export function useAssistant(
     active: Active,
     titles?: string[],
     choosing?: PlaylistChoice,
-    repeated = false
+    repeated = false,
+    recovered = false
   ): Promise<void> {
     setPhase('thinking');
     if (!pending.current) return;
@@ -588,7 +591,24 @@ export function useAssistant(
           })
         : undefined;
     if (!active()) return;
-    const input = typeof source === 'function' ? source() : source;
+    // A recovered transcript can start ordinary music, never a message, edit or device action.
+    const simpleMusic =
+      agent?.kind === 'music' &&
+      !agent.filters.playlist &&
+      !agent.destination &&
+      !agent.sleepMinutes;
+    if (recovered && !simpleMusic && agent?.kind !== 'answer' && agent?.kind !== 'now_playing') {
+      setTyping(true);
+      throw new Error('Check the text and tap send to continue.');
+    }
+    const input =
+      simpleMusic || agent?.kind === 'control' || agent?.kind === 'now_playing'
+        ? source === 'typed'
+          ? 'typed'
+          : 'ordinary'
+        : typeof source === 'function'
+          ? source()
+          : source;
     const authorize = (action: Action) => decide(input, action);
     const trusted = !uncertain(input);
     const localFollow = !agent || agent.kind === 'context' ? followUp(request) : undefined;
@@ -1247,39 +1267,60 @@ export function useAssistant(
         if (!voice?.prepare) setPhase('listening');
         let sawPartial = false;
         let lastPartial = '';
-        let results;
+        let capture;
         try {
           const listenNow = entry?.attach ?? listenForRequest.bind(null, session);
-          results = await listenNow({
-            onReady: (capturedAt?: number) => {
-              timing('microphone ready', capturedAt);
-              if (active()) setPhase((current) => (current === 'starting' ? 'listening' : current));
+          capture = await captureRequest(
+            listenNow,
+            {
+              onReady: (capturedAt?: number) => {
+                timing('microphone ready', capturedAt);
+                if (active())
+                  setPhase((current) => (current === 'starting' ? 'listening' : current));
+              },
+              onEndOfSpeech: () => {
+                timing('end of speech');
+                if (active())
+                  setPhase((current) => (current === 'listening' ? 'finishing' : current));
+              },
+              onPartial: (value) => {
+                if (!active()) return;
+                setPhase((current) => (current === 'starting' ? 'listening' : current));
+                if (!sawPartial) timing('first partial');
+                sawPartial = true;
+                lastPartial = privateInput(value) ? '' : value;
+                setText(lastPartial);
+              },
             },
-            onEndOfSpeech: () => {
-              timing('end of speech');
-              if (active())
-                setPhase((current) => (current === 'listening' ? 'finishing' : current));
-            },
-            onPartial: (value) => {
-              if (!active()) return;
-              setPhase((current) => (current === 'starting' ? 'listening' : current));
-              if (!sawPartial) timing('first partial');
-              sawPartial = true;
-              lastPartial = privateInput(value) ? '' : value;
-              setText(lastPartial);
-            },
-          });
+            () => manualFinish.current === session
+          );
+        } catch (error) {
+          if (active() && lastPartial) setTyping(true);
+          throw error;
         } finally {
           session.done();
         }
         timing('final result');
-        const transcript = results?.[0]?.text;
-        if (!active() || !results || !transcript) return;
+        if (!active() || AppState.currentState !== 'active') return;
+        if (!capture) {
+          if (lastPartial) setTyping(true);
+          throw new Error(
+            lastPartial
+              ? 'Recording stopped. Check the text and tap send.'
+              : 'No speech received. Tap to try again.'
+          );
+        }
+        const { results, recovered } = capture;
+        const transcript = results[0]!.text.trim();
         if (privateInput(transcript)) {
           edit('');
           throw new Error('Try a shorter request without private details.');
         }
         setText(transcript);
+        if (recovered && (!agentEnabled || choosing || waiting)) {
+          setTyping(true);
+          throw new Error('Check the text and tap send to continue.');
+        }
         const input = () =>
           assessSpeech(
             results,
@@ -1309,7 +1350,9 @@ export function useAssistant(
           input,
           active,
           agentEnabled ? undefined : titleAlternatives(results),
-          choosing
+          choosing,
+          false,
+          recovered
         );
         if (active()) timing('request complete');
       },
@@ -1336,6 +1379,7 @@ export function useAssistant(
     const request = pending.current;
     if (!request || !recording.current?.current() || phase !== 'listening' || !voice?.stopListening)
       return;
+    manualFinish.current = recording.current;
     setPhase('finishing');
     void voice.stopListening().catch(() => {
       if (pending.current === request) {

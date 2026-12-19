@@ -94,3 +94,39 @@ export function createVoiceSessions(
     busy: () => !!owner,
   };
 }
+
+// Android may finish speech and then report NO_MATCH instead of returning its last transcript.
+// A cancelled session resolves null and must never be treated as a completed utterance.
+export async function captureRequest(
+  listen: (callbacks: ListenCallbacks) => Promise<Recognition[] | null>,
+  callbacks: ListenCallbacks,
+  finishedManually: () => boolean
+) {
+  let ended = false;
+  let last = '';
+  try {
+    const results = await listen({
+      ...callbacks,
+      onPartial(value) {
+        last = value.trim();
+        callbacks.onPartial(value);
+      },
+      onEndOfSpeech() {
+        ended = true;
+        callbacks.onEndOfSpeech?.();
+      },
+    });
+    if (results === null) return null;
+    if (results[0]?.text?.trim()) return { results, recovered: false };
+  } catch (error) {
+    const code = (error as { code?: string } | null)?.code;
+    if (
+      !last ||
+      !(ended || finishedManually()) ||
+      (code !== 'ERR_VOICE_NO_SPEECH' && code !== 'ERR_VOICE_TIMEOUT')
+    )
+      throw error;
+  }
+  if (!last || !(ended || finishedManually())) return null;
+  return { results: [{ text: last }], recovered: true };
+}
