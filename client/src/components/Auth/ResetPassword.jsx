@@ -7,7 +7,6 @@ import { authClient, getErrorMessage, unwrap } from '@/lib/auth-client';
 import { AuthHeader, AuthStatus, AuthSubmit, PasswordInput } from './AuthUI';
 
 const ResetPassword = () => {
-  document.title = 'SyncVibe - Reset Password';
   const [searchParams] = useSearchParams();
   const token = searchParams.get('token');
 

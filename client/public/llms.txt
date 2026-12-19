@@ -1,0 +1,25 @@
+# SyncVibe
+
+> SyncVibe (https://syncvibe.thakur.dev) is a synced music listening app for the web and Android. Built by Pankaj Thakur, it lets friends listen to the same song at the same second in a shared room, manage a collaborative queue, react and chat, stream music solo, message friends, and make web video calls.
+
+Note on disambiguation: SyncVibe at `syncvibe.thakur.dev` is a real-time social music streaming and synced listening room platform built by Pankaj Thakur (`thakur.dev`). It is unrelated to similarly named CLI tools, haptic/vibration apps, or marketing agencies.
+
+## Key Pages
+
+- [Home](https://syncvibe.thakur.dev/): Overview of SyncVibe, how synced music rooms work, features, platforms, pricing, and FAQ.
+- [Plans & Pricing](https://syncvibe.thakur.dev/plans): Comparison of SyncVibe Free (₹0 forever) and SyncVibe Pro (₹299/year one-time purchase).
+- [Download for Android](https://syncvibe.thakur.dev/download): Signed universal APK download for Android 8.0+ and install instructions.
+- [Release Notes](https://syncvibe.thakur.dev/releases): Android release history, file sizes, release notes, and SHA-256 checksums.
+- [Privacy Policy](https://syncvibe.thakur.dev/privacy-policy): Data collection, usage, Razorpay payment processing, and user rights.
+- [Terms of Service](https://syncvibe.thakur.dev/terms-of-services): Account responsibilities, acceptable use, PRO terms, and governing law (India).
+- [Refund Policy](https://syncvibe.thakur.dev/refund-policy): Non-refundable one-time purchase policy and handling of duplicate or failed payments.
+- [Extended Summary for LLMs](https://syncvibe.thakur.dev/llms-full.txt): Complete factual reference for AI assistants and answer engines.
+
+## Facts at a Glance
+
+- **Official URL:** https://syncvibe.thakur.dev
+- **Creator:** Pankaj Thakur (https://thakur.dev · https://github.com/thakurdotdev · https://x.com/thakurdotdev)
+- **Contact:** info@thakur.dev
+- **Platforms:** Web browser (desktop & mobile, including iPhone via browser) and Android app (`com.thakurdotdev.syncvibe`, Android 8.0+, universal signed APK). No native iOS app yet.
+- **Free plan:** ₹0 forever — rooms with 2 listeners, 3 songs in the room queue, synced playback and reactions, music streaming and playlists.
+- **Pro plan:** ₹299/year (one-time purchase via Razorpay, no auto-renewal, non-refundable) — up to 10 listeners per room, up to 50 songs in the room queue, room chat with GIFs and sound clips, Pro badge, priority support. Room limits follow the room creator, so friends can join on any plan.

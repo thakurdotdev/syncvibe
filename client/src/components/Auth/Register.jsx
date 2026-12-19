@@ -2,7 +2,7 @@ import { Form, FormControl, FormField, FormItem, FormMessage } from '@/component
 import { Input } from '@/components/ui/input';
 import { authClient, getErrorMessage, signInWithGoogle, unwrap } from '@/lib/auth-client';
 import { yupResolver } from '@hookform/resolvers/yup';
-import { memo, useCallback, useState } from 'react';
+import { memo, useCallback, useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -132,8 +132,9 @@ const RegisterForm = memo(({ onSubmit, loading }) => {
 RegisterForm.displayName = 'RegisterForm';
 
 const Register = () => {
-  document.title = 'Register - SyncVibe';
-  window.scrollTo(0, 0);
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, []);
   const navigate = useNavigate();
   const [loading, setLoading] = useState(false);
 

@@ -1,7 +1,7 @@
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { KeyRound, Mail } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import { authClient, getErrorMessage, unwrap } from '@/lib/auth-client';
@@ -11,10 +11,6 @@ const ForgotPassword = () => {
   const [email, setEmail] = useState('');
   const [loading, setLoading] = useState(false);
   const [sent, setSent] = useState(false);
-
-  useEffect(() => {
-    document.title = 'SyncVibe - Forgot Password';
-  }, []);
 
   const handleSubmit = async (e) => {
     e.preventDefault();

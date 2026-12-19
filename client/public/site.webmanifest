@@ -1,11 +1,15 @@
 {
+  "id": "/",
   "name": "SyncVibe",
   "short_name": "SyncVibe",
+  "description": "Listen to the same song at the same second with friends, on the web and Android.",
+  "lang": "en",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "theme_color": "#ffffff",
-  "background_color": "#ffffff",
+  "categories": ["music", "social", "entertainment"],
+  "theme_color": "#0e0e10",
+  "background_color": "#0e0e10",
   "icons": [
     {
       "src": "/android-chrome-192x192.png",

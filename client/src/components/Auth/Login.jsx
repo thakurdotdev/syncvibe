@@ -37,8 +37,9 @@ const validationSchema = yup.object().shape({
 });
 
 const Login = () => {
-  document.title = 'SyncVibe - Login';
-  window.scrollTo(0, 0);
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, []);
   const { user, loading: loadingPro, getProfile } = useProfile();
   const [loading, setLoading] = useState(false);
   const [show2FA, setShow2FA] = useState(false);
