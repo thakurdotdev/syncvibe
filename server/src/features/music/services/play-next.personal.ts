@@ -8,6 +8,7 @@ export interface PastListen {
   lastPlayedAt: Date;
   playedCount: number;
   skipCount: number;
+  completionRate?: number;
 }
 
 export interface Candidate {
@@ -39,7 +40,9 @@ export const blockedTitlesOf = (dislikedNames: Iterable<string>): Set<string> =>
 };
 
 const isMostlySkipped = (listen: PastListen): boolean =>
-  listen.skipCount > 0 && listen.skipCount >= listen.playedCount;
+  listen.skipCount > 0 &&
+  (listen.skipCount >= listen.playedCount ||
+    (listen.skipCount >= 2 && listen.skipCount * 3 >= listen.playedCount * 2));
 
 /**
  * The list for one listener, in the shared order where possible: songs they haven't heard
@@ -82,6 +85,16 @@ export const personalizePlayNext = ({
     }
   }
 
+  // Only compete for familiar slots. Starts without sustained listening earn no repeat bonus.
+  const preference = (id: string) => {
+    const item = history.get(id)!;
+    const completion = Math.min(100, Math.max(0, item.completionRate ?? 0)) / 100;
+    const repeats = Math.max(0, item.playedCount - item.skipCount - 1);
+    return (
+      completion * Math.min(4, repeats + 1) - (3 * item.skipCount) / Math.max(1, item.playedCount)
+    );
+  };
+  familiar.sort((a, b) => preference(b) - preference(a));
   const result: string[] = [];
   while (result.length < limit && (fresh.length > 0 || familiar.length > 0)) {
     const familiarTurn = (result.length + 1) % FAMILIAR_EVERY === 0;
@@ -106,6 +119,7 @@ export interface SteerCandidate {
   album: string;
   mood: string | null;
   affinity?: number;
+  sessionFit?: number;
   recent?: boolean;
 }
 
@@ -136,11 +150,11 @@ export const steerPlayNext = ({
     const isBase =
       baseSingers.has(candidate.singer) || (!!baseAlbum && candidate.album === baseAlbum);
     // Preference may break a close tie, but cannot pull a distant match to the top.
-    let value = -index + 4 * (candidate.affinity ?? 0);
+    let value = -index + 4 * (candidate.affinity ?? 0) + (candidate.sessionFit ?? 0);
     if (candidate.recent) value -= 2000;
     if ((skippedArtists.get(candidate.singer) ?? 0) >= 2) value -= 1000;
-    else if (!skippedArtists.has(candidate.singer) && finishedArtists.has(candidate.singer))
-      value += 3;
+    else if (skippedArtists.has(candidate.singer)) value -= 0.9;
+    else if (finishedArtists.has(candidate.singer)) value += 3;
     if (steer === 'more' && isBase) value += 500;
     if (steer === 'different' && isBase) value -= 500;
     if (steerMood && candidate.mood === steerMood) value += 500;
@@ -151,3 +165,32 @@ export const steerPlayNext = ({
     .sort((a, b) => b.value - a.value)
     .map((item) => item.songId);
 };
+
+// Apply spacing after preference scoring and playback exclusions, using actual primary credits.
+export function spaceTracks<T extends Record<string, unknown>>(
+  songs: T[],
+  deferred = new Set<string>()
+) {
+  const pool = songs.map((song) => {
+    const credits = song.artist_map as { primary_artists?: { name?: string }[] } | undefined;
+    return {
+      song,
+      deferred: deferred.has(String(song.id)),
+      artist: credits?.primary_artists?.[0]?.name?.trim().toLowerCase(),
+      album: song.album_id,
+    };
+  });
+  const result: typeof pool = [];
+  while (pool.length) {
+    const last = result.at(-1);
+    const penalty = (item: (typeof pool)[number]) =>
+      (item.artist && item.artist === last?.artist ? 4 : 0) +
+      (item.album && item.album === last?.album ? 2 : 0);
+    let best = 0;
+    for (let i = 1; i < Math.min(6, pool.length) && penalty(pool[best]!) > 0; i++)
+      if (pool[i]!.deferred === pool[0]!.deferred && penalty(pool[i]!) < penalty(pool[best]!))
+        best = i;
+    result.push(pool.splice(best, 1)[0]!);
+  }
+  return result.map((item) => item.song);
+}

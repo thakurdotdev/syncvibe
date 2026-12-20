@@ -12,7 +12,7 @@ export interface Mood {
 // Use whole words in both Postgres and the assistant's JS matcher. Singer credits and
 // standalone names like Shiv are too ambiguous to classify a recording.
 const devotionalTerms =
-  'devotional|bhakti|bhajans?|chalisa|chalisha|aart[iy]|mantras?|stotram?|kirtan|sankirtan|amritwani|hanuman ashtak|bajrang baan|om namah shivaya?|भक्ति|भजन|चालीसा|आरती|मंत्र|स्तोत्र|कीर्तन';
+  'ramayan(am|a|i)?|ram katha|ramcharitmanas|sundar ?kand|रामायण|रामचरितमानस|सुंदरकांड|devotional|bhakti|bhajans?|chalisa|chalisha|aart[iy]|mantras?|stotram?|kirtan|sankirtan|amritwani|hanuman ashtak|bajrang baan|om namah shivaya?|भक्ति|भजन|चालीसा|आरती|मंत्र|स्तोत्र|कीर्तन';
 const wholeTerm = (terms: string) =>
   `(^|[^a-zA-Z0-9\u0900-\u097F])(${terms})($|[^a-zA-Z0-9\u0900-\u097F])`;
 export const devotionalTitle = wholeTerm(devotionalTerms);

@@ -70,11 +70,15 @@ export const normalize = (str: string | undefined | null): string =>
 
 export const cleanTitle = (name: string): string => {
   return normalize(name)
+    .normalize('NFKC')
+    .replace(/[‐‑‒–—]/g, '-')
     .replace(/\s*[([].*?[)\]]/g, '')
     .replace(
       /\s*-\s*(from|feat|ft|remix|unplugged|reprise|acoustic|lofi|slowed|reverb|version|male|female|duet|sad|happy|jhankar|remastered|deluxe).*$/i,
       ''
     )
+    .replace(/['’‘`]/gu, '')
+    .replace(/[\p{P}\p{Z}]+/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 };
@@ -194,11 +198,11 @@ export const rankWithDiversity = (scored: ScoredItem[], limit: number): string[]
   for (const item of [...scored].sort((a, b) => b.score - a.score)) {
     const title = cleanTitle(item.name);
     if (seenTitles.has(title)) continue;
-    seenTitles.add(title);
 
     const singer = item.topSinger || 'unknown';
     const count = songsPerSinger.get(singer) ?? 0;
     if (count >= MAX_SONGS_PER_SINGER) continue;
+    seenTitles.add(title);
     songsPerSinger.set(singer, count + 1);
     pool.push(item);
   }
@@ -224,11 +228,21 @@ export const rankWithDiversity = (scored: ScoredItem[], limit: number): string[]
   return result;
 };
 
+// Keep the main ranking intact while sharing title and singer caps with the fallback.
+export function fillSparseRanking(scored: ScoredItem[], reserve: ScoredItem[], target: number) {
+  const ranked = rankWithDiversity(scored, 100);
+  if (ranked.length >= target || !reserve.length) return ranked;
+  const accepted = new Set(scored.map((item) => item.songId));
+  const extras = reserve.filter((item) => !accepted.has(item.songId));
+  const combined = rankWithDiversity([...scored, ...extras], target);
+  return [...ranked, ...combined.filter((id) => !accepted.has(id))].slice(0, target);
+}
+
 // Editorial labels are incomplete. Missing evidence is neutral, and overlapping
 // moods are a softer signal than a direct match.
 const energyGroups = [
-  ['chill', 'sad', 'romantic'],
-  ['party', 'workout'],
+  ['chill', 'sad', 'romantic', 'soft'],
+  ['party', 'workout', 'energetic'],
 ];
 export function moodFit(seed?: string, candidate?: string) {
   if (!seed || !candidate) return 0;
@@ -238,4 +252,11 @@ export function moodFit(seed?: string, candidate?: string) {
   if (!group) return 0;
   if (group.includes(candidate)) return 8;
   return energyGroups.some((g) => g.includes(candidate)) ? -42 : 0;
+}
+
+// Explicit recording or ministry credits are stronger evidence than a shared singer.
+export function worshipRecording(song: Pick<SongEntry, 'name' | 'albumName' | 'singers'>) {
+  return /\b(yesayya|yesu prabhu|yesu kristu|christian worship|praise (?:and|&) worship|gospel hymns?|hosanna ministries)\b|యేసయ్య|యేసు క్రీస్తు/iu.test(
+    [song.name, song.albumName, ...song.singers].join(' ')
+  );
 }

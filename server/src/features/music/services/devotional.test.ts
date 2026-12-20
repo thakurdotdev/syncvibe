@@ -5,7 +5,15 @@ import { devotionalTitle, devotionalPlaylist } from './moods';
 it('recognizes devotional recordings without matching fragments of artist names', () => {
   const title = new RegExp(devotionalTitle, 'i');
   const playlist = new RegExp(devotionalPlaylist, 'i');
-  for (const name of ['Shri Hanuman Chalisa', 'हनुमान चालीसा', 'Bhakti Sagar', 'Morning Bhajans'])
+  for (const name of [
+    'Shri Hanuman Chalisa',
+    'हनुमान चालीसा',
+    'Bhakti Sagar',
+    'Morning Bhajans',
+    'Ramayani',
+    'Sampoorna Ram Katha',
+    'रामायण',
+  ])
     assert.match(name, title);
   for (const name of ['Shivani', 'Best of Shivam', 'Krishnakumar', 'Aartiya'])
     assert.doesNotMatch(name, playlist);

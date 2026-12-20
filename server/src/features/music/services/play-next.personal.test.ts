@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  spaceTracks,
   blockedTitlesOf,
   personalizePlayNext,
   steerPlayNext,
@@ -103,6 +104,17 @@ describe('steerPlayNext', () => {
       ...options,
     });
 
+  it('steers toward similar completed tracks without bringing deferred tracks forward', () => {
+    const a = candidate('a', 'a', { sessionFit: -2 });
+    const b = candidate('b', 'b', { sessionFit: 1 });
+    assert.deepEqual(steerRun([a, b]), ['b', 'a']);
+    const tracks = ['a', 'a', 'b'].map((name, id) => ({
+      id: String(id),
+      artist_map: { primary_artists: [{ name }] },
+    }));
+    assert.deepEqual(spaceTracks(tracks, new Set(['2'])), tracks);
+  });
+
   it('lets taste break ties without promoting recent plays or repeatedly skipped artists', () => {
     const list = [
       candidate('a', 'x'),
@@ -133,4 +145,26 @@ describe('steerPlayNext', () => {
     const list = [candidate('a', 'x'), candidate('b', 'y', { mood: 'sad' })];
     assert.deepEqual(steerRun(list, { steer: 'mood:sad' }), ['b', 'a']);
   });
+});
+
+it('uses completed repeat plays for familiar slots and suppresses repeated skips', () => {
+  assert.deepEqual(
+    run(songs('a', 'b', 'c'), {
+      a: heard(10, { playedCount: 10, completionRate: 10 }),
+      b: heard(12, { playedCount: 4, completionRate: 95 }),
+      c: heard(14, { playedCount: 3, skipCount: 2 }),
+    }),
+    ['b', 'a']
+  );
+});
+it('spaces actual primary artists and albums without losing tracks', () => {
+  const tracks = ['A', 'A', 'B', 'C'].map((name, id) => ({
+    id,
+    artist_map: { primary_artists: [{ name }] },
+    album_id: id === 3 ? 'other' : 'album',
+  }));
+  assert.deepEqual(
+    spaceTracks(tracks).map((t) => t.id),
+    [0, 3, 1, 2]
+  );
 });
