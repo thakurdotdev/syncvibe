@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
-import { audioMatch, audioBaseline, parseAudioIndex } from './play-next.audio';
+import { audioForSeed, audioMatch, audioBaseline, parseAudioIndex } from './play-next.audio';
 import type { SongEntry } from './play-next.scoring';
 
 it('isolates cache revisions and rejects invalid, duplicate and self edges', () => {
@@ -56,4 +56,24 @@ it('recognizes relative standouts without lowering the discovery threshold', () 
   assert.equal(audioMatch(seed, { ...candidate, isVariant: true }, 0.86591, baseline)?.standout, 0);
   scores.delete('0');
   assert.equal(audioBaseline(scores), undefined);
+});
+
+it('refreshes individual seeds without restarting or invalidating other rankings', async (t) => {
+  const { mkdtempSync, writeFileSync, mkdirSync, rmSync } = await import('node:fs');
+  const dir = mkdtempSync((await import('node:os')).tmpdir() + '/neighbors-');
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const path = dir + '/index';
+  mkdirSync(path + '.d');
+  const snapshot = (score: number) =>
+    JSON.stringify({ version: 1, songs: { seed: [['target', score]] } });
+  const old = parseAudioIndex(snapshot(0.82));
+  assert.equal((await audioForSeed(path, 'seed', old))?.revision, old.revision);
+  const file = path + '.d/seed.json';
+  writeFileSync(file, snapshot(0.93));
+  const changed = await audioForSeed(path, 'seed', old);
+  assert.notEqual(changed?.revision, old.revision);
+  assert.equal(changed?.neighbors.get('target'), 0.93);
+  writeFileSync(file, '{');
+  assert.equal((await audioForSeed(path, 'seed', old))?.revision, old.revision);
+  assert.equal(await audioForSeed(path, '../seed', old), undefined);
 });

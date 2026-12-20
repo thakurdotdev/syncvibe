@@ -1,4 +1,4 @@
-import { loadIndex, audioMatch, audioBaseline } from './play-next.audio';
+import { audioForSeed, loadIndex, audioMatch, audioBaseline } from './play-next.audio';
 import { relatedThemes } from './themes.service';
 import { Op, QueryTypes } from 'sequelize';
 import { Song } from '@/models/index';
@@ -48,12 +48,16 @@ const LINK_SHRINKAGE = 2;
 /** Read on each call so that switching the flag and restarting takes effect cleanly. */
 const isHybridEngine = (): boolean =>
   !process.env.RECO_ENGINE || process.env.RECO_ENGINE === 'hybrid';
-const audioIndex = loadIndex(process.env.PLAY_NEXT_AUDIO_INDEX);
-const neighborsFor = (id: string) => (isHybridEngine() ? audioIndex?.songs.get(id) : undefined);
-const cacheKey = (songId: string): string =>
-  neighborsFor(songId)
-    ? `pn:h6:audio2:${audioIndex?.revision}:${songId}`
-    : `${isHybridEngine() ? 'pn:h6:' : 'pn:v11:'}${songId}`;
+const indexPath = process.env.PLAY_NEXT_AUDIO_INDEX;
+const audioIndex = loadIndex(indexPath);
+async function rankingFor(id: string) {
+  const hybrid = isHybridEngine();
+  const audio = hybrid ? await audioForSeed(indexPath, id, audioIndex) : undefined;
+  const key = audio
+    ? `pn:h6:audio2:${audio.revision}:${id}`
+    : `${hybrid ? 'pn:h6:' : 'pn:v11:'}${id}`;
+  return { key, neighbors: audio?.neighbors };
+}
 const cacheTtl = (): number => (isHybridEngine() ? HYBRID_CACHE_TTL : CACHE_TTL);
 const SONG_ATTRS = [
   'id',
@@ -269,7 +273,10 @@ const candidateOrder = (language: string) =>
       `THEN ("songData"->>'play_count')::bigint ELSE 0 END DESC`
   );
 
-const computeForSong = async (baseSongId: string): Promise<string[]> => {
+const computeForSong = async (
+  baseSongId: string,
+  indexed?: Map<string, number>
+): Promise<string[]> => {
   const [baseSongRow] = await sequelize.query<SongRow & { devotional: boolean }>(
     `SELECT s.*, ${devotionalMatch} AS devotional FROM songs s WHERE s."songId" = :baseSongId`,
     {
@@ -354,8 +361,7 @@ const computeForSong = async (baseSongId: string): Promise<string[]> => {
     }
   }
 
-  const neighbors =
-    baseSong.language && baseSong.language !== 'unknown' ? neighborsFor(baseSongId) : undefined;
+  const neighbors = baseSong.language && baseSong.language !== 'unknown' ? indexed : undefined;
   const baseline = audioBaseline(neighbors);
   const missing = [...(neighbors?.keys() ?? [])].filter((id) => !candidateMap.has(id));
   if (missing.length) {
@@ -417,11 +423,12 @@ const computeForSong = async (baseSongId: string): Promise<string[]> => {
 
 /** Songs that fit after this one, best first, the same for every listener. */
 export const getRelatedSongIds = async (baseSongId: string): Promise<string[]> => {
-  const cached = await cache.get<string[]>(cacheKey(baseSongId));
+  const { key, neighbors } = await rankingFor(baseSongId);
+  const cached = await cache.get<string[]>(key);
   if (cached) return cached;
 
-  const computed = await computeForSong(baseSongId);
-  if (computed.length > 0) await cache.set(cacheKey(baseSongId), computed, cacheTtl());
+  const computed = await computeForSong(baseSongId, neighbors);
+  if (computed.length > 0) await cache.set(key, computed, cacheTtl());
   return computed;
 };
 
@@ -641,9 +648,10 @@ export const rebuildAllPlayNext = async (): Promise<{ processed: number; total: 
     const batch = allSongs.slice(i, i + BATCH);
     await Promise.all(
       batch.map(async ({ songId }) => {
-        const ids = await computeForSong(songId);
+        const { key, neighbors } = await rankingFor(songId);
+        const ids = await computeForSong(songId, neighbors);
         if (ids.length > 0) {
-          await cache.set(cacheKey(songId), ids, cacheTtl());
+          await cache.set(key, ids, cacheTtl());
         }
         processed++;
       })
@@ -657,5 +665,5 @@ export const rebuildAllPlayNext = async (): Promise<{ processed: number; total: 
 };
 
 export const invalidateSong = async (songId: string): Promise<void> => {
-  await cache.del(cacheKey(songId));
+  await cache.del((await rankingFor(songId)).key);
 };

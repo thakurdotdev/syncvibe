@@ -1,6 +1,6 @@
 # Offline Play Next pilot
 
-The API needs only a small JSON file. With `PLAY_NEXT_AUDIO_INDEX` unset or an invalid snapshot, it uses standard ranking. A configured snapshot loads once per process and has its own cache revision. Ranking can make one extra catalog query for up to 30 missing neighbors on a cache miss. The existing hybrid engine must be active. Shared recommendations, including rooms and mixes, can change for covered seeds.
+The original snapshot is a fallback for the incremental index. With `PLAY_NEXT_AUDIO_INDEX` unset or an invalid snapshot, it uses standard ranking. The fallback loads once per process and has its own cache revision. Ranking can make one extra catalog query for up to 30 missing neighbors on a cache miss. The existing hybrid engine must be active. Shared recommendations, including rooms and mixes, can change for covered seeds.
 
 ## Build an evaluation snapshot
 
@@ -27,3 +27,11 @@ Set `PLAY_NEXT_AUDIO_INDEX` to the absolute path of the completed index for a lo
 The initial cutoffs are experimental. Same-language scores of 0.80 or higher can reinforce existing relationships. Discovery without a metadata link requires at least 0.92 and matching variant status. Similarity of at least 0.97 plus a close duration and matching normalized spelling flags an alternate recording. Check alternate versions, mood mismatches, singer and album repetition, cold request latency and skip rates before wider rollout.
 
 For seeds with at least six indexed neighbors, an existing metadata match can earn up to nine extra points for standing out above the median neighbor similarity. This requires at least 0.85 similarity and matching variant status. Conflicting editorial energy labels disable all audio boosts. Non-devotional seeds exclude devotional mood, title and album matches even without a snapshot.
+
+## Incremental production indexing
+
+The worker runs outside the API. It reads the catalog in pages of 100, checks for newer IDs before each historical page, polls every five minutes when idle and revisits missing tracks daily. Only tracks with usable audio and a known language can be matched. The decoder accepts 12–1200 seconds, enforces the catalog duration check and retains the 10 MiB download limit. The worker stores vectors and progress in a private SQLite file, never audio or stream URLs. Existing IDs are immutable in this cache. Rebuild in a new state directory for model changes or corrected recordings.
+
+Use the same model files and Python dependencies as above. Install the virtual environment under /opt/syncvibe-audio/venv, place the models under /var/lib/syncvibe-audio and supply the database URL through the root-only systemd credential in the unit template. Run as a dedicated syncvibe-audio account. Substitute the Shipyard project root for `@PROJECT_DIR@` and make the output folder writable by that account and readable by the server group. Start and enable the rendered unit after deploying the compiled catalog script. Restart the worker after deploying changes to worker code.
+
+The API reads `$PLAY_NEXT_AUDIO_INDEX.d/<songId>.json` before the original snapshot. Each file contains a single seed and up to 30 neighbors. File replacement is atomic and only changed seeds get new cache keys. A failed publish resumes from the SQLite dirty flags. Stopping the service leaves rankings in place. To roll back to the original snapshot, stop the worker and move the output folder aside. Check progress with `journalctl -u syncvibe-audio`.

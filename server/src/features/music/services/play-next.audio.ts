@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 import { cleanTitle, type SongEntry } from './play-next.scoring';
@@ -50,6 +51,27 @@ export function loadIndex(path?: string) {
     console.warn('[PlayNext] Ignoring unavailable or invalid audio snapshot');
     return;
   }
+}
+
+// The worker replaces one small file at a time. Read once per request so the
+// selected neighbors and cache revision always describe the same generation.
+export async function audioForSeed(
+  path: string | undefined,
+  id: string,
+  fallback: ReturnType<typeof loadIndex>
+) {
+  if (!path || !validId(id)) return;
+  try {
+    const raw = await readFile(`${path}.d/${id}.json`, 'utf8');
+    if (raw.length > 4096) throw Error('Oversized seed');
+    const index = parseAudioIndex(raw);
+    if (index.songs.size === 1 && index.songs.has(id))
+      return { neighbors: index.songs.get(id)!, revision: index.revision };
+  } catch {
+    // Not yet indexed, or invalid. Keep the previous pilot where available.
+  }
+  const neighbors = fallback?.songs.get(id);
+  if (neighbors) return { neighbors, revision: fallback!.revision };
 }
 
 const spelling = (name: string) =>
