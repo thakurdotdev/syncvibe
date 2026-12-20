@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   worshipRecording,
+  fillSparseRanking,
   hasPlausibleLength,
   hasVariantTag,
   isRelatedToSeed,
@@ -150,6 +151,12 @@ describe('rankWithDiversity', () => {
     score,
     name,
     topSinger,
+  });
+
+  it('fills gaps after regular matches even when diversity would promote a fallback', () => {
+    const regular = [item('a1', 35, 'a'), item('a2', 26, 'a')];
+    const reserve = [item('copy', 20, 'b', 'a1'), item('b1', 19, 'b')];
+    assert.deepEqual(fillSparseRanking(regular, reserve, 3), ['a1', 'a2', 'b1']);
   });
 
   it('keeps strong matches above weak ones from other singers', () => {

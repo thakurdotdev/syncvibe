@@ -13,6 +13,7 @@ import { cache } from '@/utils/redis';
 import sequelize from '@/utils/sequelize';
 import {
   cleanTitle,
+  fillSparseRanking,
   worshipRecording,
   moodFit,
   hasPlausibleLength,
@@ -451,12 +452,7 @@ const computeForSong = async (
     scored.push({ ...credit, score: score + 12 * (similarities.get(entry.songId) ?? 0) });
   }
 
-  // Reserve tracks only fill sparse pools. They cannot outrank a regular match.
-  const ranked = rankWithDiversity(scored, 100);
-  if (ranked.length >= 10 || !reserve.length) return ranked;
-  const accepted = new Set(scored.map((item) => item.songId));
-  const extras = reserve.filter((item) => !accepted.has(item.songId));
-  return rankWithDiversity([...scored, ...extras], 10);
+  return fillSparseRanking(scored, reserve, 10);
 };
 
 /** Songs that fit after this one, best first, the same for every listener. */
@@ -644,7 +640,7 @@ export const getPlayNextSongs = async (
       if (result.length === limit) break;
     }
   }
-  return spaceTracks(result, deferred);
+  return request === 'more' || request === 'different' ? result : spaceTracks(result, deferred);
 };
 
 /**

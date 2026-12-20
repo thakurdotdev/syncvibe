@@ -228,6 +228,16 @@ export const rankWithDiversity = (scored: ScoredItem[], limit: number): string[]
   return result;
 };
 
+// Keep the main ranking intact while sharing title and singer caps with the fallback.
+export function fillSparseRanking(scored: ScoredItem[], reserve: ScoredItem[], target: number) {
+  const ranked = rankWithDiversity(scored, 100);
+  if (ranked.length >= target || !reserve.length) return ranked;
+  const accepted = new Set(scored.map((item) => item.songId));
+  const extras = reserve.filter((item) => !accepted.has(item.songId));
+  const combined = rankWithDiversity([...scored, ...extras], target);
+  return [...ranked, ...combined.filter((id) => !accepted.has(id))].slice(0, target);
+}
+
 // Editorial labels are incomplete. Missing evidence is neutral, and overlapping
 // moods are a softer signal than a direct match.
 const energyGroups = [
