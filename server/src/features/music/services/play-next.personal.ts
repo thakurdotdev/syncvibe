@@ -24,7 +24,26 @@ export const recentlyPlayed = (listen: PastListen | undefined, now: Date) =>
   listen.playedCount > 0 &&
   now.getTime() - new Date(listen.lastPlayedAt).getTime() < RECENT_DAYS * DAY_MS;
 /** One song the listener knows after every few new ones: enough to feel familiar, no more. */
-const FAMILIAR_EVERY = 5;
+// The seed's vetted pool defines the listening context, including language and station.
+export function contextTaste<
+  T extends PastListen & { songId: string; liked?: boolean; language?: string },
+>(listens: T[], ids: Set<string>, language: string) {
+  const local = listens.filter(
+    (x) =>
+      ids.has(x.songId) &&
+      x.language?.toLowerCase() === language.toLowerCase() &&
+      !isMostlySkipped(x)
+  );
+  const loyal = local.filter(
+    (x) =>
+      x.liked ||
+      (x.playedCount >= 2 && (x.completionRate ?? 0) >= 60 && x.skipCount * 2 < x.playedCount)
+  ).length;
+  return {
+    local,
+    familiarShare: local.length < 3 ? 0.2 : Math.min(0.5, 0.25 + (loyal / local.length) * 0.5),
+  };
+}
 
 /** A one-word title ("Baarish") is shared by too many unrelated songs to block them all. */
 const isDistinctTitle = (title: string): boolean => title.split(' ').length >= 2;
@@ -52,6 +71,7 @@ const isMostlySkipped = (listen: PastListen): boolean =>
  */
 export const personalizePlayNext = ({
   candidates,
+  familiarShare = 0.2,
   history,
   dislikedIds,
   blockedTitles,
@@ -59,6 +79,7 @@ export const personalizePlayNext = ({
   limit,
 }: {
   candidates: Candidate[];
+  familiarShare?: number;
   history: Map<string, PastListen>;
   dislikedIds: Set<string>;
   blockedTitles: Set<string>;
@@ -97,7 +118,8 @@ export const personalizePlayNext = ({
   familiar.sort((a, b) => preference(b) - preference(a));
   const result: string[] = [];
   while (result.length < limit && (fresh.length > 0 || familiar.length > 0)) {
-    const familiarTurn = (result.length + 1) % FAMILIAR_EVERY === 0;
+    const familiarTurn =
+      Math.floor((result.length + 1) * familiarShare) > Math.floor(result.length * familiarShare);
     const next =
       (familiarTurn ? familiar.shift() : fresh.shift()) ?? fresh.shift() ?? familiar.shift();
     result.push(next!);

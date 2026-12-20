@@ -28,6 +28,7 @@ export interface ScoredItem {
 }
 
 const VARIANT_TAGS = [
+  'duet',
   'remix',
   'dubstep',
   'edm',
@@ -259,4 +260,15 @@ export function worshipRecording(song: Pick<SongEntry, 'name' | 'albumName' | 's
   return /\b(yesayya|yesu prabhu|yesu kristu|christian worship|praise (?:and|&) worship|gospel hymns?|hosanna ministries)\b|యేసయ్య|యేసు క్రీస్తు/iu.test(
     [song.name, song.albumName, ...song.singers].join(' ')
   );
+}
+
+// Require both religious honorifics around a name. "Ji" alone occurs in film credits.
+export function devotionalCredit(credits: string = '') {
+  return /(?:^|,)\s*(?:pujya|param pujya|sant|swami)\s+[^,]+\s+maharaj(?:\s*,|$)/iu.test(credits);
+}
+
+export function playbackMood(title: string, editorial?: string, inferred?: string) {
+  if (editorial && editorial !== 'retro') return editorial;
+  if (/\b(disco|dance floor|club mix|party anthem|bhangra)\b/i.test(title)) return 'party';
+  return inferred;
 }

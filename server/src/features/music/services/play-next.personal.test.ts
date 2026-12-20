@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   spaceTracks,
+  contextTaste,
   blockedTitlesOf,
   personalizePlayNext,
   steerPlayNext,
@@ -166,5 +167,34 @@ it('spaces actual primary artists and albums without losing tracks', () => {
   assert.deepEqual(
     spaceTracks(tracks).map((t) => t.id),
     [0, 3, 1, 2]
+  );
+});
+
+it('limits taste to matching language and pool, increasing familiarity for loyal listeners', () => {
+  const list = ['a', 'b', 'c', 'd', 'e', 'f'].map((songId) => ({
+    ...heard(12, { playedCount: 4, completionRate: 90 }),
+    songId,
+    language: songId === 'd' ? 'english' : 'hindi',
+    skipCount: songId === 'e' ? 3 : 0,
+  }));
+  const pool = new Set(['a', 'b', 'c', 'd', 'e']);
+  const context = contextTaste(list, pool, 'Hindi');
+  assert.deepEqual(
+    context.local.map((x) => x.songId),
+    ['a', 'b', 'c']
+  );
+  assert.equal(context.familiarShare, 0.5);
+  assert.equal(contextTaste(list, new Set(['a']), 'hindi').familiarShare, 0.2);
+  assert.deepEqual(
+    personalizePlayNext({
+      candidates: songs('1', '2', '3', 'a', 'b', 'c'),
+      history: new Map(list.map((x) => [x.songId, x])),
+      dislikedIds: new Set(),
+      blockedTitles: new Set(),
+      now: NOW,
+      limit: 4,
+      familiarShare: context.familiarShare,
+    }),
+    ['1', 'a', '2', 'b']
   );
 });

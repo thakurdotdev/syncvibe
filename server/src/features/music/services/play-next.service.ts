@@ -13,6 +13,8 @@ import { cache } from '@/utils/redis';
 import sequelize from '@/utils/sequelize';
 import {
   cleanTitle,
+  devotionalCredit,
+  playbackMood,
   fillSparseRanking,
   worshipRecording,
   moodFit,
@@ -28,6 +30,7 @@ import {
 } from './play-next.scoring';
 import {
   personalizePlayNext,
+  contextTaste,
   steerPlayNext,
   spaceTracks,
   recentlyPlayed,
@@ -64,8 +67,8 @@ async function rankingFor(id: string) {
   const hybrid = isHybridEngine();
   const audio = hybrid ? await audioForSeed(indexPath, id, audioIndex) : undefined;
   const key = audio
-    ? `pn:h7:audio2:${audio.revision}:${id}`
-    : `${hybrid ? 'pn:h7:' : 'pn:v12:'}${id}`;
+    ? `pn:h8:audio2:${audio.revision}:${id}`
+    : `${hybrid ? 'pn:h8:' : 'pn:v13:'}${id}`;
   return { key, neighbors: audio?.neighbors };
 }
 const cacheTtl = (): number => (isHybridEngine() ? HYBRID_CACHE_TTL : CACHE_TTL);
@@ -299,7 +302,7 @@ const computeForSong = async (
   const baseSong = buildEntry(baseSongRow);
   // A devotional singer's film credits are not evidence of devotional music. Keep
   // even a short queue on topic, including when the next song becomes the seed.
-  if (baseSongRow.devotional) {
+  if (baseSongRow.devotional || devotionalCredit(baseSongRow.artistNames)) {
     const pool = await stationPool('devotional', [baseSong.language || 'hindi']);
     const candidates = pool
       .filter(
@@ -404,10 +407,10 @@ const computeForSong = async (
   }
   const [similarities, moods] = await Promise.all([
     relatedThemes(baseSongId, ids).catch(() => new Map<string, number>()),
-    songMoods([...labelIds]),
+    songMoods([...labelIds], true),
   ]);
   const worship = worshipRecording(baseSong);
-  const seedMood = moods.get(baseSongId) ?? audioMood(neighbors, moods);
+  const seedMood = playbackMood(baseSong.name, moods.get(baseSongId), audioMood(neighbors, moods));
   const reserve: ScoredItem[] = [];
   const scored: ScoredItem[] = [];
 
@@ -425,11 +428,15 @@ const computeForSong = async (
     }
     // Devotional seeds already use their own station. Shared film credits cannot cross that boundary.
     const mood = moods.get(entry.songId);
-    if (mood === 'devotional' || devotionalRecording.test(entry.name + ' ' + entry.albumName))
+    if (
+      devotionalCredit(songRow.artistNames) ||
+      mood === 'devotional' ||
+      devotionalRecording.test(entry.name + ' ' + entry.albumName)
+    )
       continue;
-    const inferred = mood ?? audioMood(nearby.get(entry.songId), moods);
+    const inferred = playbackMood(entry.name, mood, audioMood(nearby.get(entry.songId), moods));
     const fit = moodFit(seedMood, inferred) * (mood && moods.has(baseSongId) ? 1 : 0.5);
-    if (fit < 0 && (!related || (mood && moods.has(baseSongId)))) continue;
+    if (fit < 0) continue;
     const similarity = neighbors?.get(entry.songId);
     const credit = {
       songId: entry.songId,
@@ -437,13 +444,13 @@ const computeForSong = async (
       album: entry.albumId || entry.albumName,
       topSinger: entry.singers[0] || 'unknown',
     };
-    if (fit >= 0 && reserveSimilarity(baseSong, entry, similarity))
+    if (reserveSimilarity(baseSong, entry, similarity))
       reserve.push({
         ...credit,
         score: similarity! * 10 + (entry.isVariant === baseSong.isVariant ? 10 : 0),
       });
     if (!related && !audio?.discover) continue;
-    const boost = audio && fit >= 0 ? audio.bonus + (related ? audio.standout : 0) : 0;
+    const boost = audio ? audio.bonus + (related ? audio.standout : 0) : 0;
     const baseScore = scoreSong(entry, baseSong, linkStrength) + boost;
     if (baseScore < MIN_SCORE_THRESHOLD) continue;
     const score = baseScore + fit;
@@ -452,7 +459,52 @@ const computeForSong = async (
     scored.push({ ...credit, score: score + 12 * (similarities.get(entry.songId) ?? 0) });
   }
 
-  return fillSparseRanking(scored, reserve, 10);
+  const ranked = fillSparseRanking(scored, reserve, 10);
+  // Only expand from a confirmed editorial mood. Inferred energy is too broad for retrieval.
+  const label = moods.get(baseSongId);
+  if (
+    ranked.length >= 10 ||
+    !label ||
+    label === 'devotional' ||
+    worship ||
+    !baseSong.language ||
+    baseSong.language === 'unknown' ||
+    baseSong.isVariant
+  )
+    return ranked;
+  // A station outage must not discard the matches we already have.
+  const station = (await stationPool(label, [baseSong.language]).catch(() => [])).slice(0, 50);
+  const dominant = await songMoods(
+    station.map((row) => row.songId),
+    true
+  );
+  const used = new Set(ranked.map((id) => cleanTitle(candidateMap.get(id)!.songRow.name)));
+
+  const extras = station
+    .filter(
+      (row) =>
+        row.songId !== baseSongId &&
+        !candidateMap.has(row.songId) &&
+        dominant.get(row.songId) === label &&
+        !used.has(cleanTitle(row.name)) &&
+        !isVersionOfSeed(row.name, baseSong.name) &&
+        !hasVariantTag(row.name) &&
+        hasPlausibleLength(row, baseSong) &&
+        !devotionalRecording.test(row.name + ' ' + row.albumName) &&
+        !devotionalCredit(row.artistNames) &&
+        !worshipRecording({
+          name: row.name,
+          albumName: row.albumName,
+          singers: [row.singer, row.artistNames],
+        })
+    )
+    .map((row) => ({
+      songId: row.songId,
+      name: row.name,
+      topSinger: normalize(row.singer),
+      score: row.lists,
+    }));
+  return [...ranked, ...rankWithDiversity(extras, 10 - ranked.length)];
 };
 
 /** Songs that fit after this one, best first, the same for every listener. */
@@ -561,7 +613,12 @@ export const getPlayNextSongs = async (
   const history = new Map(
     profile?.listens.filter((row) => row.playedCount > 0).map((row) => [row.songId, row])
   );
-  const affinity = artistWeights(profile?.listens ?? [], now);
+  const context = contextTaste(
+    profile?.listens ?? [],
+    new Set([baseSongId, ...ids]),
+    facts.get(baseSongId)?.language ?? ''
+  );
+  const affinity = artistWeights(request ? (profile?.listens ?? []) : context.local, now);
   for (const artist of profile?.taste.artists ?? []) affinity.set(normalize(artist.name), 1);
   const skippedArtists = new Map<string, number>();
   for (const id of skipped) {
@@ -579,6 +636,7 @@ export const getPlayNextSongs = async (
     history,
     now,
     limit: candidates.length,
+    familiarShare: request ? undefined : context.familiarShare,
     dislikedIds: profile?.dislikes.songIds ?? new Set(),
     blockedTitles: profile?.dislikes.titles ?? new Set(),
   });

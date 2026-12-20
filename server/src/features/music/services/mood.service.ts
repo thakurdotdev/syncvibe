@@ -16,6 +16,8 @@ const RECENT_DAYS = 3;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 interface StationRow {
+  albumName: string;
+  artistNames: string;
   songId: string;
   name: string;
   singer: string;
@@ -28,9 +30,13 @@ interface StationRow {
  * Each song's mood: the one most of its editor playlists share. Songs no mood playlist holds are
  * left out. One query, since a mix needs the moods of a whole history at once.
  */
-export const songMoods = async (songIds: string[]): Promise<Map<string, string>> => {
+export const songMoods = async (
+  songIds: string[],
+  forPlayback = false
+): Promise<Map<string, string>> => {
   if (songIds.length === 0) return new Map();
   try {
+    const labels = forPlayback ? MOODS.filter((m) => m.key !== 'retro') : MOODS;
     const rows = await sequelize.query<{ songId: string; mood: string; lists: string }>(
       `
       WITH moods(key, pattern) AS (
@@ -41,12 +47,12 @@ export const songMoods = async (songIds: string[]): Promise<Map<string, string>>
       JOIN editorial_playlists p ON p.id = ps."playlistId" AND NOT p."isSingleArtist"
       JOIN moods m ON p.name ~* m.pattern
       WHERE ps."songId" IN (:songIds)
-      GROUP BY 1, 2
+      GROUP BY 1, 2 ORDER BY 1, 2
       `,
       {
         replacements: {
-          keys: MOODS.map((mood) => mood.key),
-          patterns: MOODS.map((mood) => mood.pattern),
+          keys: labels.map((mood) => mood.key),
+          patterns: labels.map((mood) => mood.pattern),
           songIds,
         },
         type: QueryTypes.SELECT,
@@ -71,13 +77,13 @@ export const stationPool = async (moodKey: string, languages: string[]): Promise
   const mood = moodByKey(moodKey);
   if (!mood) return [];
   const devotional = mood.key === 'devotional';
-  const key = `mood:${devotional ? 'v3' : 'v1'}:${mood.key}:${[...languages].sort().join(',')}`;
+  const key = `mood:${devotional ? 'v4' : 'v2'}:${mood.key}:${[...languages].sort().join(',')}`;
   const cached = await cache.get<StationRow[]>(key);
   if (cached) return cached;
 
   const rows = await sequelize.query<Omit<StationRow, 'lists'> & { lists: string }>(
     `
-    SELECT s."songId", s.name, s.duration,
+    SELECT s."songId", s.name, s.duration, s."albumName", s."artistNames",
       COALESCE(s."songData"#>>'{artist_map,primary_artists,0,name}', s."artistNames") AS singer,
       COALESCE(matches.lists, 1) AS lists
     FROM songs s
