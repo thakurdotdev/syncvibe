@@ -1,3 +1,4 @@
+import { loadIndex, audioMatch, audioBaseline } from './play-next.audio';
 import { relatedThemes } from './themes.service';
 import { Op, QueryTypes } from 'sequelize';
 import { Song } from '@/models/index';
@@ -47,7 +48,12 @@ const LINK_SHRINKAGE = 2;
 /** Read on each call so that switching the flag and restarting takes effect cleanly. */
 const isHybridEngine = (): boolean =>
   !process.env.RECO_ENGINE || process.env.RECO_ENGINE === 'hybrid';
-const cacheKey = (songId: string): string => `${isHybridEngine() ? 'pn:h5:' : 'pn:v10:'}${songId}`;
+const audioIndex = loadIndex(process.env.PLAY_NEXT_AUDIO_INDEX);
+const neighborsFor = (id: string) => (isHybridEngine() ? audioIndex?.songs.get(id) : undefined);
+const cacheKey = (songId: string): string =>
+  neighborsFor(songId)
+    ? `pn:h6:audio2:${audioIndex?.revision}:${songId}`
+    : `${isHybridEngine() ? 'pn:h6:' : 'pn:v11:'}${songId}`;
 const cacheTtl = (): number => (isHybridEngine() ? HYBRID_CACHE_TTL : CACHE_TTL);
 const SONG_ATTRS = [
   'id',
@@ -59,6 +65,7 @@ const SONG_ATTRS = [
   'duration',
   'songData',
 ] as const;
+const devotionalRecording = new RegExp(devotionalTitle, 'iu');
 const MIN_SCORE_THRESHOLD = 25;
 /** A room's taste is read from at most this many people, so a full room stays quick. */
 const MAX_ROOM_LISTENERS = 8;
@@ -347,6 +354,20 @@ const computeForSong = async (baseSongId: string): Promise<string[]> => {
     }
   }
 
+  const neighbors =
+    baseSong.language && baseSong.language !== 'unknown' ? neighborsFor(baseSongId) : undefined;
+  const baseline = audioBaseline(neighbors);
+  const missing = [...(neighbors?.keys() ?? [])].filter((id) => !candidateMap.has(id));
+  if (missing.length) {
+    const extra = await Song.findAll({
+      where: { songId: { [Op.in]: missing }, language: baseSong.language },
+      attributes: [...SONG_ATTRS],
+      raw: true,
+    }).catch(() => []);
+    for (const song of extra)
+      candidateMap.set(song.songId, { songRow: song as unknown as SongRow });
+  }
+
   // The same pool feeds Play Next, Daily Mix and Made for You. Lyrics can break a tie
   // only after the existing recording, language and minimum relevance checks.
   const ids = [...candidateMap.keys()];
@@ -359,22 +380,33 @@ const computeForSong = async (baseSongId: string): Promise<string[]> => {
 
   for (const { songRow, linkStrength } of candidateMap.values()) {
     const entry = buildEntry(songRow);
+    const audio = audioMatch(baseSong, entry, neighbors?.get(entry.songId), baseline);
+    const related = isRelatedToSeed(entry, baseSong, linkStrength);
     if (
       isVersionOfSeed(entry.name, baseSong.name) ||
       !hasPlausibleLength(entry, baseSong) ||
-      !isRelatedToSeed(entry, baseSong, linkStrength)
+      audio?.duplicate ||
+      (!related && !audio?.discover)
     ) {
       continue;
     }
-    const baseScore = scoreSong(entry, baseSong, linkStrength);
+    // Devotional seeds already use their own station. Shared film credits cannot cross that boundary.
+    const mood = moods.get(entry.songId);
+    if (mood === 'devotional' || devotionalRecording.test(entry.name + ' ' + entry.albumName))
+      continue;
+    const fit = moodFit(seedMood, mood);
+    if (fit < 0 && !related) continue;
+    const boost = audio && fit >= 0 ? audio.bonus + (related ? audio.standout : 0) : 0;
+    const baseScore = scoreSong(entry, baseSong, linkStrength) + boost;
     if (baseScore < MIN_SCORE_THRESHOLD) continue;
-    const score = baseScore + moodFit(seedMood, moods.get(entry.songId));
+    const score = baseScore + fit;
     if (score < MIN_SCORE_THRESHOLD) continue;
 
     scored.push({
       songId: entry.songId,
       score: score + 12 * (similarities.get(entry.songId) ?? 0),
       name: entry.name,
+      album: neighbors ? entry.albumId || entry.albumName : undefined,
       topSinger: entry.singers[0] || 'unknown',
     });
   }

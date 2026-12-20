@@ -191,3 +191,17 @@ describe('rankWithDiversity', () => {
     assert.equal(rankWithDiversity([item('a', 2, 'a'), item('b', 1, 'b')], 1).length, 1);
   });
 });
+
+describe('soundtrack diversity for audio pilot seeds', () => {
+  it('defers the third song from an album, keeping it when choices run out', () => {
+    const items = ['a', 'a', 'a', 'b', 'c', 'd', 'e'].map((album, i) => ({
+      songId: String(i),
+      name: String(i),
+      score: 100 - i,
+      topSinger: String(i),
+      album,
+    }));
+    assert.deepEqual(rankWithDiversity(items, 7), ['0', '1', '3', '4', '5', '6', '2']);
+    assert.deepEqual(rankWithDiversity(items.slice(0, 3), 3), ['0', '1', '2']);
+  });
+});

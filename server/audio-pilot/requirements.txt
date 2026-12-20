@@ -1,0 +1,5 @@
+ai-edge-litert==2.5.0
+av==19.1.0
+numpy==2.5.5
+onnxruntime==1.32.0
+scipy==1.18.1

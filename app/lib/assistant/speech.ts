@@ -163,7 +163,9 @@ async function recognize<T>(
     return session.current() ? result : null;
   } catch (error) {
     if (!session.current()) return null;
-    throw new Error(voiceErrorMessage(error));
+    throw Object.assign(new Error(voiceErrorMessage(error)), {
+      code: (error as { code?: string } | null)?.code,
+    });
   } finally {
     for (const sub of subs) sub.remove();
   }

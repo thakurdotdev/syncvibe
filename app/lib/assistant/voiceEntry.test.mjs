@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
-import { createVoiceSessions, startEntry } from './voiceEntry.ts';
+import { captureRequest, createVoiceSessions, startEntry } from './voiceEntry.ts';
 
 it('starts on tap and replays the latest state when navigation finishes after speech', async () => {
   const events = [];
@@ -102,4 +102,53 @@ it('preserves user volume changes, quiet playback and excluded players', () => {
     test.sessions.start().done();
     assert.deepEqual(test.events, []);
   }
+});
+
+it('recovers the displayed request only after speech ends and a final is missing', async () => {
+  const callbacks = { onPartial() {} };
+  for (const code of ['ERR_VOICE_NO_SPEECH', 'ERR_VOICE_TIMEOUT']) {
+    const start = async (events) => {
+      events.onPartial('play');
+      events.onPartial('play what I listen mostly');
+      events.onEndOfSpeech();
+      throw Object.assign(new Error('failed'), { code });
+    };
+    const attach = startEntry(start);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(await captureRequest(attach, callbacks, () => false), {
+      results: [{ text: 'play what I listen mostly' }],
+      recovered: true,
+    });
+  }
+  const finish = async (events) => {
+    events.onPartial('play Achi Lagti Ho');
+    return [];
+  };
+  assert.equal(await captureRequest(finish, callbacks, () => false), null);
+  assert.equal((await captureRequest(finish, callbacks, () => true)).recovered, true);
+});
+
+it('prefers final results and never recovers cancellation, a live partial or a mic error', async () => {
+  const capture = (result, ended = true) =>
+    captureRequest(
+      async (events) => {
+        events.onPartial('play a song');
+        if (ended) events.onEndOfSpeech();
+        if (result instanceof Error) throw result;
+        return result;
+      },
+      { onPartial() {} },
+      () => false
+    );
+  const results = [{ text: 'play another song', confidence: 0.3 }];
+  assert.deepEqual(await capture(results), { results, recovered: false });
+  assert.equal(await capture(null), null);
+  await assert.rejects(
+    capture(Object.assign(new Error('timeout'), { code: 'ERR_VOICE_TIMEOUT' }), false),
+    /timeout/
+  );
+  await assert.rejects(
+    capture(Object.assign(new Error('audio'), { code: 'ERR_VOICE_SOURCE' })),
+    /audio/
+  );
 });

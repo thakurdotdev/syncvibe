@@ -24,6 +24,7 @@ export interface ScoredItem {
   score: number;
   name: string;
   topSinger: string;
+  album?: string;
 }
 
 const VARIANT_TAGS = [
@@ -203,13 +204,20 @@ export const rankWithDiversity = (scored: ScoredItem[], limit: number): string[]
   }
 
   const result: string[] = [];
+  const albums = new Map<string, number>();
   let lastSinger: string | null = null;
   while (pool.length > 0 && result.length < limit) {
     // Avoid a large jump in relevance just to alternate artists.
+    // Prefer a third album over a third track from one soundtrack in the first six.
+    const eligible = (item: ScoredItem) =>
+      result.length >= 6 || !item.album || (albums.get(item.album) ?? 0) < 2;
+    const first = Math.max(0, pool.findIndex(eligible));
     const differentSinger = pool.findIndex(
-      (item) => item.topSinger !== lastSinger && item.score >= pool[0]!.score - 18
+      (item) =>
+        eligible(item) && item.topSinger !== lastSinger && item.score >= pool[first]!.score - 18
     );
-    const [next] = pool.splice(Math.max(differentSinger, 0), 1);
+    const [next] = pool.splice(differentSinger < 0 ? first : differentSinger, 1);
+    if (next!.album) albums.set(next!.album, (albums.get(next!.album) ?? 0) + 1);
     result.push(next!.songId);
     lastSinger = next!.topSinger;
   }

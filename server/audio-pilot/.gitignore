@@ -1,0 +1,6 @@
+__pycache__/
+*.onnx
+*.tflite
+*.partial
+*.json
+.venv/
