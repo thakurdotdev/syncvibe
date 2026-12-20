@@ -89,10 +89,10 @@ class Encoder:
             stream = container.streams.audio[0]
             stream.codec_context.thread_count = 1
             duration = float(stream.duration * stream.time_base)
-            if not 45 <= duration <= 720 or abs(duration - float(row["duration"])) > 8:
+            if not 12 <= duration <= 1200 or abs(duration - float(row["duration"])) > 8:
                 raise ValueError("duration mismatch")
             for fraction in (.18, .50, .82):
-                start = duration * fraction - 5
+                start = min(duration - 10.5, max(0, duration * fraction - 5))
                 container.seek(int(start / stream.time_base), stream=stream)
                 convert = av.AudioResampler(format="fltp", layout="mono", rate=48000)
                 parts, size = [], 0

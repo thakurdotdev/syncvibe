@@ -1,0 +1,31 @@
+[Unit]
+Description=SyncVibe incremental audio index
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=syncvibe-audio
+Group=shipyard-apps
+WorkingDirectory=@PROJECT_DIR@/current/server
+Environment=CATALOG_SERVER=@PROJECT_DIR@/current/server
+Environment=PATH=/usr/local/lib/shipyard-runtime/bin:/usr/bin:/bin
+Environment=PYTHONDONTWRITEBYTECODE=1
+LoadCredential=database-url:/etc/syncvibe-audio/database-url
+ExecStart=/opt/syncvibe-audio/venv/bin/python -u audio-pilot/worker.py /var/lib/syncvibe-audio @PROJECT_DIR@/audio/play-next.json.d
+StateDirectory=syncvibe-audio
+StateDirectoryMode=0700
+Restart=always
+RestartSec=60
+Nice=19
+CPUQuota=90%
+MemoryMax=1200M
+TasksMax=64
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=@PROJECT_DIR@/audio/play-next.json.d
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target
