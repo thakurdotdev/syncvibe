@@ -118,3 +118,45 @@ export function audioMatch(
     bonus: Math.min(24, Math.round((similarity - 0.8) * 150)),
   };
 }
+
+// Only independent editorial labels vote. Never propagate a prediction through the graph.
+export function audioMood(
+  neighbors: ReadonlyMap<string, number> | undefined,
+  labels: ReadonlyMap<string, string>
+) {
+  const votes = new Map<string, number>();
+  let total = 0;
+  let count = 0;
+  for (const [id, score] of neighbors ?? []) {
+    const mood = labels.get(id);
+    if (score < 0.85 || !mood || mood === 'devotional' || mood === 'retro') continue;
+    const weight = score - 0.8;
+    votes.set(mood, (votes.get(mood) ?? 0) + weight);
+    total += weight;
+    count++;
+  }
+  if (count < 3) return;
+  const winner = [...votes].sort((a, b) => b[1] - a[1])[0]!;
+  if (winner[1] >= total * 0.67) return winner[0];
+  for (const [energy, group] of [
+    ['soft', ['sad', 'chill', 'romantic']],
+    ['energetic', ['party', 'workout']],
+  ] as const) {
+    if (group.reduce((sum, label) => sum + (votes.get(label) ?? 0), 0) >= total * 0.8)
+      return energy;
+  }
+  return;
+}
+
+export function reserveSimilarity(seed: SongEntry, song: SongEntry, score?: number) {
+  if (!score || !seed.language || seed.language === 'unknown' || seed.language !== song.language)
+    return false;
+  if (seed.isVariant === song.isVariant) return score >= 0.9;
+  // A sparse alternate-version queue may use similar originals, never the reverse.
+  return (
+    seed.isVariant &&
+    !song.isVariant &&
+    /\b(slowed|reverb|lo-?fi|reprise|acoustic|unplugged)\b/i.test(seed.name) &&
+    score >= 0.9
+  );
+}

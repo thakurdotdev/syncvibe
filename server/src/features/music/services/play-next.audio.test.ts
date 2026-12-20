@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
-import { audioForSeed, audioMatch, audioBaseline, parseAudioIndex } from './play-next.audio';
+import {
+  audioMood,
+  reserveSimilarity,
+  audioForSeed,
+  audioMatch,
+  audioBaseline,
+  parseAudioIndex,
+} from './play-next.audio';
 import type { SongEntry } from './play-next.scoring';
 
 it('isolates cache revisions and rejects invalid, duplicate and self edges', () => {
@@ -76,4 +83,41 @@ it('refreshes individual seeds without restarting or invalidating other rankings
   writeFileSync(file, '{');
   assert.equal((await audioForSeed(path, 'seed', old))?.revision, old.revision);
   assert.equal(await audioForSeed(path, '../seed', old), undefined);
+});
+
+it('infers energy only with support from several close labeled recordings', () => {
+  const scores = new Map([
+    ['a', 0.91],
+    ['b', 0.91],
+    ['c', 0.91],
+    ['d', 0.81],
+  ]);
+  const labels = new Map([
+    ['a', 'sad'],
+    ['b', 'romantic'],
+    ['d', 'party'],
+  ]);
+  assert.equal(audioMood(scores, labels), undefined);
+  labels.set('c', 'chill');
+  assert.equal(audioMood(scores, labels), 'soft');
+  labels.set('c', 'party');
+  assert.equal(audioMood(scores, labels), undefined);
+  labels.set('a', 'party');
+  labels.set('b', 'party');
+  assert.equal(audioMood(scores, labels), 'party');
+  labels.set('c', 'devotional');
+  assert.equal(audioMood(scores, labels), undefined);
+});
+
+it('permits close originals only for sparse slowed or lo-fi queues', () => {
+  const slowed = {
+    name: 'Duniyaa (Slowed Reverbed)',
+    language: 'hindi',
+    isVariant: true,
+  } as SongEntry;
+  const original = { ...slowed, name: 'Jis Din Tum', isVariant: false };
+  assert.ok(reserveSimilarity(slowed, original, 0.91));
+  assert.ok(!reserveSimilarity(original, slowed, 0.93));
+  assert.ok(!reserveSimilarity(slowed, original, 0.89));
+  assert.ok(!reserveSimilarity(slowed, { ...original, language: 'tamil' }, 0.97));
 });

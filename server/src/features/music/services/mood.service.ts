@@ -71,7 +71,7 @@ export const stationPool = async (moodKey: string, languages: string[]): Promise
   const mood = moodByKey(moodKey);
   if (!mood) return [];
   const devotional = mood.key === 'devotional';
-  const key = `mood:${devotional ? 'v2' : 'v1'}:${mood.key}:${[...languages].sort().join(',')}`;
+  const key = `mood:${devotional ? 'v3' : 'v1'}:${mood.key}:${[...languages].sort().join(',')}`;
   const cached = await cache.get<StationRow[]>(key);
   if (cached) return cached;
 

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  worshipRecording,
   hasPlausibleLength,
   hasVariantTag,
   isRelatedToSeed,
@@ -204,4 +205,16 @@ describe('soundtrack diversity for audio pilot seeds', () => {
     assert.deepEqual(rankWithDiversity(items, 7), ['0', '1', '3', '4', '5', '6', '2']);
     assert.deepEqual(rankWithDiversity(items.slice(0, 3), 3), ['0', '1', '2']);
   });
+});
+
+it('collapses alternate punctuation on title-track releases', () => {
+  assert.ok(
+    isVersionOfSeed('Pal Pal Dil Ke Paas- Title Track', 'Pal Pal Dil Ke Paas – Title Track')
+  );
+  assert.ok(isVersionOfSeed('Don’t Stop', 'Dont Stop'));
+});
+it('recognizes worship catalog credits without treating a shared singer as worship', () => {
+  assert.ok(worshipRecording(song({ albumName: 'Yesayya Divyatejam' })));
+  assert.ok(worshipRecording(song({ singers: ['Ramesh Hosanna Ministries'] })));
+  assert.ok(!worshipRecording(song({ name: 'Hosanna', singers: ['Anuradha Paudwal'] })));
 });
