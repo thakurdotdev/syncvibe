@@ -228,8 +228,10 @@ def run(root, folder):
             titles.update((row['id'], row['title']) for row in rows)
             cursor = rows[-1]['cursor']
         while True:
-            busy = batch(db, encode, int(time.time()), titles)
-            busy = refresh(db, titles) or busy
+            refreshing = refresh(db, titles)
+            if refreshing:
+                publish(db, folder, traits)
+            busy = batch(db, encode, int(time.time()), titles) or refreshing
             publish(db, folder, traits)
             time.sleep(1 if busy else 300)
 

@@ -35,7 +35,8 @@ export function parseAudioIndex(raw: string) {
         throw new Error('Invalid neighbor');
       neighbors.set(id, score);
     }
-    if (neighbors.size) songs.set(seed, neighbors);
+    // A completed refresh may deliberately remove every duplicate from the old snapshot.
+    songs.set(seed, neighbors);
   }
   const traits: number[] | undefined =
     Array.isArray(data.traits) &&

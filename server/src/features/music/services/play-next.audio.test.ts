@@ -83,6 +83,8 @@ it('refreshes individual seeds without restarting or invalidating other rankings
   const changed = await audioForSeed(path, 'seed', old);
   assert.notEqual(changed?.revision, old.revision);
   assert.equal(changed?.neighbors.get('target'), 0.93);
+  writeFileSync(file, JSON.stringify({ version: 1, songs: { seed: [] } }));
+  assert.equal((await audioForSeed(path, 'seed', old))?.neighbors.size, 0);
   writeFileSync(file, '{');
   assert.equal((await audioForSeed(path, 'seed', old))?.revision, old.revision);
   assert.equal(await audioForSeed(path, '../seed', old), undefined);
