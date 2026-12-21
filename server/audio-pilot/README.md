@@ -1,6 +1,6 @@
 # Offline Play Next pilot
 
-The original snapshot is a fallback for the incremental index. With `PLAY_NEXT_AUDIO_INDEX` unset or an invalid snapshot, it uses standard ranking. The fallback loads once per process and has its own cache revision. Ranking can make one extra catalog query for up to 30 missing neighbors on a cache miss. The existing hybrid engine must be active. Shared recommendations, including rooms and mixes, can change for covered seeds.
+The original snapshot is a fallback for the incremental index. With `PLAY_NEXT_AUDIO_INDEX` unset or an invalid snapshot, it uses standard ranking. The fallback loads once per process and has its own cache revision. Ranking can make one extra catalog query for up to 60 missing neighbors on a cache miss. The existing hybrid engine must be active. Shared recommendations, including rooms and mixes, can change for covered seeds.
 
 ## Build an evaluation snapshot
 
@@ -34,4 +34,8 @@ The worker runs outside the API. It reads the catalog in pages of 100, checks fo
 
 Use the same model files and Python dependencies as above. Install the virtual environment under /opt/syncvibe-audio/venv, place the models under /var/lib/syncvibe-audio and supply the database URL through the root-only systemd credential in the unit template. Run as a dedicated syncvibe-audio account. Substitute the Shipyard project root for `@PROJECT_DIR@` and make the output folder writable by that account and readable by the server group. Start and enable the rendered unit after deploying the compiled catalog script. Restart the worker after deploying changes to worker code.
 
-The API reads `$PLAY_NEXT_AUDIO_INDEX.d/<songId>.json` before the original snapshot. Each file contains a single seed and up to 30 neighbors. File replacement is atomic and only changed seeds get new cache keys. A failed publish resumes from the SQLite dirty flags. Stopping the service leaves rankings in place. To roll back to the original snapshot, stop the worker and move the output folder aside. Check progress with `journalctl -u syncvibe-audio`.
+The API reads `$PLAY_NEXT_AUDIO_INDEX.d/<songId>.json` before the original snapshot. Each file contains a single seed and up to 60 neighbors. File replacement is atomic and only changed seeds get new cache keys. A failed publish resumes from the SQLite dirty flags. Stopping the service leaves rankings in place. To roll back to the original snapshot, stop the worker and move the output folder aside. Check progress with `journalctl -u syncvibe-audio`.
+
+Deploy the API and catalog exporter before restarting the worker. The worker loads normalized titles in pages, then refreshes 100 existing vectors per cycle. SQLite records the refresh cursor and pending publications. Existing vectors need no new downloads. The worker keeps at most one neighbor per normalized title. Instrumental shards alone allow scores down to 0.76 for fallback. Older shards still work without traits.
+
+The optional nine-element traits array uses the pinned YAMNet classifier head and the [class map](https://github.com/tensorflow/models/blob/master/research/audioset/yamnet/yamnet_class_map.csv). Values are standardized relative projections of the stored embedding, clipped to three standard deviations. They describe similarity and do not represent calibrated probabilities.

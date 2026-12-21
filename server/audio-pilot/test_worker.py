@@ -49,3 +49,29 @@ class IndexTests(TestCase):
             self.assertEqual(calls, ['2','1','3','2'])
             self.assertEqual(page.call_args_list[1], mock.call('new',2))
             self.assertEqual(page.call_args_list[2], mock.call('older',1))
+
+    def test_refresh_resumes_and_replaces_copies_without_reencoding(self):
+        db = worker.database(':memory:')
+        vector = np.array([1., 0.])
+        worker.extend(db, 'english', {str(i): vector for i in range(70)})
+        titles = {str(i): str(i) for i in range(70)}
+        titles.update({'1': '0', '3': '2'})
+        self.assertTrue(worker.refresh(db, titles, 1))
+        self.assertTrue(worker.refresh(db, titles, 69))
+        self.assertFalse(worker.refresh(db, titles))
+        for key, pairs in db.execute('SELECT id,pairs FROM tracks'):
+            names = [titles[i] for i, _ in json.loads(pairs)]
+            self.assertNotIn(titles[key], names)
+            self.assertEqual(len(set(names)), 60)
+        with TemporaryDirectory() as tmp:
+            worker.publish(db, Path(tmp), lambda _: [0] * 9)
+            data = json.loads((Path(tmp) / '0.json').read_text())
+            self.assertEqual(data['traits'], [0] * 9)
+            self.assertEqual(len(data['songs']['0']), 60)
+
+    def test_instrumental_floor_does_not_spill_into_other_languages(self):
+        db = worker.database(':memory:')
+        for lang in ['instrumental', 'english']:
+            worker.extend(db, lang, {lang: np.array([1., 0.]), lang+'2': np.array([.78, .62578])})
+            pairs = db.execute('SELECT pairs FROM tracks WHERE id=?', (lang,)).fetchone()[0]
+            self.assertEqual(bool(json.loads(pairs)), lang == 'instrumental')

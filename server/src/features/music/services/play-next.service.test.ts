@@ -48,10 +48,10 @@ it('ranks editorial matches by mood and applies listener vetoes even on a shared
     'broken',
     'reserve',
   ].map((id) => track(id));
-  let pool: string[] | null = null;
-  t.mock.method(cache, 'get', async () => pool);
-  t.mock.method(cache, 'set', async (_key: string, value: string[]) => {
-    pool = value;
+  const values = new Map<string, unknown>();
+  t.mock.method(cache, 'get', async (key: string) => values.get(key) ?? null);
+  t.mock.method(cache, 'set', async (key: string, value: unknown) => {
+    values.set(key, value);
     return true;
   });
   t.mock.method(db, 'query', async (sql: string) => {
@@ -84,6 +84,11 @@ it('ranks editorial matches by mood and applies listener vetoes even on a shared
     excludeSongIds: ['queued'],
     limit: 3,
   };
+  assert.deepEqual(
+    (await getPlayNextSongs({ ...params, userId: 1 })).map((s) => s.id),
+    ['match', 'reserve', 'original']
+  );
+  assert.ok(values.has('pn:shown:1'));
   assert.deepEqual(
     (await getPlayNextSongs({ ...params, userId: 1 })).map((s) => s.id),
     ['match', 'reserve', 'original']
