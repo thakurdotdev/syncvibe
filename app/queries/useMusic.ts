@@ -197,6 +197,7 @@ export const usePrefetchDetails = (kind: keyof typeof DETAILS, id: string | unde
 
 export const useSearchMusic = (query: string) => {
   return useQuery({
+    gcTime: 5 * 60 * 1000,
     queryKey: ['searchMusic', query],
     queryFn: () => searchMusic(query),
     enabled: !!query,
@@ -210,6 +211,7 @@ export const useSongRecommendationsQuery = (
   const api = useApi();
 
   return useQuery({
+    gcTime: 30 * 60 * 1000,
     queryKey: ['songRecommendations', id],
     queryFn: () => fetchSongRecommendations(api, id!),
     enabled: (options?.enabled ?? true) && !!id,

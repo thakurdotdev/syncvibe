@@ -9,7 +9,9 @@ import { useGroupPlaybackStore } from '@/stores/groupMusic/groupPlaybackStore';
 import { useGroupSessionStore } from '@/stores/groupMusic/groupSessionStore';
 import { fonts } from '@/theme/typography';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { memo } from 'react';
+import { memo, useEffect } from 'react';
+import { useIsFocused } from 'expo-router';
+import { useAppActive } from '@/hooks/useAppActive';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import Animated, {
   FadeIn,
@@ -66,6 +68,16 @@ const Progress = memo(function Progress({
   locked: boolean;
 }) {
   const { colors } = useTheme();
+  const focused = useIsFocused();
+  const active = useAppActive();
+  const playing = useGroupPlaybackStore((s) => s.isPlaying);
+  useEffect(() => {
+    if (!focused || !active || !playing) return;
+    const { startProgressPolling, stopProgressPolling } = useGroupPlaybackStore.getState();
+    startProgressPolling();
+    return stopProgressPolling;
+  }, [focused, active, playing]);
+
   const currentTime = useGroupPlaybackStore((s) => s.currentTime);
   const duration = useGroupPlaybackStore((s) => s.duration);
   const formatTime = useGroupPlaybackStore((s) => s.formatTime);

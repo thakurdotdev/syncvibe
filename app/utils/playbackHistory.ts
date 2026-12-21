@@ -16,6 +16,7 @@ const CURRENT_SONG_KEY = '@syncvibe/current_song';
 class PlaybackHistoryManager {
   private static instance: PlaybackHistoryManager;
   private currentSong: PlaybackProgress | null = null;
+  private lastSave: PlaybackProgress | null = null;
   private appState: string = 'active';
   private isPlaying: boolean = false; // Track playback state
 
@@ -29,9 +30,25 @@ class PlaybackHistoryManager {
   }
 
   private async saveToLocal(progress: PlaybackProgress): Promise<void> {
+    // Pause, native progress and background events can report the same checkpoint together.
+    const last = this.lastSave;
+    if (
+      last &&
+      last.songData === progress.songData &&
+      last.position === progress.position &&
+      last.duration === progress.duration &&
+      last.isPlaying === progress.isPlaying &&
+      last.synced === progress.synced &&
+      Math.abs(last.timestamp - progress.timestamp) < 1000
+    )
+      return;
+
+    const snapshot = { ...progress };
+    this.lastSave = snapshot;
     try {
       await AsyncStorage.setItem(CURRENT_SONG_KEY, JSON.stringify(progress));
     } catch (error) {
+      if (this.lastSave === snapshot) this.lastSave = null;
       console.error('Error saving current song progress locally:', error);
     }
   }

@@ -512,7 +512,7 @@ export const useGroupPlaybackStore = create<GroupPlaybackStore>()((set, get) => 
   startProgressPolling: () => {
     if (progressInterval) clearInterval(progressInterval);
 
-    progressInterval = setInterval(() => {
+    const read = () => {
       const { trackPlayerReady } = get();
       if (!trackPlayerReady) return;
 
@@ -526,7 +526,9 @@ export const useGroupPlaybackStore = create<GroupPlaybackStore>()((set, get) => 
       } catch {
         // TrackPlayer not ready
       }
-    }, 500);
+    };
+    read();
+    progressInterval = setInterval(read, 500);
   },
 
   stopProgressPolling: () => {

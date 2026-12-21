@@ -1,27 +1,55 @@
 import TrackPlayer, { type Progress } from '@rntp/player';
-import { useEffect, useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import { useAppActive } from './useAppActive';
+import { useFullPlayerOpen } from '@/stores/playerStore';
 
-const same = (a: Progress, b: Progress) => a.position === b.position && a.duration === b.duration;
+const listeners = new Set<() => void>();
+let timer: ReturnType<typeof setInterval> | undefined;
+let sample: Progress | undefined;
 
-/**
- * The native player's progress, read once a second. Unlike the library's `useProgress`, it
- * re-renders only when the position moved: nothing while paused, and nothing while the app is in
- * the background (it reads again on the way back).
- */
-export function useTrackProgress(): Progress {
+// The deck and orb share one clock. Remote-only ticks don't need a native read.
+function tick() {
+  sample = undefined;
+  listeners.forEach((read) => read());
+  sample = undefined;
+}
+
+export function subscribeProgress(read: () => void) {
+  listeners.add(read);
+  if (!timer) timer = setInterval(tick, 1000);
+  return () => {
+    listeners.delete(read);
+    if (!listeners.size) {
+      clearInterval(timer);
+      timer = undefined;
+    }
+  };
+}
+
+export function useDeckVisible() {
   const active = useAppActive();
-  const [progress, setProgress] = useState<Progress>(() => TrackPlayer.getProgress());
+  const covered = useFullPlayerOpen((s) => s.open);
+  return active && !covered;
+}
 
-  useEffect(() => {
+const empty: Progress = { position: 0, duration: 0, buffered: 0, cached: 0 };
+
+export function useTrackProgress(): Progress {
+  return useNativeProgress(useDeckVisible());
+}
+
+export function useNativeProgress(active: boolean): Progress {
+  const [progress, setProgress] = useState(() => (active ? TrackPlayer.getProgress() : empty));
+
+  useLayoutEffect(() => {
     if (!active) return;
-    const read = () => {
-      const next = TrackPlayer.getProgress();
-      setProgress((prev) => (same(prev, next) ? prev : next));
+    const update = (next: Progress) => {
+      setProgress((prev) =>
+        prev.position === next.position && prev.duration === next.duration ? prev : next
+      );
     };
-    read();
-    const timer = setInterval(read, 1000);
-    return () => clearInterval(timer);
+    update(TrackPlayer.getProgress());
+    return subscribeProgress(() => update((sample ??= TrackPlayer.getProgress())));
   }, [active]);
 
   return progress;

@@ -14,6 +14,7 @@ import {
 } from '@/utils/playEvents';
 import { AppState, AppStateStatus } from 'react-native';
 import TrackPlayer, { Event, RepeatMode } from '@rntp/player';
+import { syncQueueWindow } from './nativeQueue';
 import { setupPlayer } from '@/utils/playerSetup';
 import { setResumePoint, setTrackPlayerReady, takeResumePoint } from './trackPlayerState';
 import {
@@ -56,6 +57,7 @@ interface MediaItem {
 // ─── Configuration ───────────────────────────────────
 
 const QUEUE_LOOKAHEAD = 3;
+const QUEUE_HISTORY = 3;
 /** Group a burst of queue changes (set a playlist, then play from it) into one native sync. */
 const QUEUE_SYNC_DELAY_MS = 50;
 const MAX_TRACK_CACHE_SIZE = 50;
@@ -263,12 +265,6 @@ const applyPendingResume = (songId: string) => {
   if (resumeAt > 0) enforceResume(songId, resumeAt);
 };
 
-/**
- * Makes the songs after the current one in the native queue match your queue. The native
- * queue is a small window and it's what actually plays next when a song ends, so any drift
- * means the UI promises one song and another plays. Safe to call any time: it does nothing
- * when they already match, and keeps the matching start so a preloaded next song survives.
- */
 const syncNativeQueue = () => {
   if (!initialized || store().activePlayerMode !== 'normal') return;
 
@@ -278,28 +274,12 @@ const syncNativeQueue = () => {
 
   const { playlist } = store();
   const current = playlist.findIndex((song) => song.id === queue[activeIdx].mediaId);
-  const wanted =
-    current >= 0 ? toMediaItems(playlist.slice(current + 1, current + 1 + QUEUE_LOOKAHEAD)) : [];
-  const upcoming = queue.slice(activeIdx + 1);
-
-  let same = 0;
-  while (
-    same < wanted.length &&
-    same < upcoming.length &&
-    wanted[same].mediaId === upcoming[same].mediaId
-  ) {
-    same += 1;
-  }
-
-  // Past songs stay so native "previous" works, unless one is coming up again: looking a song
-  // up by id must find the upcoming one. Removed last to first so the indexes stay valid.
-  const wantedIds = new Set(wanted.map((track) => track.mediaId));
+  // A shared queue update can arrive before its new active song.
+  if (current < 0) return;
+  const before = toMediaItems(playlist.slice(Math.max(0, current - QUEUE_HISTORY), current));
+  const after = toMediaItems(playlist.slice(current + 1, current + 1 + QUEUE_LOOKAHEAD));
   try {
-    if (same < upcoming.length) TrackPlayer.removeMediaItems(activeIdx + 1 + same, queue.length);
-    if (same < wanted.length) TrackPlayer.addMediaItems(wanted.slice(same));
-    for (let i = activeIdx - 1; i >= 0; i -= 1) {
-      if (wantedIds.has(queue[i].mediaId)) TrackPlayer.removeMediaItems(i, i + 1);
-    }
+    syncQueueWindow(TrackPlayer, queue, activeIdx, before, after);
   } catch (error) {
     console.error('Error syncing native queue:', error);
   }

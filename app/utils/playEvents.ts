@@ -45,6 +45,7 @@ let sessionId: string | null = null;
 let lastActivityAt = 0;
 let isFlushing = false;
 let queueWrites: Promise<unknown> = Promise.resolve();
+const MAX_RECOMMENDATIONS = 200;
 const recommendations = new Map<string, { seedSongId: string; position: number }>();
 /** A quick skip: moved on before this much of the song played. */
 const QUICK_SKIP_MS = 30_000;
@@ -190,6 +191,7 @@ const begin = (song: Song, source: PlaySource, positionSeconds = 0) => {
 export const setPlayEventsEnabled = (value: boolean) => {
   enabled = value;
   if (!value) {
+    recommendations.clear();
     active = null;
     pendingEndReason = null;
     saveActive();
@@ -204,7 +206,14 @@ export const setPlayEndReason = (reason: PlayEndReason, keepExisting = false) =>
 
 /** Remembers which songs came from a recommendation, to credit them if they're played. */
 export const markRecommendations = (seedSongId: string, songs: Array<{ id: string }>) => {
-  songs.forEach((song, position) => recommendations.set(song.id, { seedSongId, position }));
+  songs.forEach((song, position) => {
+    recommendations.delete(song.id);
+    recommendations.set(song.id, { seedSongId, position });
+    if (recommendations.size > MAX_RECOMMENDATIONS) {
+      const oldest = recommendations.keys().next().value;
+      if (oldest !== undefined) recommendations.delete(oldest);
+    }
+  });
 };
 
 export const recordPlayStart = (song: Song, resumed = false) => {

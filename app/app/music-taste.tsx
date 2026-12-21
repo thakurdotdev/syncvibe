@@ -29,6 +29,7 @@ const useArtistSearch = (query: string) => {
     return () => clearTimeout(timer);
   }, [query]);
   return useQuery({
+    gcTime: 10 * 60 * 1000,
     queryKey: ['artistSearch', debounced.trim().toLowerCase()],
     queryFn: () => searchArtists(debounced),
     enabled: debounced.trim().length >= 2,
