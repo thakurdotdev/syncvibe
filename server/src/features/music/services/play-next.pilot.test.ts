@@ -48,10 +48,23 @@ it('discovers strong matches, keeps mood vetoes and isolates the pilot cache', a
     artistNames: songId === 'artist' ? 'seed' : songId,
     songData: {},
   });
+  let stationAvailable = true;
   t.mock.method(db, 'query', async (sql: string) => {
     if (sql.includes('AS devotional')) return [track('seed', 'Kun Faaya Kun')];
+    if (sql.includes('matches.lists')) {
+      if (!stationAvailable) throw Error('Station offline');
+      return ['compatible', 'opposite', 'religious'].map((id) => ({
+        ...track(id),
+        singer: id,
+        lists: '2',
+        albumName: id === 'religious' ? 'Morning Bhajans' : '',
+      }));
+    }
     if (sql.includes('AS mood'))
       return [
+        { songId: 'compatible', mood: 'sad', lists: '2' },
+        { songId: 'religious', mood: 'sad', lists: '2' },
+        { songId: 'opposite', mood: 'party', lists: '3' },
         { songId: 'seed', mood: 'sad', lists: '2' },
         { songId: 'prayer', mood: 'devotional', lists: '4' },
         { songId: 'conflict', mood: 'party', lists: '2' },
@@ -71,9 +84,11 @@ it('discovers strong matches, keeps mood vetoes and isolates the pilot cache', a
           track('artist'),
         ]
   );
+  assert.deepEqual(await getRelatedSongIds('seed'), ['artist', 'new', 'compatible']);
+  stationAvailable = false;
   assert.deepEqual(await getRelatedSongIds('seed'), ['artist', 'new']);
-  assert.ok(keys.some((key) => key.startsWith('pn:h7:audio2:')));
+  assert.ok(keys.some((key) => key.startsWith('pn:h8:audio2:')));
   process.env.RECO_ENGINE = 'legacy';
   assert.deepEqual(await getRelatedSongIds('seed'), []);
-  assert.ok(keys.includes('pn:v12:seed'));
+  assert.ok(keys.includes('pn:v13:seed'));
 });

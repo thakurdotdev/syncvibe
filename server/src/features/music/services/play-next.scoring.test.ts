@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   worshipRecording,
+  playbackMood,
+  devotionalCredit,
   fillSparseRanking,
   hasPlausibleLength,
   hasVariantTag,
@@ -224,4 +226,13 @@ it('recognizes worship catalog credits without treating a shared singer as worsh
   assert.ok(worshipRecording(song({ albumName: 'Yesayya Divyatejam' })));
   assert.ok(worshipRecording(song({ singers: ['Ramesh Hosanna Ministries'] })));
   assert.ok(!worshipRecording(song({ name: 'Hosanna', singers: ['Anuradha Paudwal'] })));
+});
+
+it('separates era from energy and recognizes explicit religious credits and duet versions', () => {
+  assert.equal(playbackMood('Track', 'retro', 'soft'), 'soft');
+  assert.ok(moodFit('romantic', playbackMood('Dard E Disco', 'retro')) < 0);
+  assert.equal(playbackMood('Track', 'sad', 'party'), 'sad');
+  assert.ok(devotionalCredit('Singer, Pujya Example Ji Maharaj'));
+  assert.ok(!devotionalCredit('Example Ji'));
+  assert.ok(isVersionOfSeed('Perfect Duet (with Beyoncé)', 'Perfect'));
 });
