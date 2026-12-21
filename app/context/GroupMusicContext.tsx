@@ -130,15 +130,6 @@ export function GroupMusicProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const isPlaying = pb((s) => s.isPlaying);
-  useEffect(() => {
-    if (isPlaying) {
-      pb.getState().startProgressPolling();
-    } else {
-      pb.getState().stopProgressPolling();
-    }
-  }, [isPlaying]);
-
   // --- TrackPlayer event listeners ---
   useEffect(() => {
     const subIsPlaying = TrackPlayer.addEventListener(Event.IsPlayingChanged, ({ playing }) => {
@@ -148,13 +139,10 @@ export function GroupMusicProvider({ children }: { children: ReactNode }) {
 
         pb.setState({ isPlaying: playing });
         if (playing) {
-          pb.getState().startProgressPolling();
           noteRoomPlaybackStarted();
           // Sound has only just started, after however long it took to buffer: measure that as
           // soon as the player has settled rather than waiting for the next regular check.
           setTimeout(() => pb.getState().checkDrift(), ROOM_ACTION_SETTLE_MS + 100);
-        } else {
-          pb.getState().stopProgressPolling();
         }
       } catch (err) {
         console.error('Error handling playback state:', err);

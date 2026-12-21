@@ -1,24 +1,23 @@
-import { useTrackProgress } from '@/hooks/useTrackProgress';
+import { subscribeProgress, useDeckVisible, useNativeProgress } from '@/hooks/useTrackProgress';
 import { useEffect, useState } from 'react';
 import { remoteProgress } from '@/lib/player';
-import { usePlayerSessionStore, useRemoteDevice } from '@/stores/playerSessionStore';
+import { remoteDeviceOf, usePlayerSessionStore } from '@/stores/playerSessionStore';
+import { usePlayerStore } from '@/stores/playerStore';
 
-/**
- * The song's progress for a progress bar: the native player's, or, while another of your
- * devices plays, that device's, worked out from the shared timeline.
- */
+/** In rooms the phone plays locally even when another device plays personal music. */
 export const usePlayerProgress = () => {
-  const native = useTrackProgress();
-  const remote = useRemoteDevice();
-  const playing = usePlayerSessionStore((s) => Boolean(remote && s.playback?.timeline.playing));
-  const rev = usePlayerSessionStore((s) => (remote ? s.playback?.rev : null));
+  const visible = useDeckVisible();
+  const inRoom = usePlayerStore((s) => s.activePlayerMode === 'group');
+  const remote = usePlayerSessionStore((s) => (!inRoom && remoteDeviceOf(s) ? s.playback : null));
+  const native = useNativeProgress(visible && !remote);
+  // Stop the clock while covered, but keep the remote timeline for the closing animation.
+  const playing = visible && remote?.timeline.playing;
   const [, setTick] = useState(0);
 
   useEffect(() => {
     if (!playing) return;
-    const timer = setInterval(() => setTick((n) => n + 1), 1000);
-    return () => clearInterval(timer);
-  }, [playing, rev]);
+    return subscribeProgress(() => setTick((n) => n + 1));
+  }, [playing]);
 
-  return remoteProgress() ?? native;
+  return remote ? (remoteProgress() ?? native) : native;
 };

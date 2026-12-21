@@ -24,9 +24,10 @@ export const getHomePageMusic = async (language = 'hindi'): Promise<HomePageResp
   return response.data.data;
 };
 
+const MAX_FETCHED_SONGS = 50;
 const fetchedSongs = new Map<string, Promise<Song>>();
 
-/** Some home sections list songs with no audio link. This fetches the full song, once each. */
+/** Some home sections list songs with no audio link. This fetches the full song and shares recent requests. */
 export const getFullSong = (id: string): Promise<Song> => {
   let pending = fetchedSongs.get(id);
   if (!pending) {
@@ -35,7 +36,13 @@ export const getFullSong = (id: string): Promise<Song> => {
       if (!song?.download_url?.length) throw new Error('Song has no audio');
       return song as Song;
     });
-    pending.catch(() => fetchedSongs.delete(id));
+    pending.catch(() => {
+      if (fetchedSongs.get(id) === pending) fetchedSongs.delete(id);
+    });
+    if (fetchedSongs.size >= MAX_FETCHED_SONGS) {
+      const oldest = fetchedSongs.keys().next().value;
+      if (oldest !== undefined) fetchedSongs.delete(oldest);
+    }
     fetchedSongs.set(id, pending);
   }
   return pending;
