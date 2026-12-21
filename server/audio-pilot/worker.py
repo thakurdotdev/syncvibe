@@ -29,17 +29,30 @@ def database(path):
     return db
 
 
-def best(pairs):
-    return sorted(pairs, key=lambda p: (-p[1], p[0]))[:30]
+def best(pairs, seed=None, titles=None):
+    titles = titles or {}
+    seen = {titles.get(seed) or seed}
+    result = []
+    for pair in sorted(pairs, key=lambda p: (-p[1], p[0])):
+        title = titles.get(pair[0]) or pair[0]
+        if title in seen:
+            continue
+        seen.add(title)
+        result.append(pair)
+        if len(result) == 60:
+            break
+    return result
 
 
-def extend(db, language, additions):
+def extend(db, language, additions, titles=None, rebuild=False):
     """Compare only fresh vectors to their language, updating both ends of each edge."""
     if not additions:
         return
+    floor = .76 if language == 'instrumental' else .8
     ids = list(additions)
     matrix = np.stack(list(additions.values())).astype('<f4')
-    db.executemany("INSERT INTO tracks(id,language,vector) VALUES(?,?,?)",
+    if not rebuild:
+        db.executemany("INSERT INTO tracks(id,language,vector) VALUES(?,?,?)",
                    [(key, language, v.tobytes()) for key, v in zip(ids, matrix)])
     incoming = {key: [] for key in ids}
     cursor = db.execute("SELECT id,vector,pairs FROM tracks WHERE language=?", (language,))
@@ -50,41 +63,68 @@ def extend(db, language, additions):
         for (key, _, stored), row in zip(block, scores):
             if key in incoming:
                 continue
-            hits = np.flatnonzero(row >= .8)
+            hits = np.flatnonzero(row >= floor)
             if not len(hits):
                 continue
-            previous = json.loads(stored)
+            previous = [] if rebuild else json.loads(stored)
             candidates = []
             for j in hits:
                 score = round(float(row[j]), 6)
                 candidates.append([ids[j], score])
                 incoming[ids[j]].append([key, score])
-            pairs = best(previous + candidates)
+            if rebuild:
+                continue
+            pairs = best(previous + candidates, key, titles)
             if pairs != previous:
                 updates.append((json.dumps(pairs), key))
         for i, (key, _, _) in enumerate(block):
             if key in incoming:
                 incoming[key] = best(incoming[key] + [
                     [ids[j], round(float(scores[i, j]), 6)]
-                    for j in np.flatnonzero(scores[i] >= .8) if ids[j] != key])
+                    for j in np.flatnonzero(scores[i] >= floor) if ids[j] != key], key, titles)
         for key in ids:
-            incoming[key] = best(incoming[key])
+            incoming[key] = best(incoming[key], key, titles)
         db.executemany("UPDATE tracks SET pairs=?,dirty=1 WHERE id=?", updates)
     db.executemany("UPDATE tracks SET pairs=?,dirty=1 WHERE id=?",
-                   [(json.dumps(pairs), key) for key, pairs in incoming.items() if pairs])
+                   [(json.dumps(pairs), key) for key, pairs in incoming.items() if pairs or rebuild])
 
 
-def publish(db, folder):
+class Traits:
+    # YAMNet class map: angry, sad, dance, acoustic guitar, exciting, hip hop,
+    # rapping, orchestra and soundtrack. The stored embedding is normalized,
+    # so these are relative projections, never probabilities or hard labels.
+    classes = [275, 272, 269, 138, 274, 212, 31, 179, 265]
+
+    def __init__(self, root):
+        model = build.Interpreter(model_path=build.weights(root / "official.tflite",
+            "141fba1cdaae842c816f28edc4937e8b4f0af4c8df21862ccc6b52dc567993c3"), num_threads=1)
+        head = next(t for t in model.get_tensor_details() if list(t["shape"]) == [521, 1024])
+        self.matrix = model.get_tensor(head['index'])[self.classes]
+        # Fixed scale measured on 2,048 catalog embeddings. Keep shard generations comparable.
+        self.mean = np.array([-2.603, -1.052, -.866, -1.306, -.761, -1.012, -1.228, -1.159, -.724])
+        self.std = np.array([.377, .365, .218, .242, .170, .252, .253, .219, .143])
+
+    def __call__(self, blob):
+        yam = np.frombuffer(blob, '<f4')[-1024:]
+        return np.clip((self.matrix @ yam - self.mean) / self.std, -3, 3).round(3).tolist()
+
+
+def publish(db, folder, traits=None):
     # A crash after the SQLite commit leaves dirty rows for the next run.
     folder.mkdir(exist_ok=True)
-    while rows := db.execute("SELECT id,pairs FROM tracks WHERE dirty=1 LIMIT 500").fetchall():
-        for key, pairs in rows:
+    while rows := db.execute("SELECT id,pairs,vector,language FROM tracks WHERE dirty=1 LIMIT 500").fetchall():
+        for key, pairs, vector, language in rows:
             temp = folder / (key + '.partial')
-            temp.write_text('{"version":1,"songs":{"' + key + '":' + pairs + '}}')
+            data = {"version": 1, "songs": {key: json.loads(pairs)}}
+            if language == 'instrumental':
+                data['instrumental'] = True
+            if traits:
+                data['traits'] = traits(vector)
+            temp.write_text(json.dumps(data, separators=(',', ':')))
             temp.chmod(0o640)
             temp.replace(folder / (key + '.json'))
         with db:
-            db.executemany("UPDATE tracks SET dirty=0 WHERE id=?", [(key,) for key, _ in rows])
+            db.executemany("UPDATE tracks SET dirty=0 WHERE id=?", [(key,) for key, _, _, _ in rows])
 
 
 def page(direction, cursor):
@@ -97,7 +137,7 @@ def page(direction, cursor):
     return json.loads(result.stdout)
 
 
-def batch(db, encode, now):
+def batch(db, encode, now, titles=None):
     state = dict(db.execute("SELECT key,value FROM state"))
     high = state.get('high')
     older = state.get('older', MAX_ID)
@@ -117,6 +157,8 @@ def batch(db, encode, now):
     seen = set()
     for row in fresh + history:
         key, lang = row['id'], row.get('language')
+        if titles is not None and row.get('title'):
+            titles[key] = row['title']
         if key in seen or db.execute('SELECT 1 FROM tracks WHERE id=?', (key,)).fetchone():
             continue
         seen.add(key)
@@ -134,12 +176,36 @@ def batch(db, encode, now):
         raise RuntimeError('No successful encodings; retaining cursor')
     with db:
         for lang, items in groups.items():
-            extend(db, lang, items)
+            extend(db, lang, items, titles)
         db.executemany('INSERT OR REPLACE INTO state VALUES(?,?)', state.items())
     total = db.execute('SELECT COUNT(*) FROM tracks').fetchone()[0]
     print(f"new={len(fresh)} history={len(history)} skipped={skipped} failed={failed} encoded={total}",
           flush=True)
     return bool(history or fresh)
+
+
+def refresh(db, titles, limit=100):
+    # Finish one bounded block per cycle; never download the old recordings again.
+    state = dict(db.execute("SELECT key,value FROM state"))
+    if 'distinct_end' not in state:
+        end = db.execute("SELECT COALESCE(MAX(rowid),0) FROM tracks").fetchone()[0]
+        with db:
+            db.execute("INSERT INTO state VALUES('distinct_end',?)", (end,))
+    else:
+        end = state['distinct_end']
+    cursor = state.get('distinct_cursor', 0)
+    if cursor >= end:
+        return False
+    rows = db.execute("SELECT rowid,id,language,vector FROM tracks WHERE rowid>? AND rowid<=? ORDER BY rowid LIMIT ?",
+                      (cursor, end, limit)).fetchall()
+    groups = {}
+    for _, key, lang, vector in rows:
+        groups.setdefault(lang, {})[key] = np.frombuffer(vector, dtype='<f4')
+    with db:
+        for lang, items in groups.items():
+            extend(db, lang, items, titles, rebuild=True)
+        db.execute("INSERT OR REPLACE INTO state VALUES('distinct_cursor',?)", (rows[-1][0] if rows else end,))
+    return True
 
 
 def run(root, folder):
@@ -154,10 +220,17 @@ def run(root, folder):
                 encoder = build.Encoder(root)
             return encoder.song(row)
 
-        publish(db, folder)
+        traits = Traits(root)
+        publish(db, folder, traits)
+        titles = {}
+        cursor = 0
+        while rows := page('titles', cursor):
+            titles.update((row['id'], row['title']) for row in rows)
+            cursor = rows[-1]['cursor']
         while True:
-            busy = batch(db, encode, int(time.time()))
-            publish(db, folder)
+            busy = batch(db, encode, int(time.time()), titles)
+            busy = refresh(db, titles) or busy
+            publish(db, folder, traits)
             time.sleep(1 if busy else 300)
 
 

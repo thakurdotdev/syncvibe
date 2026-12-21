@@ -216,3 +216,24 @@ export function spaceTracks<T extends Record<string, unknown>>(
   }
   return result.map((item) => item.song);
 }
+
+export interface QueueExposure {
+  seed: string;
+  ids: string[];
+  at: number;
+}
+
+// Only remember the top few suggestions. Retrying the same seed should be stable.
+export function priorQueues(history: QueueExposure[], seed: string, now: number) {
+  return history
+    .filter((row) => row.seed !== seed && now - row.at < 2 * 60 * 60 * 1000)
+    .slice(0, 8);
+}
+export function exposurePenalty(history: QueueExposure[], id: string) {
+  let points = 0;
+  for (const row of history) {
+    const rank = row.ids.indexOf(id);
+    if (rank >= 0) points += rank === 0 ? 8 : 3;
+  }
+  return Math.min(12, points);
+}

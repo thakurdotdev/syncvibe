@@ -1,5 +1,8 @@
 import {
   audioMood,
+  traitFit,
+  styleMatch,
+  sparseAudio,
   reserveSimilarity,
   audioForSeed,
   loadIndex,
@@ -31,6 +34,9 @@ import {
 import {
   personalizePlayNext,
   contextTaste,
+  priorQueues,
+  exposurePenalty,
+  type QueueExposure,
   steerPlayNext,
   spaceTracks,
   recentlyPlayed,
@@ -67,9 +73,9 @@ async function rankingFor(id: string) {
   const hybrid = isHybridEngine();
   const audio = hybrid ? await audioForSeed(indexPath, id, audioIndex) : undefined;
   const key = audio
-    ? `pn:h8:audio2:${audio.revision}:${id}`
-    : `${hybrid ? 'pn:h8:' : 'pn:v13:'}${id}`;
-  return { key, neighbors: audio?.neighbors };
+    ? `pn:h9:audio2:${audio.revision}:${id}`
+    : `${hybrid ? 'pn:h9:' : 'pn:v14:'}${id}`;
+  return { key, traits: audio?.traits, neighbors: audio?.neighbors };
 }
 const cacheTtl = (): number => (isHybridEngine() ? HYBRID_CACHE_TTL : CACHE_TTL);
 const SONG_ATTRS = [
@@ -288,7 +294,8 @@ const candidateOrder = (language: string) =>
 
 const computeForSong = async (
   baseSongId: string,
-  indexed?: Map<string, number>
+  indexed?: Map<string, number>,
+  seedTraits?: number[]
 ): Promise<string[]> => {
   const [baseSongRow] = await sequelize.query<SongRow & { devotional: boolean }>(
     `SELECT s.*, ${devotionalMatch} AS devotional FROM songs s WHERE s."songId" = :baseSongId`,
@@ -391,12 +398,14 @@ const computeForSong = async (
   // only after the existing recording, language and minimum relevance checks.
   const ids = [...candidateMap.keys()];
   // Only expand the bounded audio shortlist. One editorial lookup covers both hops.
+  const traits = new Map<string, number[]>();
   const nearby = new Map<string, Map<string, number>>();
   await Promise.all(
     [...(neighbors?.keys() ?? [])]
       .filter((id) => candidateMap.has(id))
       .map(async (id) => {
         const match = await audioForSeed(indexPath, id, audioIndex);
+        if (match?.traits) traits.set(id, match.traits);
         if (match) nearby.set(id, new Map([...match.neighbors].slice(0, 10)));
       })
   );
@@ -411,6 +420,15 @@ const computeForSong = async (
   ]);
   const worship = worshipRecording(baseSong);
   const seedMood = playbackMood(baseSong.name, moods.get(baseSongId), audioMood(neighbors, moods));
+  const peak = Math.max(
+    0,
+    ...[...(neighbors ?? [])]
+      .filter(([id]) => {
+        const row = candidateMap.get(id)?.songRow;
+        return row && !isVersionOfSeed(row.name, baseSong.name);
+      })
+      .map(([, value]) => value)
+  );
   const reserve: ScoredItem[] = [];
   const scored: ScoredItem[] = [];
 
@@ -435,28 +453,61 @@ const computeForSong = async (
     )
       continue;
     const inferred = playbackMood(entry.name, mood, audioMood(nearby.get(entry.songId), moods));
-    const fit = moodFit(seedMood, inferred) * (mood && moods.has(baseSongId) ? 1 : 0.5);
+    const style = styleMatch(seedMood, seedTraits, traits.get(entry.songId), mood);
+    if (seedMood === 'hiphop' && mood === 'party' && !style.aligned) continue;
+    const fit =
+      moodFit(style.dramatic ? 'workout' : seedMood, inferred) *
+      (mood && moods.has(baseSongId) ? 1 : 0.5);
     if (fit < 0) continue;
     const similarity = neighbors?.get(entry.songId);
+    const character = traitFit(seedTraits, traits.get(entry.songId));
+    const forceful = (seedTraits?.[0] ?? 0) > 1.25 && (seedTraits?.[4] ?? 0) > 0;
+    const intensity = forceful
+      ? Math.max(-15, Math.min(18, (traits.get(entry.songId)?.[0] ?? -0.6) * 10))
+      : 0;
     const credit = {
       songId: entry.songId,
       name: entry.name,
       album: entry.albumId || entry.albumName,
       topSinger: entry.singers[0] || 'unknown',
     };
-    if (reserveSimilarity(baseSong, entry, similarity))
+    if (
+      reserveSimilarity(baseSong, entry, similarity) ||
+      sparseAudio(
+        baseSong,
+        entry,
+        similarity,
+        peak,
+        character,
+        seedTraits,
+        traits.get(entry.songId)
+      )
+    )
       reserve.push({
         ...credit,
-        score: similarity! * 10 + (entry.isVariant === baseSong.isVariant ? 10 : 0),
+        score:
+          similarity! * 10 + character * 0.25 + (entry.isVariant === baseSong.isVariant ? 10 : 0),
       });
-    if (!related && !audio?.discover) continue;
+    const styleDiscovery =
+      style.aligned &&
+      (similarity ?? 0) >= 0.85 &&
+      baseSong.isVariant === entry.isVariant &&
+      baseSong.language === entry.language &&
+      character > 0;
+    if (!related && !audio?.discover && !styleDiscovery) continue;
     const boost = audio ? audio.bonus + (related ? audio.standout : 0) : 0;
-    const baseScore = scoreSong(entry, baseSong, linkStrength) + boost;
+    const baseScore = scoreSong(entry, baseSong, linkStrength) + boost + (styleDiscovery ? 25 : 0);
     if (baseScore < MIN_SCORE_THRESHOLD) continue;
     const score = baseScore + fit;
     if (score < MIN_SCORE_THRESHOLD) continue;
 
-    scored.push({ ...credit, score: score + 12 * (similarities.get(entry.songId) ?? 0) });
+    scored.push({
+      ...credit,
+      score: Math.max(
+        MIN_SCORE_THRESHOLD,
+        score + character + intensity + style.points + 12 * (similarities.get(entry.songId) ?? 0)
+      ),
+    });
   }
 
   const ranked = fillSparseRanking(scored, reserve, 10);
@@ -509,11 +560,11 @@ const computeForSong = async (
 
 /** Songs that fit after this one, best first, the same for every listener. */
 export const getRelatedSongIds = async (baseSongId: string): Promise<string[]> => {
-  const { key, neighbors } = await rankingFor(baseSongId);
+  const { key, neighbors, traits } = await rankingFor(baseSongId);
   const cached = await cache.get<string[]>(key);
   if (cached) return cached;
 
-  const computed = await computeForSong(baseSongId, neighbors);
+  const computed = await computeForSong(baseSongId, neighbors, traits);
   if (computed.length > 0) await cache.set(key, computed, cacheTtl());
   return computed;
 };
@@ -586,9 +637,11 @@ export const getPlayNextSongs = async (
   const skipped = [...new Set(params.skippedSongIds)];
   const finished = [...new Set(params.finishedSongIds)];
   const excluded = new Set([baseSongId, ...excludeSongIds, ...skipped, ...finished]);
-  const [cachedIds, profile] = await Promise.all([
+  const exposureKey = userId && !request ? 'pn:shown:' + userId : null;
+  const [cachedIds, profile, shown] = await Promise.all([
     getRelatedSongIds(baseSongId),
     userId ? loadProfile(userId) : null,
+    exposureKey ? cache.get<QueueExposure[]>(exposureKey) : null,
   ]);
   let ids = cachedIds.filter((id) => !excluded.has(id));
   if (request === 'different' && profile) {
@@ -660,6 +713,7 @@ export const getPlayNextSongs = async (
       (id) => recentlyPlayed(history.get(id), now) || (skippedArtists.get(singerOf(id)) ?? 0) >= 2
     )
   );
+  const recentQueues = priorQueues(shown ?? [], baseSongId, now.getTime());
   const ranked = steerPlayNext({
     candidates: eligible.map((songId) => ({
       songId,
@@ -667,7 +721,9 @@ export const getPlayNextSongs = async (
       album: normalize(facts.get(songId)?.album),
       mood: moodKey,
       affinity: affinity.get(singerOf(songId)),
-      sessionFit: Math.max(-5, Math.min(3, feedback.get(songId) ?? 0)),
+      sessionFit:
+        Math.max(-5, Math.min(3, feedback.get(songId) ?? 0)) -
+        exposurePenalty(recentQueues, songId),
       recent: recentlyPlayed(history.get(songId), now),
     })),
     baseSingers: new Set([singerOf(baseSongId)].filter(Boolean)),
@@ -698,7 +754,22 @@ export const getPlayNextSongs = async (
       if (result.length === limit) break;
     }
   }
-  return request === 'more' || request === 'different' ? result : spaceTracks(result, deferred);
+  const queue =
+    request === 'more' || request === 'different' ? result : spaceTracks(result, deferred);
+  if (exposureKey && queue.length)
+    await cache.set(
+      exposureKey,
+      [
+        {
+          seed: baseSongId,
+          ids: queue.slice(0, 5).map((song) => String(song.id)),
+          at: now.getTime(),
+        },
+        ...recentQueues,
+      ],
+      7200
+    );
+  return queue;
 };
 
 /**
@@ -761,8 +832,8 @@ export const rebuildAllPlayNext = async (): Promise<{ processed: number; total: 
     const batch = allSongs.slice(i, i + BATCH);
     await Promise.all(
       batch.map(async ({ songId }) => {
-        const { key, neighbors } = await rankingFor(songId);
-        const ids = await computeForSong(songId, neighbors);
+        const { key, neighbors, traits } = await rankingFor(songId);
+        const ids = await computeForSong(songId, neighbors, traits);
         if (ids.length > 0) {
           await cache.set(key, ids, cacheTtl());
         }

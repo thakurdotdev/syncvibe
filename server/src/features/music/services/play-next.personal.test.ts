@@ -3,6 +3,8 @@ import { describe, it } from 'node:test';
 import {
   spaceTracks,
   contextTaste,
+  priorQueues,
+  exposurePenalty,
   blockedTitlesOf,
   personalizePlayNext,
   steerPlayNext,
@@ -197,4 +199,18 @@ it('limits taste to matching language and pool, increasing familiarity for loyal
     }),
     ['1', 'a', '2', 'b']
   );
+});
+
+it('rotates recent suggestions across seeds but ignores retries and expired queues', () => {
+  const now = 10_000_000;
+  const rows = ['a', 'b', 'c', 'd'].map((seed, i) => ({
+    seed,
+    ids: ['x', 'y'],
+    at: i === 3 ? 0 : now,
+  }));
+  const history = priorQueues(rows, 'a', now);
+  assert.equal(history.length, 2);
+  assert.equal(exposurePenalty(history, 'x'), 12);
+  assert.equal(exposurePenalty(history, 'y'), 6);
+  assert.equal(exposurePenalty(history, 'unknown'), 0);
 });

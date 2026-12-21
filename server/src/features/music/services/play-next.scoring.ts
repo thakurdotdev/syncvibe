@@ -248,6 +248,11 @@ const energyGroups = [
 export function moodFit(seed?: string, candidate?: string) {
   if (!seed || !candidate) return 0;
   if (seed === candidate) return 32;
+  if (
+    (seed === 'hiphop' && ['romantic', 'sad', 'chill', 'soft'].includes(candidate)) ||
+    (candidate === 'hiphop' && ['romantic', 'sad', 'chill', 'soft'].includes(seed))
+  )
+    return -42;
   if (seed === 'devotional' || candidate === 'devotional') return -80;
   const group = energyGroups.find((g) => g.includes(seed));
   if (!group) return 0;

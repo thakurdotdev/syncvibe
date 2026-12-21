@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import { it } from 'node:test';
 import {
   audioMood,
+  traitFit,
+  styleMatch,
+  sparseAudio,
   reserveSimilarity,
   audioForSeed,
   audioMatch,
@@ -120,4 +123,31 @@ it('permits close originals only for sparse slowed or lo-fi queues', () => {
   assert.ok(!reserveSimilarity(original, slowed, 0.93));
   assert.ok(!reserveSimilarity(slowed, original, 0.89));
   assert.ok(!reserveSimilarity(slowed, { ...original, language: 'tamil' }, 0.97));
+});
+
+it('bounds expanded shards and treats missing or malformed traits as neutral', () => {
+  const pairs = Array.from({ length: 60 }, (_, i) => ['s' + i, 0.9]);
+  const parse = (list: unknown[], traits: unknown) =>
+    parseAudioIndex(JSON.stringify({ version: 1, songs: { seed: list }, traits }));
+  assert.equal(parse(pairs, [1]).traits, undefined);
+  assert.equal(parse(pairs, Array(9).fill(0)).songs.get('seed')?.size, 60);
+  assert.throws(() => parse([...pairs, ['end', 0.9]], null));
+  assert.equal(traitFit(undefined, [1]), 0);
+});
+it('recognizes strong rhythmic profiles and keeps sparse matches in context', () => {
+  const profile = [1.8, -1, 0.1, -1, 0.6, 1.5, 1.5, 0, 0];
+  assert.ok(
+    traitFit(profile, profile) >
+      traitFit(
+        profile,
+        profile.map((x) => -x)
+      )
+  );
+  assert.ok(styleMatch('party', profile, profile, 'workout').aligned);
+  assert.ok(!styleMatch('hiphop', profile, profile, 'party').aligned);
+  const song = { name: 'Theme', isVariant: false, language: 'instrumental' } as SongEntry;
+  assert.ok(sparseAudio(song, song, 0.79, 0.95, 5));
+  assert.ok(!sparseAudio(song, { ...song, name: 'Sleep' }, 0.79, 0.95, 5));
+  assert.ok(!sparseAudio(song, { ...song, language: 'hindi' }, 0.85, 0.88, 4));
+  assert.ok(!sparseAudio(song, song, 0.78, 0.9, -5));
 });
