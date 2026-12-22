@@ -4,6 +4,7 @@ import { metaChanged } from '@/socket/group-music/host';
 import { touchRoom } from '@/socket/group-music/room-store';
 import { MAX_SAVED_ROOMS, savedSnapshotOf } from '@/socket/group-music/saved-room';
 import { isHost, musicGroups } from '@/socket/group-music/state';
+import { moderateText } from '@/utils/moderation';
 
 /*
  * Rooms a host keeps between sessions. Saving links the live room to a saved_rooms row, which
@@ -94,6 +95,12 @@ export const renameSavedRoom = async (ownerId: number, id: number, name: string)
   if (!clean) throw new SavedRoomError('Give the room a name', 400);
   const row = await SavedRoom.findOne({ where: { id, ownerId } });
   if (!row) throw new SavedRoomError('Room not found', 404);
+  if (clean !== row.name) {
+    const check = await moderateText({ field: 'room name', value: clean, mode: 'strict' });
+    if (!check.allowed) {
+      throw new SavedRoomError(check.message ?? "That room name isn't allowed", 400);
+    }
+  }
   await row.update({ name: clean });
   const live = liveRoomOf(row);
   if (live) {

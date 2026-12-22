@@ -11,6 +11,7 @@ import { sameUsername } from '../username';
 import { updateSocketProfile } from '@/utils/socket-emitter';
 import { createRateLimiter } from '@/utils/rate-limiter';
 import { isCloudinaryUrl, likeContains } from '@/utils/helpers';
+import { moderateTexts, type TextModerationInput } from '@/utils/moderation';
 
 const generateSixDigitOTP = (): number => crypto.randomInt(100000, 999999);
 
@@ -69,10 +70,21 @@ export const updateUserDetailsService = async (userid: number, data: UpdateUserD
     throw new AuthError("Your email address can't be changed", 400);
   }
   // Only what changes is checked, so an older, longer value doesn't block saving the rest.
+  const fieldsToModerate: TextModerationInput[] = [];
   for (const field of ['name', 'username', 'bio'] as const) {
     const value = data[field];
     if (value && value !== user[field] && String(value).length > MAX_LENGTHS[field]) {
       throw new AuthError(`That ${field} is too long`, 400);
+    }
+    if (value && value !== user[field]) {
+      fieldsToModerate.push({ field, value: String(value) });
+    }
+  }
+
+  if (fieldsToModerate.length > 0) {
+    const check = await moderateTexts(fieldsToModerate);
+    if (!check.allowed) {
+      throw new AuthError(check.message ?? `That ${check.field ?? 'value'} isn't allowed`, 400);
     }
   }
 

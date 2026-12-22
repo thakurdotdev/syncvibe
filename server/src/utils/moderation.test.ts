@@ -1,0 +1,230 @@
+import assert from 'node:assert/strict';
+import { beforeEach, describe, it } from 'node:test';
+import {
+  checkTextLocally,
+  clearModerationMemoryCache,
+  isValidUsernameFormat,
+  moderateText,
+  moderateTexts,
+  type ModerationCache,
+} from './moderation';
+
+const createFakeCache = () => {
+  const store = new Map<string, unknown>();
+  let gets = 0;
+  let sets = 0;
+  const cacheStore: ModerationCache = {
+    async get<T>(key: string) {
+      gets++;
+      return store.has(key) ? (store.get(key) as T) : null;
+    },
+    async set(key: string, value: unknown) {
+      sets++;
+      store.set(key, value);
+      return true;
+    },
+  };
+  return {
+    cacheStore,
+    store,
+    stats: () => ({ gets, sets }),
+  };
+};
+
+const jsonResponse = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+
+describe('moderation local rules', () => {
+  beforeEach(() => clearModerationMemoryCache());
+
+  it('allows normal names, bios, and harmless substrings (Scunthorpe)', () => {
+    assert.equal(checkTextLocally({ field: 'name', value: 'Aarav Sharma' }).allowed, true);
+    assert.equal(checkTextLocally({ field: 'name', value: 'Ashit Verma' }).allowed, true);
+    assert.equal(checkTextLocally({ field: 'username', value: 'classic_bass.99' }).allowed, true);
+    assert.equal(
+      checkTextLocally({ field: 'bio', value: 'Cocktail lover, assistant editor, Scunthorpe' })
+        .allowed,
+      true
+    );
+    assert.equal(
+      checkTextLocally({ field: 'room name', value: 'Killer Late Night Mix' }).allowed,
+      true
+    );
+    assert.equal(
+      checkTextLocally({ field: 'playlist name', value: 'Documenting My Sussex Trip' }).allowed,
+      true
+    );
+  });
+
+  it('blocks reserved usernames and SyncVibe impersonation', () => {
+    for (const value of ['admin', 'A.d.m.i.n', 'support', 'syncvibe', 'syncvibe_official']) {
+      const result = checkTextLocally({ field: 'username', value });
+      assert.equal(result.allowed, false, value);
+      assert.equal(result.reason, 'reserved');
+      assert.equal(result.message, "That username isn't available");
+    }
+  });
+
+  it('validates username format without blocking valid legacy characters', () => {
+    assert.equal(isValidUsernameFormat('aarav_01.s-h'), true);
+    assert.equal(isValidUsernameFormat('a'), false);
+    assert.equal(isValidUsernameFormat('two..dots'), false);
+    assert.equal(isValidUsernameFormat('has space'), false);
+    assert.equal(isValidUsernameFormat('bad@name'), false);
+    assert.equal(isValidUsernameFormat('x'.repeat(51)), false);
+  });
+
+  it('catches obfuscated profanity, leetspeak, zero-width chars, and repeated letters', () => {
+    const samples = [
+      { field: 'name' as const, value: 'f.u.c.k you' },
+      { field: 'name' as const, value: 'fu\u200Bck' },
+      { field: 'name' as const, value: 'fuuuuuck' },
+      { field: 'username' as const, value: 'x_p0rn_king' },
+      { field: 'room name' as const, value: 'm4d4rch0d zone' },
+      { field: 'playlist name' as const, value: 'sh1t vibes' },
+    ];
+    for (const sample of samples) {
+      const result = checkTextLocally(sample);
+      assert.equal(result.allowed, false, sample.value);
+      assert.equal(result.reason, 'profanity');
+      assert.ok(!result.message?.toLowerCase().includes('fuck'));
+    }
+  });
+});
+
+describe('moderation OpenAI integration & caching', () => {
+  beforeEach(() => clearModerationMemoryCache());
+
+  it('batches cache misses into one OpenAI request and caches both clean and flagged results', async () => {
+    const fakeCache = createFakeCache();
+    let fetchCalls = 0;
+    let lastInput: Array<{ type: string; text: string }> = [];
+
+    const fetchFn: typeof fetch = async (_url, init) => {
+      fetchCalls++;
+      const parsed = JSON.parse(String(init?.body)) as {
+        model: string;
+        input: Array<{ type: string; text: string }>;
+      };
+      assert.equal(parsed.model, 'omni-moderation-latest');
+      lastInput = parsed.input;
+      return jsonResponse({
+        results: parsed.input.map((entry) =>
+          entry.text === 'NSFW phrase'
+            ? { flagged: true, category_scores: { sexual: 0.92 } }
+            : { flagged: false, category_scores: { sexual: 0.01 } }
+        ),
+      });
+    };
+
+    const first = await moderateTexts(
+      [
+        { field: 'name', value: 'Pankaj' },
+        { field: 'username', value: 'pankaj' }, // duplicate normalized (mode=strict) -> deduped
+        { field: 'bio', value: 'NSFW phrase' },
+      ],
+      { apiKey: 'test-key', cacheStore: fakeCache.cacheStore, fetchFn }
+    );
+    assert.equal(first.allowed, false);
+    assert.equal(first.field, 'bio');
+    assert.equal(first.reason, 'openai');
+    assert.equal(fetchCalls, 1);
+    assert.equal(lastInput.length, 2);
+    assert.equal(fakeCache.stats().sets, 2);
+
+    // Repeating hits the in-memory cache without another fetch or Redis read.
+    const second = await moderateTexts(
+      [
+        { field: 'name', value: 'pankaj' },
+        { field: 'bio', value: 'nsfw phrase' },
+      ],
+      { apiKey: 'test-key', cacheStore: fakeCache.cacheStore, fetchFn }
+    );
+    assert.equal(second.allowed, false);
+    assert.equal(second.field, 'bio');
+    assert.equal(fetchCalls, 1);
+    assert.equal(fakeCache.stats().gets, 2); // only from the first call
+
+    // Clearing memory cache still hits Redis without calling OpenAI.
+    clearModerationMemoryCache();
+    const third = await moderateText(
+      { field: 'bio', value: 'NSFW phrase' },
+      { apiKey: 'test-key', cacheStore: fakeCache.cacheStore, fetchFn }
+    );
+    assert.equal(third.allowed, false);
+    assert.equal(fetchCalls, 1);
+    assert.equal(fakeCache.stats().gets, 3);
+  });
+
+  it('allows song-themed violence below the relaxed threshold', async () => {
+    const fakeCache = createFakeCache();
+    const fetchFn: typeof fetch = async () =>
+      jsonResponse({
+        results: [{ flagged: true, category_scores: { violence: 0.65, sexual: 0.01 } }],
+      });
+
+    const result = await moderateText(
+      { field: 'playlist name', value: 'Killer Beats' },
+      { apiKey: 'test-key', cacheStore: fakeCache.cacheStore, fetchFn }
+    );
+    assert.equal(result.allowed, true);
+  });
+
+  it('fails open on HTTP 429 or network errors and does not cache the failure', async () => {
+    const fakeCache = createFakeCache();
+    let attempt = 0;
+    const fetchFn: typeof fetch = async () => {
+      attempt++;
+      if (attempt === 1) return jsonResponse({ error: 'rate limited' }, 429);
+      return jsonResponse({
+        results: [{ flagged: true, category_scores: { hate: 0.9 } }],
+      });
+    };
+
+    const first = await moderateText(
+      { field: 'room name', value: 'Some subtle slur' },
+      { apiKey: 'test-key', cacheStore: fakeCache.cacheStore, fetchFn }
+    );
+    assert.equal(first.allowed, true);
+    assert.equal(fakeCache.stats().sets, 0);
+
+    const second = await moderateText(
+      { field: 'room name', value: 'Some subtle slur' },
+      { apiKey: 'test-key', cacheStore: fakeCache.cacheStore, fetchFn }
+    );
+    assert.equal(second.allowed, false);
+    assert.equal(attempt, 2);
+  });
+
+  it('skips OpenAI when no API key is configured while still enforcing local rules', async () => {
+    const fakeCache = createFakeCache();
+    let fetchCalls = 0;
+    const fetchFn: typeof fetch = async () => {
+      fetchCalls++;
+      return jsonResponse({});
+    };
+
+    assert.equal(
+      (
+        await moderateText(
+          { field: 'name', value: 'Clean Name' },
+          { apiKey: null, cacheStore: fakeCache.cacheStore, fetchFn }
+        )
+      ).allowed,
+      true
+    );
+    assert.equal(
+      (
+        await moderateText(
+          { field: 'username', value: 'admin' },
+          { apiKey: null, cacheStore: fakeCache.cacheStore, fetchFn }
+        )
+      ).allowed,
+      false
+    );
+    assert.equal(fetchCalls, 0);
+  });
+});

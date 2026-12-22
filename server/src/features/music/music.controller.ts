@@ -4,6 +4,7 @@ import { Playlist, PlaylistSong, Song } from '@/models/index';
 import sequelize from '@/utils/sequelize';
 import { catalogSong, UnknownSongError } from './services/catalog.service';
 import { parseItemIds, parseSongIds } from './services/playlist-order.logic';
+import { moderateTexts, type TextModerationInput } from '@/utils/moderation';
 
 /**
  * Songs you placed by reordering, in that order, after any without a place: those are songs
@@ -64,6 +65,20 @@ export const createPlaylist = async (req: Request, res: Response): Promise<void>
       songs?: unknown;
     };
     const userId = req.user!.userid;
+    const fieldsToModerate: TextModerationInput[] = [];
+    if (typeof name === 'string' && name.trim()) {
+      fieldsToModerate.push({ field: 'playlist name', value: name.trim().slice(0, 200) });
+    }
+    if (typeof description === 'string' && description.trim()) {
+      fieldsToModerate.push({ field: 'playlist description', value: description.trim() });
+    }
+    if (fieldsToModerate.length > 0) {
+      const check = await moderateTexts(fieldsToModerate);
+      if (!check.allowed) {
+        res.status(400).json({ message: check.message ?? "That playlist text isn't allowed" });
+        return;
+      }
+    }
     const songIds = parseSongIds(songs);
     if (songIds.length === 0) {
       const playlist = await Playlist.create({ name, description, userId });
@@ -119,6 +134,25 @@ export const updatePlaylist = async (req: Request, res: Response): Promise<void>
     if (!playlist) {
       res.status(404).json({ message: 'Playlist not found' });
       return;
+    }
+
+    const fieldsToModerate: TextModerationInput[] = [];
+    if (typeof name === 'string' && name.trim() && name !== playlist.name) {
+      fieldsToModerate.push({ field: 'playlist name', value: name.trim().slice(0, 200) });
+    }
+    if (
+      typeof description === 'string' &&
+      description.trim() &&
+      description !== playlist.description
+    ) {
+      fieldsToModerate.push({ field: 'playlist description', value: description.trim() });
+    }
+    if (fieldsToModerate.length > 0) {
+      const check = await moderateTexts(fieldsToModerate);
+      if (!check.allowed) {
+        res.status(400).json({ message: check.message ?? "That playlist text isn't allowed" });
+        return;
+      }
     }
 
     await Playlist.update({ name, description }, { where: { id } });
