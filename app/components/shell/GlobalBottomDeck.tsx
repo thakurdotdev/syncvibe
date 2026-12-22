@@ -4,7 +4,7 @@ import { useUser } from '@/context/UserContext';
 import { traceMark } from '@/lib/perfTrace';
 import { useKeyboardVisible } from '@/hooks/useKeyboardVisible';
 import { useSegments } from 'expo-router';
-import { memo, useEffect, useState } from 'react';
+import { memo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -41,13 +41,12 @@ function GlobalBottomDeck() {
   const isTabRoot = tabSegment !== null && tabSegment !== 'profile';
   const activeTab = isTabRoot ? tabSegment : lastTab;
 
-  useEffect(() => {
-    if (isTabRoot) setLastTab(activeTab);
-  }, [isTabRoot, activeTab]);
+  if (isTabRoot && activeTab !== lastTab) setLastTab(activeTab);
   traceMark('deck-render');
-  const keyboardVisible = useKeyboardVisible();
+  const eligible = inTabs || DECK_PAGES.has(segments[0] ?? '');
+  const keyboardVisible = useKeyboardVisible(eligible);
   // Step aside while typing so the deck never sits on top of a composer or search field.
-  const visible = !keyboardVisible && (inTabs || DECK_PAGES.has(segments[0] ?? ''));
+  const visible = eligible && !keyboardVisible;
 
   // Once it has shown it stays mounted, hidden when it steps aside. Unmounting it built the
   // whole deck again (orb, rings, tabs, gestures) each time the keyboard closed and on every
@@ -62,6 +61,9 @@ function GlobalBottomDeck() {
 
   return (
     <View
+      collapsable={false}
+      importantForAccessibility={visible ? 'auto' : 'no-hide-descendants'}
+      accessibilityElementsHidden={!visible}
       pointerEvents={visible ? 'box-none' : 'none'}
       style={[styles.host, !visible && styles.hidden]}
     >
@@ -73,8 +75,8 @@ function GlobalBottomDeck() {
 const styles = StyleSheet.create({
   // Below the full-screen player (zIndex 999) so it always covers the deck.
   host: { ...StyleSheet.absoluteFill, zIndex: 50 },
-  // Not drawn or laid out, but kept: showing it again is instant.
-  hidden: { display: 'none' },
+  // Keep the native layout and orb measurements intact across keyboard transitions.
+  hidden: { opacity: 0 },
 });
 
 export default memo(GlobalBottomDeck);
