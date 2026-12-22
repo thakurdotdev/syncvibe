@@ -15,6 +15,8 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { DashboardHeading } from './Dashboard';
+import { openPanel } from './Live';
+import { useAdminAccess } from '@/lib/admin';
 import { MetricGrid } from './Overview';
 
 const ranges = [7, 30] as const;
@@ -273,10 +275,16 @@ export function RoomActivity({
 }: {
   rooms: NonNullable<AdminDashboard['analytics']>['rooms'];
 }) {
+  const { can } = useAdminAccess();
   const { colors } = useTheme();
   return (
     <View style={styles.details}>
-      <View style={[styles.release, { backgroundColor: colors.card }]}>
+      <PressableScale
+        accessibilityRole='button'
+        disabled={!can('users.view')}
+        onPress={() => openPanel('Shared rooms')}
+        style={[styles.release, { backgroundColor: colors.card }]}
+      >
         <View style={styles.line}>
           <Text
             accessibilityRole='header'
@@ -290,7 +298,7 @@ export function RoomActivity({
         <Text style={[styles.outcomes, { color: colors.mutedForeground }]}>
           Rooms with two or more connected listeners
         </Text>
-      </View>
+      </PressableScale>
       <SettingsGroup title='Room usage' card>
         <SettingsRow icon='plus-circle' label='Rooms created' value={count(rooms.created)} />
         <SettingsRow

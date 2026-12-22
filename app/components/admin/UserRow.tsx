@@ -1,7 +1,14 @@
+import { liveLabel } from './Live';
 import Avatar from '@/components/chat/Avatar';
 import PressableScale from '@/components/ui/PressableScale';
 import { useTheme } from '@/context/ThemeContext';
-import { formatAgo, platformName, signupLabel, type AdminUserSummary } from '@/lib/admin';
+import {
+  formatAgo,
+  platformName,
+  signupLabel,
+  type AdminUserSummary,
+  type LivePerson,
+} from '@/lib/admin';
 import { LIST_PRESS_DELAY, ROW_PRESS_SCALE } from '@/lib/motion';
 import { memo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
@@ -33,16 +40,22 @@ export const Pill = ({
 export const UserRow = memo(function UserRow({
   user,
   onPress,
+  joined,
+  online,
 }: {
+  joined?: boolean;
+  online?: LivePerson;
   user: AdminUserSummary;
   onPress: (user: AdminUserSummary) => void;
 }) {
   const { colors } = useTheme();
-  const second = [`@${user.username}`, user.email].filter(Boolean).join(' · ');
+  const second = `@${user.username}`;
 
-  const activity = user.lastActiveAt
-    ? `Active ${formatAgo(user.lastActiveAt)} · ${platformName(user.lastActivePlatform)}`
-    : 'No activity recorded';
+  const activity = online
+    ? liveLabel(online)
+    : user.lastActiveAt
+      ? `Active ${formatAgo(user.lastActiveAt)} · ${platformName(user.lastActivePlatform)}`
+      : 'No activity recorded';
   const signup =
     user.signupMethod || user.signupPlatform ? `Joined · ${signupLabel(user)}` : signupLabel(user);
 
@@ -53,9 +66,14 @@ export const UserRow = memo(function UserRow({
       unstable_pressDelay={LIST_PRESS_DELAY}
       accessibilityRole='button'
       accessibilityLabel={`${user.name}, @${user.username}${user.suspended ? ', suspended' : ''}, ${signup}, ${activity}`}
-      style={styles.row}
+      style={[styles.row, { backgroundColor: colors.card, borderColor: colors.hairline }]}
     >
-      <Avatar name={user.name} profilepic={user.profilepic ?? undefined} size='sm' />
+      <Avatar
+        isOnline={!!online}
+        name={user.name}
+        profilepic={user.profilepic ?? undefined}
+        size='sm'
+      />
       <View style={styles.text}>
         <View style={styles.nameLine}>
           <Text style={[styles.name, { color: colors.foreground }]} numberOfLines={1}>
@@ -65,14 +83,11 @@ export const UserRow = memo(function UserRow({
           {user.suspended ? <Pill label='Suspended' tone='destructive' /> : null}
           {!user.verified ? <Pill label='Unverified' /> : null}
         </View>
-        <Text style={[styles.detail, { color: colors.mutedForeground }]} numberOfLines={1}>
-          {second}
+        <Text style={[styles.detail, { color: colors.mutedForeground }]} numberOfLines={2}>
+          {second} · {joined ? signup : activity}
         </Text>
-        <View style={styles.activity}>
-          <Text style={[styles.detail, { color: colors.foreground }]}>{activity}</Text>
-          <Text style={[styles.detail, { color: colors.mutedForeground }]}>{signup}</Text>
-        </View>
       </View>
+      <Text style={{ color: colors.mutedForeground, fontSize: 20 }}>›</Text>
     </PressableScale>
   );
 });
@@ -80,15 +95,19 @@ export const UserRow = memo(function UserRow({
 const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
+    marginHorizontal: 16,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 16,
+    marginTop: 6,
     gap: 12,
-    paddingHorizontal: 20,
-    paddingVertical: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 14,
   },
   text: { flex: 1, minWidth: 0 },
   nameLine: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 4 },
-  activity: { marginTop: 4 },
-  name: { fontSize: 15.5, fontWeight: '500', flexShrink: 1 },
+
+  name: { fontSize: 15, fontWeight: '600', flexShrink: 1 },
   detail: { fontSize: 12.5, marginTop: 1 },
   pill: { paddingHorizontal: 8, height: 20, borderRadius: 10, justifyContent: 'center' },
   pillText: { fontSize: 11, fontWeight: '600' },

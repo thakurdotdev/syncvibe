@@ -1,4 +1,4 @@
-import { DECK_CLEARANCE } from '@/components/music/UnifiedBottomDeck';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '@/context/ThemeContext';
 import type { UseInfiniteQueryResult } from '@tanstack/react-query';
 import type { ReactElement } from 'react';
@@ -30,6 +30,7 @@ export function InfiniteList<T>({
   empty: string;
   header?: ReactElement | null;
 }) {
+  const { bottom } = useSafeAreaInsets();
   const { colors } = useTheme();
   return (
     <FlatList
@@ -63,7 +64,7 @@ export function InfiniteList<T>({
           <ActivityIndicator color={colors.primary} style={styles.loader} />
         ) : null
       }
-      contentContainerStyle={{ paddingBottom: DECK_CLEARANCE }}
+      contentContainerStyle={{ paddingBottom: bottom + 24 }}
     />
   );
 }

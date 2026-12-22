@@ -33,7 +33,10 @@ export default function AdminActivityScreen() {
 
   if (!can('activity.view') || !valid) return <Redirect href='/admin' />;
 
-  const items = activity.data?.pages.flatMap((page) => page.items) ?? [];
+  const items =
+    activity.data?.pages.flatMap((page) =>
+      page.items.filter((item) => item.type !== 'played' && item.type !== 'liked')
+    ) ?? [];
 
   return (
     <View style={[styles.root, { backgroundColor: colors.background }]}>

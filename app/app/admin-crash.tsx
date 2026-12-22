@@ -1,4 +1,4 @@
-import { DECK_CLEARANCE } from '@/components/music/UnifiedBottomDeck';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SettingsGroup, SettingsRow } from '@/components/profile/SettingsGroup';
 import { StackHeader } from '@/components/ui/AppHeader';
 import { useTheme } from '@/context/ThemeContext';
@@ -10,6 +10,7 @@ import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, View } from 
 
 /** One crash report in full, with its trace. */
 export default function AdminCrashScreen() {
+  const { bottom } = useSafeAreaInsets();
   const { colors } = useTheme();
   const api = useApi();
   const { can } = useAdminAccess();
@@ -38,7 +39,7 @@ export default function AdminCrashScreen() {
         </Text>
       ) : (
         <ScrollView
-          contentContainerStyle={[styles.content, { paddingBottom: DECK_CLEARANCE }]}
+          contentContainerStyle={[styles.content, { paddingBottom: bottom + 24 }]}
           showsVerticalScrollIndicator={false}
         >
           <SettingsGroup card>
@@ -70,7 +71,10 @@ export default function AdminCrashScreen() {
           {data.description || data.message ? (
             <View style={styles.block}>
               <Text style={[styles.label, { color: colors.mutedForeground }]}>Message</Text>
-              <Text style={[styles.message, { color: colors.foreground }]} selectable>
+              <Text
+                style={[styles.message, { color: colors.foreground, backgroundColor: colors.card }]}
+                selectable
+              >
                 {[data.description, data.message].filter(Boolean).join('\n\n')}
               </Text>
             </View>
@@ -94,13 +98,13 @@ export default function AdminCrashScreen() {
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  content: { paddingTop: 8, gap: 24 },
+  content: { paddingTop: 8, gap: 18 },
   loader: { paddingVertical: 40 },
   error: { fontSize: 14, textAlign: 'center', padding: 32 },
   block: { paddingHorizontal: 16, gap: 6 },
   label: { fontSize: 13, fontWeight: '600', paddingHorizontal: 4 },
-  message: { fontSize: 14, lineHeight: 20, paddingHorizontal: 4 },
-  traceBox: { borderRadius: 14, padding: 12 },
+  message: { fontSize: 14, lineHeight: 20, padding: 14, borderRadius: 16 },
+  traceBox: { borderRadius: 16, padding: 14 },
   trace: {
     fontFamily: Platform.select({ android: 'monospace', default: 'Courier' }),
     fontSize: 11.5,

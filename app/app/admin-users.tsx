@@ -1,5 +1,7 @@
 import { UserRow } from '@/components/admin/UserRow';
-import { DECK_CLEARANCE } from '@/components/music/UnifiedBottomDeck';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useAppActive } from '@/hooks/useAppActive';
+import { useLive } from '@/components/admin/Live';
 import { StackHeader } from '@/components/ui/AppHeader';
 import { Input } from '@/components/ui/input';
 import PressableScale from '@/components/ui/PressableScale';
@@ -16,8 +18,8 @@ import { BUTTON_PRESS_SCALE } from '@/lib/motion';
 import useApi from '@/utils/hooks/useApi';
 import Feather from '@expo/vector-icons/Feather';
 import { useInfiniteQuery } from '@tanstack/react-query';
-import { Redirect, router } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { Redirect, router, useLocalSearchParams, useIsFocused } from 'expo-router';
+import { useCallback, useEffect, useState, useMemo } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -30,6 +32,8 @@ import {
 
 const FILTERS: { value: UserFilter; label: string }[] = [
   { value: 'all', label: 'All' },
+  { value: 'online', label: 'Online' },
+  { value: 'today', label: 'Joined today' },
   { value: 'active', label: 'Active this week' },
   { value: 'new', label: 'New this week' },
   { value: 'suspended', label: 'Suspended' },
@@ -49,20 +53,45 @@ const openUser = (user: AdminUserSummary) =>
   router.push({ pathname: '/admin-user', params: { id: String(user.userid) } });
 
 export default function AdminUsersScreen() {
+  const { filter } = useLocalSearchParams<{ filter?: string }>();
+  return <UserDirectory initial={filter === 'today' ? 'today' : 'all'} />;
+}
+export function UserDirectory({
+  embedded = false,
+  initial = 'all',
+}: {
+  embedded?: boolean;
+  initial?: UserFilter;
+}) {
+  const insets = useSafeAreaInsets();
   const { colors } = useTheme();
   const api = useApi();
   const { can } = useAdminAccess();
+  const canLive = can('dashboard.view');
   const [text, setText] = useState('');
   const [q, setQ] = useState('');
   const [platform, setPlatform] = useState<ActivityPlatform | null>(null);
-  const [filter, setFilter] = useState<UserFilter>('all');
+  const [filter, setFilter] = useState<UserFilter>(initial);
 
   useEffect(() => {
-    const timer = setTimeout(() => setQ(text.trim()), SEARCH_DELAY_MS);
+    const timer = setTimeout(() => setQ(text.trim().replace(/^@/, '')), SEARCH_DELAY_MS);
     return () => clearTimeout(timer);
   }, [text]);
 
+  const focused = useIsFocused();
+  const foreground = useAppActive();
+  const live = useLive();
+  const connected = useMemo(
+    () =>
+      new Map(
+        live.isError || !canLive
+          ? []
+          : live.data?.people.map((person) => [person.userid, person] as const)
+      ),
+    [live.data, live.isError, canLive]
+  );
   const users = useInfiniteQuery({
+    refetchInterval: foreground && focused && filter === 'online' ? 15000 : false,
     queryKey: adminKeys.users(q, filter, platform),
     queryFn: ({ pageParam }) => adminApi.users(api, { q, filter, platform, page: pageParam }),
     initialPageParam: 1,
@@ -74,15 +103,22 @@ export default function AdminUsersScreen() {
   const total = users.data?.pages[0]?.total;
 
   const renderItem = useCallback(
-    ({ item }: { item: AdminUserSummary }) => <UserRow user={item} onPress={openUser} />,
-    []
+    ({ item }: { item: AdminUserSummary }) => (
+      <UserRow
+        online={connected.get(item.userid)}
+        user={item}
+        onPress={openUser}
+        joined={filter === 'today' || filter === 'new'}
+      />
+    ),
+    [filter, connected]
   );
 
   if (!can('users.view')) return <Redirect href='/admin' />;
 
   return (
     <View style={[styles.root, { backgroundColor: colors.background }]}>
-      <StackHeader title='Users' />
+      {!embedded && <StackHeader title={filter === 'today' ? 'New users' : 'Users'} />}
 
       <View style={styles.search}>
         <Input
@@ -105,28 +141,33 @@ export default function AdminUsersScreen() {
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.filters}
         >
-          {FILTERS.map((option) => {
-            const active = option.value === filter;
-            return (
-              <PressableScale
-                key={option.value}
-                onPress={() => setFilter(option.value)}
-                scaleTo={BUTTON_PRESS_SCALE}
-                accessibilityRole='button'
-                accessibilityState={{ selected: active }}
-                style={[styles.chip, { backgroundColor: active ? colors.primary : colors.raised }]}
-              >
-                <Text
+          {FILTERS.filter((option) => option.value !== 'online' || can('dashboard.view')).map(
+            (option) => {
+              const active = option.value === filter;
+              return (
+                <PressableScale
+                  key={option.value}
+                  onPress={() => setFilter(option.value)}
+                  scaleTo={BUTTON_PRESS_SCALE}
+                  accessibilityRole='button'
+                  accessibilityState={{ selected: active }}
                   style={[
-                    styles.chipText,
-                    { color: active ? colors.primaryForeground : colors.foreground },
+                    styles.chip,
+                    { backgroundColor: active ? colors.primary : colors.raised },
                   ]}
                 >
-                  {option.label}
-                </Text>
-              </PressableScale>
-            );
-          })}
+                  <Text
+                    style={[
+                      styles.chipText,
+                      { color: active ? colors.primaryForeground : colors.foreground },
+                    ]}
+                  >
+                    {option.label}
+                  </Text>
+                </PressableScale>
+              );
+            }
+          )}
         </ScrollView>
       </View>
 
@@ -200,7 +241,7 @@ export default function AdminUsersScreen() {
             <ActivityIndicator color={colors.primary} style={styles.loader} />
           ) : null
         }
-        contentContainerStyle={{ paddingBottom: DECK_CLEARANCE }}
+        contentContainerStyle={{ paddingBottom: embedded ? 16 : insets.bottom + 16 }}
       />
     </View>
   );
