@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -10,6 +10,7 @@ it('discovers strong matches, keeps mood vetoes and isolates the pilot cache', a
   const songs = {
     seed: [
       ['new', 0.95],
+      ['pop', 0.96],
       ['prayer', 0.99],
       ['bhakti', 0.99],
       ['weak', 0.824],
@@ -48,8 +49,17 @@ it('discovers strong matches, keeps mood vetoes and isolates the pilot cache', a
     artistNames: songId === 'artist' ? 'seed' : songId,
     songData: {},
   });
+  let instrumental = false;
+  const instrumentalTrack = (id: string, name = id) => ({
+    ...track(id, name),
+    language: 'instrumental',
+  });
   let stationAvailable = true;
   t.mock.method(db, 'query', async (sql: string) => {
+    if (instrumental)
+      return sql.includes('AS devotional')
+        ? [instrumentalTrack('solo', 'Fusion (Live) (Radio Edit)')]
+        : [];
     if (sql.includes('AS devotional')) return [track('seed', 'Kun Faaya Kun')];
     if (sql.includes('matches.lists')) {
       if (!stationAvailable) throw Error('Station offline');
@@ -62,6 +72,9 @@ it('discovers strong matches, keeps mood vetoes and isolates the pilot cache', a
     }
     if (sql.includes('AS mood'))
       return [
+        { songId: 'seed', mood: 'style-rock', lists: '4' },
+        { songId: 'pop', mood: 'style-pop', lists: '5' },
+        { songId: 'pop', mood: 'sad', lists: '2' },
         { songId: 'compatible', mood: 'sad', lists: '2' },
         { songId: 'religious', mood: 'sad', lists: '2' },
         { songId: 'opposite', mood: 'party', lists: '3' },
@@ -72,23 +85,48 @@ it('discovers strong matches, keeps mood vetoes and isolates the pilot cache', a
     return [];
   });
   t.mock.method(Song, 'findAll', async ({ limit }) =>
-    limit
-      ? []
-      : [
-          track('new'),
-          track('prayer'),
-          { ...track('bhakti'), albumName: 'Morning Bhajans' },
-          track('weak'),
-          track('conflict'),
-          track('alternate', 'Kun Faya Kun'),
-          track('artist'),
-        ]
+    instrumental
+      ? limit === 48
+        ? [
+            instrumentalTrack('close'),
+            instrumentalTrack('far'),
+            instrumentalTrack('unindexed'),
+            instrumentalTrack('calm', 'Sleep Meditation'),
+          ]
+        : []
+      : limit
+        ? []
+        : [
+            track('new'),
+            track('pop'),
+            track('prayer'),
+            { ...track('bhakti'), albumName: 'Morning Bhajans' },
+            track('weak'),
+            track('conflict'),
+            track('alternate', 'Kun Faya Kun'),
+            track('artist'),
+          ]
   );
   assert.deepEqual(await getRelatedSongIds('seed'), ['artist', 'new', 'compatible']);
   stationAvailable = false;
   assert.deepEqual(await getRelatedSongIds('seed'), ['artist', 'new']);
-  assert.ok(keys.some((key) => key.startsWith('pn:h10:audio2:')));
+  assert.ok(keys.some((key) => key.startsWith('pn:h11:audio2:')));
+  instrumental = true;
+  mkdirSync(path + '.d');
+  for (const id of ['solo', 'close', 'far', 'calm']) {
+    writeFileSync(
+      join(path + '.d', id + '.json'),
+      JSON.stringify({
+        version: 1,
+        instrumental: true,
+        songs: { [id]: [] },
+        traits: Array(9).fill(id === 'far' ? 3 : 0),
+      })
+    );
+  }
+  assert.deepEqual(await getRelatedSongIds('solo'), ['close']);
+  instrumental = false;
   process.env.RECO_ENGINE = 'legacy';
   assert.deepEqual(await getRelatedSongIds('seed'), []);
-  assert.ok(keys.includes('pn:v15:seed'));
+  assert.ok(keys.includes('pn:v16:seed'));
 });

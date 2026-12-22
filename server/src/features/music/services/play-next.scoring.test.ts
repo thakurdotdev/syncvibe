@@ -3,6 +3,11 @@ import { describe, it } from 'node:test';
 import {
   worshipRecording,
   regionalFit,
+  genreFit,
+  neighborStyle,
+  recordingStyles,
+  regionalPrayer,
+  instrumentalReserve,
   albumContinuity,
   matchesLanguage,
   cleanTitle,
@@ -273,4 +278,50 @@ it('does not let a soundtrack override missing evidence or a large energy gap', 
   assert.ok(albumContinuity(8));
   assert.ok(albumContinuity(0, 0.92));
   assert.ok(!albumContinuity(32, 0.96, [0, 0, 0, 0, -1], [0, 0, 0, 0, 1]));
+});
+
+it('uses explicit subgenres without guessing a style from an unknown recording', () => {
+  const rock = recordingStyles('Alternative Rock');
+  assert.ok(genreFit(rock, recordingStyles('Hits', new Set(['pop']))) < 0);
+  assert.ok(genreFit(rock, recordingStyles('Indie Rock')) > 0);
+  assert.equal(genreFit(rock, recordingStyles('Rocket Man')), 0);
+  assert.ok(genreFit(recordingStyles('Rajasthani Folk'), recordingStyles('Byah Ke Geet')) < 0);
+});
+it('separates regional worship from wedding songs even with the same mood and era', () => {
+  const seed = song({ name: 'Mara Sanvariya Ji Seth', language: 'rajasthani', year: 2021 });
+  assert.ok(regionalPrayer(seed.name));
+  assert.ok(regionalPrayer('खाटू श्याम'));
+  assert.ok(!regionalPrayer('Sawariya'));
+  assert.equal(
+    regionalFit(seed, { ...seed, name: 'DJ Chale Byah Ki Bahar' }, 'party', 'party', 0.95),
+    0
+  );
+});
+it('requires supporting evidence for isolated instrumentals', () => {
+  const seed = song({ language: 'instrumental', name: 'Fusion (Live)' });
+  const other = { ...seed, name: 'Raag' };
+  assert.ok(instrumentalReserve(seed, other, 7, false) > 0);
+  assert.ok(instrumentalReserve(seed, other, 2, true) > 0);
+  assert.equal(instrumentalReserve(seed, other, 0, false), 0);
+  for (const change of [
+    { language: 'english' },
+    { duration: 60 },
+    { name: 'Sleep Meditation' },
+    { isVariant: true },
+  ])
+    assert.equal(instrumentalReserve(seed, { ...other, ...change }, 10, true), 0);
+});
+it('borrows subgenre only from a consensus of close labelled recordings', () => {
+  const labels = new Map(
+    ['a', 'b', 'c', 'd'].map((id) => [id, new Set([id === 'd' ? 'pop' : 'rock'])])
+  );
+  const neighbors = new Map([
+    ['a', 0.9],
+    ['b', 0.92],
+    ['c', 0.87],
+    ['d', 0.91],
+  ]);
+  assert.equal(neighborStyle(neighbors, labels).size, 0);
+  neighbors.set('c', 0.94);
+  assert.deepEqual([...neighborStyle(neighbors, labels)], ['rock']);
 });

@@ -191,27 +191,54 @@ export const steerPlayNext = ({
 // Apply spacing after preference scoring and playback exclusions, using actual primary credits.
 export function spaceTracks<T extends Record<string, unknown>>(
   songs: T[],
-  deferred = new Set<string>()
+  deferred = new Set<string>(),
+  traits = new Map<string, number[]>(),
+  artistOf?: (id: string) => string
 ) {
   const pool = songs.map((song) => {
     const credits = song.artist_map as { primary_artists?: { name?: string }[] } | undefined;
     return {
       song,
       deferred: deferred.has(String(song.id)),
-      artist: credits?.primary_artists?.[0]?.name?.trim().toLowerCase(),
+      artist:
+        credits?.primary_artists?.[0]?.name?.trim().toLowerCase() || artistOf?.(String(song.id)),
+      traits: traits.get(String(song.id)),
       album: song.album_id,
     };
   });
   const result: typeof pool = [];
   while (pool.length) {
     const last = result.at(-1);
-    const penalty = (item: (typeof pool)[number]) =>
-      (item.artist && item.artist === last?.artist ? 4 : 0) +
-      (item.album && item.album === last?.album ? 2 : 0);
+    const counts = new Map<string, number>();
+    const tier = pool.filter((item) => item.deferred === pool[0]!.deferred);
+    for (const { artist } of tier) if (artist) counts.set(artist, (counts.get(artist) ?? 0) + 1);
+    // Save enough alternatives to separate the most frequent remaining artist.
+    const dominant = [...counts].find(([, n]) => n > tier.length / 2)?.[0];
+    const penalty = (item: (typeof pool)[number], index: number) => {
+      let jump = 0;
+      if (last?.traits && item.traits) {
+        // Relative anger, sadness, dance and excitement projections.
+        for (const k of [0, 1, 2, 4]) jump += Math.abs(last.traits[k]! - item.traits[k]!);
+        jump = Math.min(6, Math.max(0, jump - 2));
+      }
+      return (
+        index * 0.6 +
+        jump +
+        (item.artist && item.artist === last?.artist ? 14 : 0) +
+        (dominant && item.artist !== dominant && last ? 7 : 0) +
+        (item.album && item.album === last?.album ? 2 : 0)
+      );
+    };
     let best = 0;
-    for (let i = 1; i < Math.min(6, pool.length) && penalty(pool[best]!) > 0; i++)
-      if (pool[i]!.deferred === pool[0]!.deferred && penalty(pool[i]!) < penalty(pool[best]!))
-        best = i;
+    if (last)
+      for (let i = 1; i < pool.length; i++) {
+        if (i >= 6 && pool[best]!.artist !== last.artist) break;
+        if (
+          pool[i]!.deferred === pool[0]!.deferred &&
+          penalty(pool[i]!, i) < penalty(pool[best]!, best)
+        )
+          best = i;
+      }
     result.push(pool.splice(best, 1)[0]!);
   }
   return result.map((item) => item.song);

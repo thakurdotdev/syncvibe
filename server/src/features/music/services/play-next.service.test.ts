@@ -59,6 +59,11 @@ it('ranks editorial matches by mood and applies listener vetoes even on a shared
   });
   t.mock.method(db, 'query', async (sql: string) => {
     if (sql.includes('AS devotional')) return [seed];
+    if (sql.includes('matches.lists'))
+      return [
+        { ...track('wedding', 'DJ', 'Byah Ki Bahar'), lists: '5' },
+        { ...track('bhajan', 'Singer', 'Khatu Shyam'), lists: '1' },
+      ];
     if (sql.includes('AS strength')) return linked.map((row) => ({ ...row, strength: '0.35' }));
     if (sql.includes('AS mood'))
       return ['seed', 'match', 'party'].map((songId) => ({
@@ -100,7 +105,7 @@ it('ranks editorial matches by mood and applies listener vetoes even on a shared
     (await getPlayNextSongs(params)).map((s) => s.id),
     ['match', 'disliked', 'blocked']
   );
-  const key = [...values.keys()].find((k) => k.startsWith('pn:h10:'))!;
+  const key = [...values.keys()].find((k) => k.startsWith('pn:h11:'))!;
   values.set(key, ['foreign', 'stale', 'match']);
   assert.deepEqual(
     (await getPlayNextSongs(params)).map((s) => s.id),
@@ -112,4 +117,26 @@ it('ranks editorial matches by mood and applies listener vetoes even on a shared
       ['match']
     );
   }
+
+  Object.assign(seed, {
+    songId: 'regional',
+    language: 'rajasthani',
+    name: 'Mara Sanvariya Ji Seth',
+  });
+  assert.deepEqual(await getRelatedSongIds('regional'), ['bhajan']);
+  Object.assign(seed, {
+    songId: 'seed',
+    language: 'hindi',
+    name: 'Go Go Govinda',
+    devotional: true,
+    songData: {
+      ...seed.songData,
+      artist_map: {
+        ...seed.songData.artist_map,
+        artists: [{ role: 'starring', name: 'Film Star' }],
+      },
+    },
+  });
+  values.delete(key);
+  assert.ok(!(await getRelatedSongIds('seed')).includes('bhajan'));
 });
