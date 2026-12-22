@@ -209,6 +209,11 @@ export function spaceTracks<T extends Record<string, unknown>>(
   const result: typeof pool = [];
   while (pool.length) {
     const last = result.at(-1);
+    // Anchor transitions to the recent sequence so a succession of small steps
+    // cannot drift too far from the opening track.
+    const anchors = [result[0], ...result.slice(-3)].filter(
+      (x, i, all) => x?.traits && all.indexOf(x) === i
+    );
     const counts = new Map<string, number>();
     const tier = pool.filter((item) => item.deferred === pool[0]!.deferred);
     for (const { artist } of tier) if (artist) counts.set(artist, (counts.get(artist) ?? 0) + 1);
@@ -220,6 +225,14 @@ export function spaceTracks<T extends Record<string, unknown>>(
         // Relative anger, sadness, dance and excitement projections.
         for (const k of [0, 1, 2, 4]) jump += Math.abs(last.traits[k]! - item.traits[k]!);
         jump = Math.min(6, Math.max(0, jump - 2));
+      }
+      if (item.traits && anchors.length > 1) {
+        let drift = 0;
+        for (const k of [0, 1, 2, 3, 4, 7, 8]) {
+          const mean = anchors.reduce((sum, x) => sum + x!.traits![k]!, 0) / anchors.length;
+          drift += Math.abs(mean - item.traits[k]!);
+        }
+        jump += Math.min(3, Math.max(0, (drift - 3) * 0.45));
       }
       return (
         index * 0.6 +

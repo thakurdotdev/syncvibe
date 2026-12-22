@@ -90,7 +90,7 @@ it('discovers strong matches, keeps mood vetoes and isolates the pilot cache', a
   });
   t.mock.method(Song, 'findAll', async ({ limit }) =>
     instrumental
-      ? limit === 48
+      ? limit === 80
         ? [
             instrumentalTrack('close'),
             instrumentalTrack('far'),
@@ -114,7 +114,7 @@ it('discovers strong matches, keeps mood vetoes and isolates the pilot cache', a
   assert.deepEqual(await getRelatedSongIds('seed'), ['artist', 'new', 'compatible']);
   stationAvailable = false;
   assert.deepEqual(await getRelatedSongIds('seed'), ['artist', 'new']);
-  assert.ok(keys.some((key) => key.startsWith('pn:h11:audio2:')));
+  assert.ok(keys.some((key) => key.startsWith('pn:h12:audio2:')));
   instrumental = true;
   mkdirSync(path + '.d');
   for (const id of ['solo', 'close', 'far', 'calm']) {
@@ -133,5 +133,5 @@ it('discovers strong matches, keeps mood vetoes and isolates the pilot cache', a
   instrumental = false;
   process.env.RECO_ENGINE = 'legacy';
   assert.deepEqual(await getRelatedSongIds('seed'), []);
-  assert.ok(keys.includes('pn:v16:seed'));
+  assert.ok(keys.includes('pn:v17:seed'));
 });
