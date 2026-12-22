@@ -1,3 +1,4 @@
+import { getLive } from './services/live.service';
 import type { Request, Response } from 'express';
 import { getClientIp } from '@/utils/helpers';
 import { AdminError } from './admin.errors';
@@ -58,9 +59,10 @@ export const getDashboardStats = handle('Couldn’t load the dashboard', async (
 });
 
 export const getUsers = handle('Couldn’t load users', async (req, res) => {
-  res.json(
-    await listUsers({ ...parseUserListQuery(req.query), includePrivate: canSeePrivate(req) })
-  );
+  const query = parseUserListQuery(req.query);
+  if (query.filter === 'online' && !hasPermission(req.user, 'dashboard.view'))
+    throw new AdminError('Live activity unavailable', 403);
+  res.json(await listUsers({ ...query, includePrivate: canSeePrivate(req) }));
 });
 
 export const getUser = handle('Couldn’t load this account', async (req, res) => {
@@ -69,11 +71,10 @@ export const getUser = handle('Couldn’t load this account', async (req, res) =
 
 export const getActivity = handle('Couldn’t load activity', async (req, res) => {
   res.json(
-    await getUserActivity(
-      parseUserId(req.params.id),
-      parseBefore(req.query.before),
-      canSeePrivate(req)
-    )
+    await getUserActivity(parseUserId(req.params.id), parseBefore(req.query.before), {
+      crashes: hasPermission(req.user, 'app.crashes'),
+      audit: hasPermission(req.user, 'audit.view'),
+    })
   );
 });
 
@@ -169,4 +170,8 @@ export const getCrashDetail = handle('Couldn’t load this crash report', async 
   const id = parseBeforeId(req.params.id);
   if (!id) throw new AdminError('That crash report no longer exists', 404);
   res.json(await getCrash(id));
+});
+
+export const getLiveStats = handle('Couldn’t load live activity', async (req, res) => {
+  res.json(await getLive(req.user!.userid));
 });

@@ -8,6 +8,8 @@ import {
   SongLike,
   User,
 } from '@/models';
+import { getIO } from '@/utils/socket-emitter';
+import { onlinePeople } from '../live.logic';
 import { auth } from '@/features/auth/auth';
 import { toDeviceSession } from '@/features/auth/device';
 import { isSuspended } from '@/features/auth/suspension';
@@ -97,6 +99,18 @@ const filterWhere = (filter: UserFilter, now: Date): WhereOptions => {
       return { verified: false };
     case 'two_factor':
       return { twoFactorEnabled: true };
+    case 'online': {
+      const sockets = getIO()?.sockets.sockets.values() ?? [];
+      return {
+        userid: {
+          [Op.in]: Array.from(
+            onlinePeople(Array.from(sockets, (socket) => socket.data.identity)).keys()
+          ),
+        },
+      };
+    }
+    case 'today':
+      return { createdAt: { [Op.gte]: new Date(now.toISOString().slice(0, 10)), [Op.lt]: now } };
     case 'new':
       return { createdAt: { [Op.gte]: new Date(now.getTime() - 7 * DAY_MS) } };
     default:
@@ -152,7 +166,7 @@ export const listUsers = async ({
   });
 
   return {
-    users: rows.map((user) => toSummary(user, includePrivate)),
+    users: rows.map((user) => toSummary(user, false)),
     total: count,
     page,
     hasMore: page * limit < count,
@@ -193,7 +207,6 @@ const statsOf = async (userid: number) => {
     likes,
     plays,
     playsThisWeek,
-    lastPlayedAt,
     messagesSent,
     conversations,
   ] = await Promise.all([
@@ -203,8 +216,7 @@ const statsOf = async (userid: number) => {
     SongLike.count({ where: { userId: userid } }),
     PlayEvent.count({ where: { userId: userid } }),
     PlayEvent.count({ where: { userId: userid, startedAt: { [Op.gte]: weekAgo } } }),
-    PlayEvent.max<Date | null, PlayEvent>('startedAt', { where: { userId: userid } }),
-    Message.count({ where: { senderId: userid } }),
+    Message.count({ where: { senderId: userid, type: { [Op.ne]: 'call' } } }),
     ConversationMember.count({ where: { userId: userid } }),
   ]);
   return {
@@ -214,7 +226,7 @@ const statsOf = async (userid: number) => {
     likes,
     plays,
     playsThisWeek,
-    lastPlayedAt: lastPlayedAt ?? null,
+    lastPlayedAt: null,
     messagesSent,
     conversations,
   };
@@ -261,7 +273,12 @@ export const getUserDetail = async (
     },
     stats,
     plan,
-    sessions: sessions?.map((session) => toDeviceSession(session)) ?? null,
+    sessions:
+      sessions?.map((session) => ({
+        ...toDeviceSession(session),
+        ipAddress: null,
+        location: null,
+      })) ?? null,
     /** False for your own account and the owner's; the server refuses actions on them too. */
     canAct: !isProtectedTarget(viewer, user),
   };
