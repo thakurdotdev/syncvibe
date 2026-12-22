@@ -1,5 +1,6 @@
 import { col, fn, where } from 'sequelize';
 import { User } from '@/models/index';
+import { moderateText } from '@/utils/moderation';
 
 const MAX_BASE_LENGTH = 20;
 
@@ -17,7 +18,12 @@ const isTaken = async (username: string): Promise<boolean> =>
   (await User.count({ where: sameUsername(username) })) > 0;
 
 export const generateUniqueUsername = async (source: string): Promise<string> => {
-  const base = toBaseUsername(source);
+  const rawBase = toBaseUsername(source);
+  const check =
+    rawBase === 'user'
+      ? { allowed: true }
+      : await moderateText({ field: 'username', value: rawBase, mode: 'strict' });
+  const base = check.allowed ? rawBase : 'user';
   let candidate = base;
 
   for (let suffix = 1; await isTaken(candidate); suffix++) {

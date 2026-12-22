@@ -26,6 +26,7 @@ import { hashPassword, verifyPassword } from './password';
 import { signUpPolicy } from './sign-up-policy';
 import { generateUniqueUsername } from './username';
 import { isSuspended, suspensionMessage } from './suspension';
+import { moderateText } from '@/utils/moderation';
 
 // A user created in the same sign-up transaction is not visible to Sequelize yet, and is active.
 const assertAccountIsActive = async (userId: string | number): Promise<void> => {
@@ -116,19 +117,24 @@ export const auth = betterAuth({
   databaseHooks: {
     user: {
       create: {
-        before: async (user, ctx) => ({
-          data: {
-            ...user,
-            username: await generateUniqueUsername(user.name || user.email),
-            signupMethod:
-              ctx?.path === '/sign-up/email'
-                ? 'email'
-                : loginMethodForPath(ctx?.path) === 'google'
-                  ? 'google'
-                  : null,
-            signupPlatform: activityPlatform(ctx?.headers?.get('user-agent')),
-          },
-        }),
+        before: async (user, ctx) => {
+          const isGoogle = loginMethodForPath(ctx?.path) === 'google';
+          const username = await generateUniqueUsername(user.name || user.email);
+          let name = user.name;
+          if (isGoogle && typeof name === 'string' && name.trim()) {
+            const check = await moderateText({ field: 'name', value: name, mode: 'strict' });
+            if (!check.allowed) name = username;
+          }
+          return {
+            data: {
+              ...user,
+              name,
+              username,
+              signupMethod: ctx?.path === '/sign-up/email' ? 'email' : isGoogle ? 'google' : null,
+              signupPlatform: activityPlatform(ctx?.headers?.get('user-agent')),
+            },
+          };
+        },
       },
     },
     session: {

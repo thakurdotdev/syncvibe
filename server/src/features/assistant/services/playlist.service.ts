@@ -4,6 +4,7 @@ import Playlist from '@/models/music/playlist.model';
 import PlaylistSong from '@/models/music/playlist-song.model';
 import Song from '@/models/music/song.model';
 import { parseSongIds } from '../../music/services/playlist-order.logic';
+import { moderateText } from '@/utils/moderation';
 import { privateRequest } from './privacy.logic';
 
 export async function saveSelection(userId: number, input: unknown) {
@@ -44,6 +45,8 @@ export async function saveSelection(userId: number, input: unknown) {
   };
   const prior = await existing();
   if (prior !== undefined) return prior;
+  const check = await moderateText({ field: 'playlist name', value: name.trim(), mode: 'strict' });
+  if (!check.allowed) return null;
   const catalog = await Song.findAll({ where: { songId: ids } });
   if (catalog.length !== ids.length) return null;
   const byId = new Map(catalog.map((row) => [row.songId, row]));

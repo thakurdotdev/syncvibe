@@ -32,6 +32,7 @@ import { applySavedSettings } from './saved-room';
 import { sendPushNotification } from '../notification';
 import { blockBetween } from '@/features/chat/services/block.service';
 import { recordRoomInvite } from '@/features/chat/services/message.service';
+import { moderateText } from '@/utils/moderation';
 import type { SocketIdentity } from '../auth';
 import { createRateLimiter } from '@/utils/rate-limiter';
 import { fitsSongLimit } from '@/utils/song-size';
@@ -192,11 +193,20 @@ export const setupInviteHandlers = (io: Server, socket: Socket, userId?: string 
         };
       data.seed = { songs: [song], playing: true, positionMs: 0 };
     }
+    const roomName = saved?.name ?? roomNameOf(data.name);
+    if (!saved && roomName !== 'Music room') {
+      const check = await moderateText({ field: 'room name', value: roomName, mode: 'strict' });
+      if (!check.allowed) {
+        if (guests) return { error: check.message ?? "That room name isn't allowed" };
+        socket.emit('error', { message: check.message ?? "That room name isn't allowed" });
+        return;
+      }
+    }
     // Chosen after the waiting above, so two rooms opening together can't take the same code.
     const groupId = generateGroupId();
     const group = createGroupState({
       id: groupId,
-      name: saved?.name ?? roomNameOf(data.name),
+      name: roomName,
       createdBy: data.createdBy,
       ...myProfile(),
       planLimits,

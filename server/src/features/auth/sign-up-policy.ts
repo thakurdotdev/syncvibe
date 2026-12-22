@@ -1,4 +1,5 @@
 import { APIError, createAuthMiddleware } from 'better-auth/api';
+import { moderateText } from '@/utils/moderation';
 
 const NAME_PATTERN = /^[a-zA-Z\s]{2,50}$/;
 const PASSWORD_PATTERN = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]{8,}$/;
@@ -22,8 +23,18 @@ const validateSignUp = (body: {
 export const signUpPolicy = createAuthMiddleware(async (ctx) => {
   if (ctx.path !== '/sign-up/email') return;
 
-  const error = validateSignUp(ctx.body ?? {});
+  const body = ctx.body ?? {};
+  const error = validateSignUp(body);
   if (error) {
     throw new APIError('BAD_REQUEST', { message: error });
+  }
+
+  const check = await moderateText({
+    field: 'name',
+    value: String((body as { name: string }).name).trim(),
+    mode: 'strict',
+  });
+  if (!check.allowed) {
+    throw new APIError('BAD_REQUEST', { message: check.message ?? "That name isn't allowed" });
   }
 });
