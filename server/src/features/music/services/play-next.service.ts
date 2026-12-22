@@ -1,5 +1,6 @@
 import {
   acousticCopy,
+  hasAcousticCopy,
   composition,
   clusterFit,
   consensus,
@@ -894,6 +895,18 @@ const anotherSide = async (baseSongId: string, profile: ListenerProfile): Promis
     });
 };
 
+type QueueAudio = Map<string, Awaited<ReturnType<typeof audioForSeed>>>;
+async function loadQueueAudio(rows: Record<string, unknown>[], audio: QueueAudio) {
+  if (!indexPath || !isHybridEngine()) return;
+  const ids = rows
+    .map((row) => String(row.id))
+    .filter((id) => !audio.has(id))
+    .slice(0, Math.max(0, 50 - audio.size));
+  await Promise.all(
+    ids.map(async (id) => audio.set(id, await audioForSeed(indexPath, id, audioIndex)))
+  );
+}
+
 async function sequenceQueue(
   songs: Record<string, unknown>[],
   artistOf: (id: string) => string,
@@ -1040,19 +1053,14 @@ export const getPlayNextSongs = async (
   const batch = Math.max(12, limit);
   for (let start = 0; start < ranked.length && result.length < limit; start += batch) {
     const rows = await songDataFor(ranked.slice(start, start + batch), seed.language);
+    await loadQueueAudio(rows, audioContext);
     for (const song of withoutBlockedArtists(rows, blocked)) {
       const title = composition(String(song.name ?? song.title ?? ''));
       if (
         !song.id ||
         !title ||
         titles.has(title) ||
-        result.some((prev) =>
-          acousticCopy(
-            String(song.name),
-            String(prev.name),
-            audioContext.get(String(song.id))?.neighbors.get(String(prev.id)) ?? 0
-          )
-        ) ||
+        hasAcousticCopy(song, result, audioContext) ||
         !Array.isArray(song.download_url) ||
         !song.download_url.some((url) => url?.link)
       )
@@ -1136,18 +1144,25 @@ export const getPlayNextForRoom = async ({
   // Nobody here gets an artist they blocked.
   const blocked = new Set(profiles.flatMap((profile) => [...profile.dislikes.artistIds]));
   const queue: Record<string, unknown>[] = [];
+  const audioContext: QueueAudio = new Map();
   const families = new Set([composition(seed.name)]);
   const batch = Math.max(12, limit);
   for (let start = 0; start < ranked.length && queue.length < limit; start += batch) {
     const rows = await songDataFor(ranked.slice(start, start + batch), seed.language);
+    await loadQueueAudio(rows, audioContext);
     for (const song of withoutBlockedArtists(rows, blocked)) {
       const family = composition(String(song.name ?? song.title ?? ''));
-      if (!family || families.has(family)) continue;
+      if (!family || families.has(family) || hasAcousticCopy(song, queue, audioContext)) continue;
       families.add(family);
       queue.push(song);
     }
   }
-  return sequenceQueue(queue.slice(0, limit), (id) => normalize(facts.get(id)?.artist));
+  return sequenceQueue(
+    queue.slice(0, limit),
+    (id) => normalize(facts.get(id)?.artist),
+    new Set(),
+    audioContext
+  );
 };
 
 export const rebuildAllPlayNext = async (): Promise<{ processed: number; total: number }> => {

@@ -98,3 +98,21 @@ export function acousticCopy(title: string, other: string, similarity: number) {
   const common = [...a].filter((x) => b.has(x)).length;
   return common >= 2 && common >= Math.min(a.size, b.size) * 0.75;
 }
+
+// The index keeps a bounded shortlist per recording, so a close match may
+// appear in only one direction.
+export function hasAcousticCopy(
+  song: Record<string, unknown>,
+  queue: Record<string, unknown>[],
+  audio: ReadonlyMap<string, { neighbors: ReadonlyMap<string, number> } | undefined>
+) {
+  const id = String(song.id);
+  return queue.some((prev) => {
+    const other = String(prev.id);
+    return acousticCopy(
+      String(song.name ?? song.title ?? ''),
+      String(prev.name ?? prev.title ?? ''),
+      Math.max(audio.get(id)?.neighbors.get(other) ?? 0, audio.get(other)?.neighbors.get(id) ?? 0)
+    );
+  });
+}

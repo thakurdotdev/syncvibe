@@ -2,6 +2,7 @@ import { it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   acousticCopy,
+  hasAcousticCopy,
   composition,
   clusterFit,
   localTaste,
@@ -76,4 +77,12 @@ it('accepts strong editorial corroboration but never an artist guess alone', () 
   const artist = [...Array(12).fill('a'), ...Array(8).fill('b')];
   assert.equal(inferLanguage({ artist, editor: Array(24).fill('a') }), 'a');
   assert.equal(inferLanguage({ artist, editor: Array(24).fill('b') }), undefined);
+});
+it('detects a one-way audio match in either queue order and supports alternate title fields', () => {
+  const first = { id: 'one', title: 'Crystal River' },
+    second = { id: 'two', name: 'Crystal River Extended' };
+  const index = new Map([['one', { neighbors: new Map([['two', 0.99]]) }]]);
+  assert.ok(hasAcousticCopy(first, [second], index));
+  assert.ok(hasAcousticCopy(second, [first], index));
+  assert.ok(!hasAcousticCopy({ ...second, name: 'Other Work' }, [first], index));
 });
