@@ -406,8 +406,7 @@ const TAB_ICON_FADE = {
 
 /**
  * Opening the app, the deck rises into place: the tab pill (and the card) first, the orb a beat
- * later. Once per launch: the deck also unmounts for the keyboard and some pages, and coming back
- * from those it is just there.
+ * later. Once per launch, even when the keyboard or another screen hides the deck.
  */
 let deckHasEntered = false;
 const DECK_RISE = 16;
@@ -1005,6 +1004,15 @@ export const UnifiedBottomDeck = memo(function UnifiedBottomDeck({
     if (!entering) return;
     pillIn.set(withDelay(PILL_RISE_DELAY_MS, withTiming(1, DECK_RISE_TIMING)));
     orbIn.set(withDelay(ORB_RISE_DELAY_MS, withSpring(1, ORB_RISE)));
+    // If Android interrupts the delayed entrance, neither control should stay transparent.
+    const guard = setTimeout(
+      () => {
+        pillIn.set(1);
+        orbIn.set(1);
+      },
+      ORB_RISE_DELAY_MS + ORB_RISE.duration + 500
+    );
+    return () => clearTimeout(guard);
   }, [entering, pillIn, orbIn]);
   const launchSwept = useRef(false);
   useEffect(() => {

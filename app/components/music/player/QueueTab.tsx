@@ -150,16 +150,12 @@ export const QueueTab = memo(function QueueTab({
   // The list costs nothing until the player first opens. It mounts just after that, so the rows
   // are already there when a swipe starts lifting the queue, and then stays mounted.
   const [opened, setOpened] = useState(visible);
+  if (visible && !opened) setOpened(true);
   useEffect(() => {
-    if (opened) return;
-    if (visible) {
-      setOpened(true);
-      return;
-    }
-    if (!playerOpen) return;
+    if (opened || !playerOpen) return;
     const timer = setTimeout(() => setOpened(true), PREPARE_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [opened, playerOpen, visible]);
+  }, [opened, playerOpen]);
   const { reorderPlaylist, clearQueue, removeFromQueue, removeFromQueueBelow, playSong } =
     usePlayerControls();
   // Narrow selectors: this must not re-render when playback merely pauses or buffers.
@@ -258,15 +254,21 @@ export const QueueTab = memo(function QueueTab({
 
   if (!playlist.length) {
     return (
-      <Animated.View entering={EMPTY_ENTER} style={queueStyles.emptyContainer}>
-        <View style={[queueStyles.emptyIconCircle, { backgroundColor: colors.muted }]}>
-          <Ionicons name='musical-notes-outline' size={32} color={colors.mutedForeground} />
+      <GestureDetector gesture={dragGesture}>
+        <View style={{ flex: 1 }}>
+          <Animated.View entering={EMPTY_ENTER} style={queueStyles.emptyContainer}>
+            <View style={[queueStyles.emptyIconCircle, { backgroundColor: colors.muted }]}>
+              <Ionicons name='musical-notes-outline' size={32} color={colors.mutedForeground} />
+            </View>
+            <Text style={[queueStyles.emptyTitle, { color: colors.text }]}>
+              Your queue is empty
+            </Text>
+            <Text style={[queueStyles.emptySubtitle, { color: colors.mutedForeground }]}>
+              Add songs to start vibing
+            </Text>
+          </Animated.View>
         </View>
-        <Text style={[queueStyles.emptyTitle, { color: colors.text }]}>Your queue is empty</Text>
-        <Text style={[queueStyles.emptySubtitle, { color: colors.mutedForeground }]}>
-          Add songs to start vibing
-        </Text>
-      </Animated.View>
+      </GestureDetector>
     );
   }
 

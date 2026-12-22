@@ -8,7 +8,7 @@ import { getIO } from '@/utils/socket-emitter';
 
 const logFailure = (error: Error) => console.error('Room analytics write failed:', error.name);
 
-const connectedListeners = (io: Server, room: MusicGroup): number[] => {
+export const connectedListeners = (io: Server, room: MusicGroup): number[] => {
   const users = new Set<number>();
   for (const socketId of io.sockets.adapter.rooms.get(roomOf(room.id)) ?? []) {
     const identity = io.sockets.sockets.get(socketId)?.data.identity as SocketIdentity | undefined;

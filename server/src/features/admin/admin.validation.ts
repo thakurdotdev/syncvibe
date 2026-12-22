@@ -16,6 +16,8 @@ export const USER_FILTERS = [
   'unverified',
   'two_factor',
   'new',
+  'today',
+  'online',
 ] as const;
 export type UserFilter = (typeof USER_FILTERS)[number];
 

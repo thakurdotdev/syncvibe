@@ -6,6 +6,7 @@ import {
   deleteSessions,
   deleteUser,
   getActivity,
+  getLiveStats,
   getAdminMe,
   getAuditLog,
   getCrashDetail,
@@ -30,6 +31,13 @@ adminRouter.use('/admin', (_req, res, next) => {
 });
 
 adminRouter.get('/admin/me', authMiddleware, getAdminMe);
+adminRouter.get(
+  '/admin/live',
+  authMiddleware,
+  requirePermission('dashboard.view'),
+  requirePermission('users.view'),
+  getLiveStats
+);
 adminRouter.get(
   '/admin/dashboard',
   authMiddleware,

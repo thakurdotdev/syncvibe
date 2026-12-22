@@ -1,11 +1,12 @@
 import { AdminActionSheet } from '@/components/admin/AdminActionSheet';
-import { StatGrid, StatTile } from '@/components/admin/Dashboard';
+import { MetricGrid } from '@/components/admin/Overview';
+import { liveLabel, useLive } from '@/components/admin/Live';
 import { DeleteUserSheet } from '@/components/admin/DeleteUserSheet';
 import { ResetProfileSheet } from '@/components/admin/ResetProfileSheet';
 import { SuspendSheet } from '@/components/admin/SuspendSheet';
 import { Pill } from '@/components/admin/UserRow';
 import Avatar from '@/components/chat/Avatar';
-import { DECK_CLEARANCE } from '@/components/music/UnifiedBottomDeck';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SettingsGroup, SettingsRow } from '@/components/profile/SettingsGroup';
 import { StackHeader } from '@/components/ui/AppHeader';
 import { useTheme } from '@/context/ThemeContext';
@@ -13,7 +14,6 @@ import { useToast } from '@/context/ToastContext';
 import {
   adminApi,
   adminKeys,
-  formatAgo,
   platformName,
   signupLabel,
   formatDateTime,
@@ -60,6 +60,7 @@ const signInMethods = (user: AdminUserDetail['user']) =>
 
 /** One account in the portal: who they are, what they do, and what can be done about it. */
 export default function AdminUserScreen() {
+  const { bottom } = useSafeAreaInsets();
   const { colors } = useTheme();
   const { toast } = useToast();
   const api = useApi();
@@ -69,6 +70,9 @@ export default function AdminUserScreen() {
   const userid = Number(id);
   const valid = Number.isSafeInteger(userid) && userid > 0;
 
+  const live = useLive(valid);
+  const online = !live.isError && live.data?.people.find((person) => person.userid === userid);
+  const [showPrivate, setShowPrivate] = useState(false);
   const [sheet, setSheet] = useState<Sheet | null>(null);
   // Bumped on every opening so each sheet mounts fresh, with nothing typed from last time.
   const [sheetKey, setSheetKey] = useState(0);
@@ -105,7 +109,7 @@ export default function AdminUserScreen() {
 
   return (
     <View style={[styles.root, { backgroundColor: colors.background }]}>
-      <StackHeader title={user?.name ?? 'Account'} />
+      <StackHeader title='Account' />
 
       {detail.isPending ? (
         <ActivityIndicator color={colors.primary} style={styles.loader} />
@@ -116,7 +120,7 @@ export default function AdminUserScreen() {
       ) : (
         <ScrollView
           showsVerticalScrollIndicator={false}
-          contentContainerStyle={[styles.content, { paddingBottom: DECK_CLEARANCE }]}
+          contentContainerStyle={[styles.content, { paddingBottom: bottom + 24 }]}
           refreshControl={
             <RefreshControl
               refreshing={detail.isRefetching}
@@ -126,19 +130,23 @@ export default function AdminUserScreen() {
             />
           }
         >
-          <View style={styles.identity}>
-            <Avatar name={user.name} profilepic={user.profilepic ?? undefined} size='lg' />
-            <Text style={[styles.name, { color: colors.foreground }]} numberOfLines={2}>
-              {user.name}
-            </Text>
-            <Text style={[styles.handle, { color: colors.mutedForeground }]} selectable>
-              @{user.username} · #{user.userid}
-            </Text>
-            {user.email ? (
-              <Text style={[styles.handle, { color: colors.mutedForeground }]} selectable>
-                {user.email}
-              </Text>
-            ) : null}
+          <View style={[styles.identity, { backgroundColor: colors.card }]}>
+            <View style={styles.identityRow}>
+              <Avatar name={user.name} profilepic={user.profilepic ?? undefined} size='md' />
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.name, { color: colors.foreground }]} numberOfLines={2}>
+                  {user.name}
+                </Text>
+                <Text style={[styles.handle, { color: colors.mutedForeground }]} selectable>
+                  @{user.username} · #{user.userid}
+                </Text>
+                {online && (
+                  <Text style={{ color: colors.live, fontWeight: '600', fontSize: 13 }}>
+                    {liveLabel(online)}
+                  </Text>
+                )}
+              </View>
+            </View>
             <View style={styles.pills}>
               {user.role === 'owner' ? <Pill label='Owner' tone='primary' /> : null}
               {user.suspended ? <Pill label='Suspended' tone='destructive' /> : null}
@@ -205,32 +213,44 @@ export default function AdminUserScreen() {
             <Text style={[styles.sectionTitle, { color: colors.mutedForeground }]}>
               Listening and social
             </Text>
-            <StatGrid>
-              <StatTile
-                label='Plays'
-                value={data.stats.plays}
-                detail={`${data.stats.playsThisWeek} this week`}
-              />
-              <StatTile label='Last played' value={formatAgo(data.stats.lastPlayedAt)} />
-              <StatTile
-                label='Likes'
-                value={data.stats.likes}
-                detail={`${data.stats.playlists} playlists`}
-              />
-              <StatTile
-                label='Followers'
-                value={data.stats.followers}
-                detail={`following ${data.stats.following}`}
-              />
-              <StatTile
-                label='Messages sent'
-                value={data.stats.messagesSent}
-                detail={`in ${data.stats.conversations} chats`}
-              />
-            </StatGrid>
+            <MetricGrid
+              metrics={[
+                {
+                  label: 'Plays',
+                  value: data.stats.plays,
+                  detail: data.stats.playsThisWeek + ' this week',
+                },
+                {
+                  label: 'Likes',
+                  value: data.stats.likes,
+                  detail: data.stats.playlists + ' playlists',
+                },
+                {
+                  label: 'Followers',
+                  value: data.stats.followers,
+                  detail: 'Following ' + data.stats.following,
+                },
+                {
+                  label: 'Messages sent',
+                  value: data.stats.messagesSent,
+                  detail: 'Across ' + data.stats.conversations + ' chats',
+                },
+              ]}
+            />
           </View>
 
-          {data.sessions ? (
+          {can('users.view_private') && (
+            <SettingsGroup title='Restricted' card>
+              <SettingsRow
+                icon='lock'
+                label='Email and signed-in devices'
+                value={showPrivate ? 'Hide' : 'Show'}
+                onPress={() => setShowPrivate((value) => !value)}
+              />
+              {showPrivate && user.email && <SettingsRow icon='mail' label={user.email} />}
+            </SettingsGroup>
+          )}
+          {can('users.view_private') && showPrivate && data.sessions ? (
             <SettingsGroup title={`Signed-in devices · ${data.sessions.length}`} card>
               {data.sessions.length === 0 ? (
                 <SettingsRow icon='smartphone' label='Not signed in anywhere' />
@@ -242,7 +262,7 @@ export default function AdminUserScreen() {
                     label={session.name}
                     detail={
                       [
-                        session.location ?? session.detail,
+                        session.detail,
                         loginMethodLabel(session) && `via ${loginMethodLabel(session)}`,
                         formatLastActive(session.lastActiveAt),
                       ]
@@ -266,7 +286,7 @@ export default function AdminUserScreen() {
                 <SettingsRow
                   icon='activity'
                   label='Activity'
-                  detail='Sign-ins, plays, likes, crashes'
+                  detail='Sign-ins and account events'
                   onPress={() =>
                     router.push({
                       pathname: '/admin-activity',
@@ -405,12 +425,7 @@ export default function AdminUserScreen() {
             }
             description={
               sheet?.type === 'device'
-                ? [
-                    sheet.session.detail,
-                    sheet.session.location,
-                    sheet.session.ipAddress,
-                    `signed in ${formatDateTime(sheet.session.createdAt)}`,
-                  ]
+                ? [sheet.session.detail, `signed in ${formatDateTime(sheet.session.createdAt)}`]
                     .filter(Boolean)
                     .join(' · ')
                 : undefined
@@ -453,20 +468,19 @@ export default function AdminUserScreen() {
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  content: { paddingTop: 8, gap: 26 },
+  content: { paddingTop: 8, gap: 18 },
   loader: { paddingVertical: 40 },
   error: { fontSize: 14, textAlign: 'center', padding: 32 },
-  identity: { alignItems: 'center', paddingHorizontal: 24, gap: 4 },
+  identity: { marginHorizontal: 16, borderRadius: 16, padding: 16, gap: 6 },
+  identityRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   name: {
     fontFamily: fonts.display,
     fontSize: 24,
     letterSpacing: -0.4,
-    marginTop: 10,
-    textAlign: 'center',
   },
   handle: { fontSize: 14 },
-  pills: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 6, marginTop: 8 },
-  bio: { fontSize: 14, lineHeight: 20, textAlign: 'center', marginTop: 8 },
+  pills: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8 },
+  bio: { fontSize: 14, lineHeight: 20, marginTop: 4 },
   banner: { marginHorizontal: 16, borderRadius: 18, padding: 16, gap: 4 },
   bannerTitle: { fontSize: 15, fontWeight: '600' },
   bannerText: { fontSize: 14, lineHeight: 20 },

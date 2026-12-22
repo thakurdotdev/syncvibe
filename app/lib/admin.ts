@@ -98,6 +98,11 @@ export interface AdminDashboard {
   signupsByDay: DayCount[];
   listenersByDay: DayCount[];
   analytics?: {
+    playsByDay?: DayCount[];
+    messagesByDay?: DayCount[];
+    messagesByPlatform?: { platform: ActivityPlatform | null; count: number }[];
+    completed?: number;
+    topTracks?: { name?: string; artist?: string; plays: number }[];
     activation: { signups: number; activated: number; eligibleToReturn: number; returned: number };
     listeningQuality: ListeningBreakdown[];
     rooms: { created: number; shared: number; repeatingGroups: number; live: number };
@@ -106,7 +111,15 @@ export interface AdminDashboard {
 }
 
 export type ActivityPlatform = 'app' | 'web';
-export type UserFilter = 'all' | 'active' | 'suspended' | 'unverified' | 'two_factor' | 'new';
+export type UserFilter =
+  | 'all'
+  | 'active'
+  | 'suspended'
+  | 'unverified'
+  | 'two_factor'
+  | 'new'
+  | 'today'
+  | 'online';
 
 export interface AdminUserSummary {
   userid: number;
@@ -258,7 +271,30 @@ const run = async <T>(request: Promise<{ data: T }>, fallback: string): Promise<
 
 const userPath = (userid: number) => `/api/admin/users/${userid}`;
 
+export interface LivePerson {
+  userid: number;
+  name: string;
+  profilepic: string | null;
+  platforms: ActivityPlatform[];
+  room: string | null;
+  listening: boolean;
+  track: string | null;
+}
+export interface LiveRoom {
+  createdAt: number;
+  count: number;
+  members: number[];
+  name: string | null;
+  host: number | null;
+  playing: boolean;
+  track: string | null;
+}
 export const adminApi = {
+  live: (api: AxiosInstance) =>
+    run(
+      api.get<{ people: LivePerson[]; rooms: LiveRoom[] }>('/api/admin/live'),
+      'Couldn’t load live activity'
+    ),
   dashboard: (api: AxiosInstance, days: AnalyticsRange) =>
     run(
       api.get<AdminDashboard>('/api/admin/dashboard', { params: { days } }),
@@ -394,9 +430,7 @@ export const describeActivity = (
       return {
         icon: 'log-in',
         title: `Signed in${item.method ? ` with ${loginMethodName(item.method)}` : ''}`,
-        detail:
-          [item.device, item.detail, item.location, item.ipAddress].filter(Boolean).join(' · ') ||
-          null,
+        detail: [item.device, item.detail].filter(Boolean).join(' · ') || null,
       };
     case 'played': {
       const song = item.song?.name ?? 'A song';

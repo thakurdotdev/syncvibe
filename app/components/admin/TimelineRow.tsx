@@ -35,6 +35,7 @@ export const TimelineRow = memo(function TimelineRow({
   const { colors } = useTheme();
   const tint = tone === 'destructive' ? colors.destructive : colors.mutedForeground;
 
+  const surface = { backgroundColor: colors.card, borderColor: colors.hairline };
   const body = (
     <>
       <View style={[styles.badge, { backgroundColor: colors.raised }]}>
@@ -72,12 +73,12 @@ export const TimelineRow = memo(function TimelineRow({
           scaleTo={ROW_PRESS_SCALE}
           unstable_pressDelay={LIST_PRESS_DELAY}
           accessibilityRole='button'
-          style={styles.row}
+          style={[styles.row, surface]}
         >
           {body}
         </PressableScale>
       ) : (
-        <View style={styles.row}>{body}</View>
+        <View style={[styles.row, surface]}>{body}</View>
       )}
     </View>
   );
@@ -89,8 +90,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: 14,
-    paddingHorizontal: 20,
-    paddingVertical: 9,
+    marginHorizontal: 16,
+    padding: 14,
+    borderRadius: 16,
+    marginTop: 6,
+    borderWidth: StyleSheet.hairlineWidth,
   },
   badge: {
     width: 34,
@@ -100,7 +104,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   text: { flex: 1, minWidth: 0, gap: 1, paddingTop: 1 },
-  title: { fontSize: 14.5, fontWeight: '500' },
-  detail: { fontSize: 12.5, lineHeight: 17 },
+  title: { fontSize: 15, fontWeight: '600' },
+  detail: { fontSize: 13, lineHeight: 17 },
   time: { fontSize: 12, fontVariant: ['tabular-nums'], paddingTop: 2 },
 });

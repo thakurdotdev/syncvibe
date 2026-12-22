@@ -1,3 +1,8 @@
+import SwipeableModal from '@/components/SwipeableModal';
+import { SheetLayout } from '@/components/security/SheetLayout';
+import { Button } from '@/components/ui/button';
+import { useState } from 'react';
+import { Text } from 'react-native';
 import { InfiniteList } from '@/components/admin/InfiniteList';
 import { startsDay, TimelineRow } from '@/components/admin/TimelineRow';
 import { StackHeader } from '@/components/ui/AppHeader';
@@ -38,6 +43,7 @@ export default function AdminAuditScreen() {
   const { userId } = useLocalSearchParams<{ userId?: string }>();
   const forUser = userId ? Number(userId) : undefined;
 
+  const [selected, setSelected] = useState<AuditEntry | null>(null);
   const audit = useInfiniteQuery({
     queryKey: adminKeys.audit(forUser),
     queryFn: ({ pageParam }) => adminApi.audit(api, { before: pageParam, userId: forUser }),
@@ -71,19 +77,48 @@ export default function AdminAuditScreen() {
               detail={[item.reason, detailsLine(item)].filter(Boolean).join(' — ')}
               meta={item.actor ? `by ${item.actor.name}` : null}
               showDay={startsDay(entries, index)}
-              onPress={
-                !forUser && !deleted && item.target.userid && can('users.view')
-                  ? () =>
-                      router.push({
-                        pathname: '/admin-user',
-                        params: { id: String(item.target.userid) },
-                      })
-                  : undefined
-              }
+              onPress={() => setSelected(item)}
             />
           );
         }}
       />
+      <SwipeableModal isVisible={!!selected} onClose={() => setSelected(null)} maxHeight='90%'>
+        {selected && (
+          <SheetLayout
+            icon={auditAction(selected.action).icon}
+            title={auditAction(selected.action).label}
+            description={formatDateTime(selected.at)}
+          >
+            <Text style={{ color: colors.foreground }}>
+              Account · {selected.target.label ?? 'Deleted account'}
+            </Text>
+            <Text style={{ color: colors.foreground }}>
+              Admin · {selected.actor?.name ?? 'Unknown'}
+            </Text>
+            {detailsLine(selected) && (
+              <Text style={{ color: colors.foreground }}>{detailsLine(selected)}</Text>
+            )}
+            {selected.reason && (
+              <Text selectable style={{ color: colors.mutedForeground }}>
+                {selected.reason}
+              </Text>
+            )}
+            {selected.action !== 'user.delete' && !!selected.target.userid && can('users.view') && (
+              <Button
+                onPress={() => {
+                  setSelected(null);
+                  router.push({
+                    pathname: '/admin-user',
+                    params: { id: String(selected.target.userid) },
+                  });
+                }}
+              >
+                Open account
+              </Button>
+            )}
+          </SheetLayout>
+        )}
+      </SwipeableModal>
     </View>
   );
 }
