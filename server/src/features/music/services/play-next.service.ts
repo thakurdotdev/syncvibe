@@ -682,6 +682,7 @@ const computeForSong = async (
   const label = moods.get(baseSongId);
   if (
     ranked.length >= 10 ||
+    baseSong.language === 'instrumental' ||
     !label ||
     label === 'devotional' ||
     worship ||

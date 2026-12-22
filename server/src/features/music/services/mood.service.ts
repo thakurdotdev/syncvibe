@@ -1,4 +1,3 @@
-import { playbackStyles } from './play-next.scoring';
 import { QueryTypes } from 'sequelize';
 import { cache } from '@/utils/redis';
 import sequelize from '@/utils/sequelize';
@@ -11,7 +10,7 @@ import {
   MOODS,
   moodByKey,
 } from './moods';
-import { cleanTitle, normalize } from './play-next.scoring';
+import { cleanTitle, normalize, playbackStyles } from './play-next.scoring';
 import { artistWeights } from './recommendation.scoring';
 
 type SongData = Record<string, unknown>;
@@ -122,7 +121,7 @@ export const stationPool = async (
     WHERE s.language IN (:languages)
       ${devotional ? `AND (matches.lists IS NOT NULL OR ${devotionalMetadata})` : ''}
       AND s."songData" #>> '{download_url,0,link}' IS NOT NULL
-    ORDER BY lists DESC,
+    ORDER BY ${regional ? '(s.name ~* :regionalPattern OR s."albumName" ~* :regionalPattern) DESC NULLS LAST,' : ''} lists DESC,
       CASE WHEN s."songData"->>'play_count' ~ '^[0-9]+$'
         THEN (s."songData"->>'play_count')::bigint ELSE 0 END DESC, s.id
     LIMIT :limit
@@ -130,6 +129,7 @@ export const stationPool = async (
     {
       replacements: {
         pattern: mood.pattern,
+        regionalPattern: regionalPrayerPattern,
         devotionalTitle: regional ? regionalPrayerPattern + '|' + devotionalTitle : devotionalTitle,
         languages,
         limit: STATION_POOL,

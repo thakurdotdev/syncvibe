@@ -50,12 +50,16 @@ it('discovers strong matches, keeps mood vetoes and isolates the pilot cache', a
     songData: {},
   });
   let instrumental = false;
+  let stationQueries = 0;
   const instrumentalTrack = (id: string, name = id) => ({
     ...track(id, name),
     language: 'instrumental',
   });
   let stationAvailable = true;
   t.mock.method(db, 'query', async (sql: string) => {
+    if (instrumental && sql.includes('AS mood'))
+      return [{ songId: 'solo', mood: 'chill', lists: '2' }];
+    if (instrumental && sql.includes('matches.lists')) stationQueries++;
     if (instrumental)
       return sql.includes('AS devotional')
         ? [instrumentalTrack('solo', 'Fusion (Live) (Radio Edit)')]
@@ -125,6 +129,7 @@ it('discovers strong matches, keeps mood vetoes and isolates the pilot cache', a
     );
   }
   assert.deepEqual(await getRelatedSongIds('solo'), ['close']);
+  assert.equal(stationQueries, 0);
   instrumental = false;
   process.env.RECO_ENGINE = 'legacy';
   assert.deepEqual(await getRelatedSongIds('seed'), []);
