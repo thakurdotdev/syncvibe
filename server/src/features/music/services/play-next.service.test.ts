@@ -35,6 +35,7 @@ it('ranks editorial matches by mood and applies listener vetoes even on a shared
   const seed = track('seed', 'voice');
   const local = [
     track('party', 'voice'),
+    { ...track('stale'), songData: { ...track('stale').songData, language: 'punjabi' } },
     { ...track('foreign', 'voice'), language: 'punjabi' },
     track('actor', 'unrelated'),
     track('mix', 'voice', 'Melody (Remix)'),
@@ -100,14 +101,14 @@ it('ranks editorial matches by mood and applies listener vetoes even on a shared
     ['match', 'disliked', 'blocked']
   );
   const key = [...values.keys()].find((k) => k.startsWith('pn:h10:'))!;
-  values.set(key, ['foreign', 'match']);
+  values.set(key, ['foreign', 'stale', 'match']);
   assert.deepEqual(
     (await getPlayNextSongs(params)).map((s) => s.id),
     ['match']
   );
   for (const listenerIds of [[], [1]]) {
     assert.deepEqual(
-      (await getPlayNextForRoom({ baseSongId: 'seed', listenerIds })).map((s) => s.id),
+      (await getPlayNextForRoom({ baseSongId: 'seed', listenerIds, limit: 1 })).map((s) => s.id),
       ['match']
     );
   }

@@ -145,6 +145,7 @@ def priority_batch(db, pending, now):
             pending['rows'] = [row for row in rows if not db.execute(
                 'SELECT 1 FROM tracks WHERE id=?', (row['id'],)).fetchone()]
             pending['next'] = now + 86400
+            print(f"Priority queue ready: {len(pending['rows'])} missing tracks", flush=True)
         except (subprocess.SubprocessError, ValueError, OSError):
             print("Priority export unavailable", flush=True)
             pending['next'] = now + 900
@@ -168,7 +169,7 @@ def batch(db, encode, now, titles=None, pending=None):
         state.update(older=0, next_scan=now + 86400)
     priority = priority_batch(db, pending, now) if pending is not None and len(fresh) < 100 else []
     groups = {}
-    failed = skipped = scan_failures = 0
+    failed = skipped = scan_failures = scan_successes = scan_skips = 0
     scan_ids = {row["id"] for row in fresh + history}
     seen = set()
     for row in fresh + priority + history:
@@ -181,6 +182,7 @@ def batch(db, encode, now, titles=None, pending=None):
         if (not re.fullmatch(r'[A-Za-z0-9_-]{1,64}', key) or not lang or lang == 'unknown'
                 or not row.get('url') or not row.get('duration')):
             skipped += 1
+            scan_skips += int(key in scan_ids)
             continue
         try:
             vector = encode(row)
@@ -188,8 +190,9 @@ def batch(db, encode, now, titles=None, pending=None):
             failed += 1
             scan_failures += int(key in scan_ids)
             continue
+        scan_successes += int(key in scan_ids)
         groups.setdefault(lang, {})[key] = vector
-    if scan_failures >= 10 and not groups and not skipped:
+    if scan_failures >= 10 and not scan_successes and not scan_skips:
         raise RuntimeError('No successful encodings; retaining cursor')
     with db:
         for lang, items in groups.items():

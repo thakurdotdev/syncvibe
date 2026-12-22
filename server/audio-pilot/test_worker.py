@@ -111,3 +111,16 @@ class IndexTests(TestCase):
         with mock.patch.object(worker, 'page', side_effect=[[], backlog]):
             worker.batch(db, mock.Mock(side_effect=ValueError()), 100, {}, pending)
             self.assertEqual(len(pending['rows']), 5)
+
+    def test_priority_success_does_not_mask_failed_history_page(self):
+        db = worker.database(':memory:')
+        def row(n):
+            return dict(id=str(n), cursor=n, language='hindi', url='url', duration=100)
+        def encode(item):
+            if item['id'] == '15':
+                return np.array([1., 0.])
+            raise ValueError()
+        with mock.patch.object(worker, 'page', side_effect=[[row(n) for n in range(10)], [row(15)]]):
+            with self.assertRaises(RuntimeError):
+                worker.batch(db, encode, 100, {}, {})
+        self.assertEqual(dict(db.execute('SELECT * FROM state')), {})

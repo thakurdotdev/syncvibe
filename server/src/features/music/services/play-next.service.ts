@@ -890,8 +890,7 @@ export const getPlayNextForRoom = async ({
       !isVersionOfSeed(facts.get(id)?.name ?? '', seed.name)
   );
   const listeners = listenerIds.slice(0, MAX_ROOM_LISTENERS);
-  if (related.length === 0 || listeners.length === 0)
-    return spaceTracks(await songDataFor(related.slice(0, limit), seed.language));
+  if (!related.length) return [];
 
   const profiles = await Promise.all(listeners.map((id) => loadProfile(id)));
 
@@ -909,21 +908,20 @@ export const getPlayNextForRoom = async ({
       const singer = normalize(facts.get(id)?.artist);
       const fit =
         affinities.reduce((sum, weights) => sum + (weights.get(singer) ?? 0), 0) /
-        affinities.length;
+        Math.max(1, affinities.length);
       return { id, value: -index + ROOM_FIT_POINTS * fit };
     })
     .sort((a, b) => b.value - a.value)
     .map((item) => item.id);
   // Nobody here gets an artist they blocked.
   const blocked = new Set(profiles.flatMap((profile) => [...profile.dislikes.artistIds]));
-  if (blocked.size === 0)
-    return spaceTracks(await songDataFor(ranked.slice(0, limit), seed.language));
-  return spaceTracks(
-    withoutBlockedArtists(
-      await songDataFor(ranked.slice(0, limit * 2), seed.language),
-      blocked
-    ).slice(0, limit)
-  );
+  const queue: Record<string, unknown>[] = [];
+  const batch = Math.max(12, limit);
+  for (let start = 0; start < ranked.length && queue.length < limit; start += batch) {
+    const rows = await songDataFor(ranked.slice(start, start + batch), seed.language);
+    queue.push(...withoutBlockedArtists(rows, blocked));
+  }
+  return spaceTracks(queue.slice(0, limit));
 };
 
 export const rebuildAllPlayNext = async (): Promise<{ processed: number; total: number }> => {
