@@ -16,7 +16,8 @@ it('ranks editorial matches by mood and applies listener vetoes even on a shared
   const { cache } = await import('@/utils/redis');
   const { Song, HistorySong, SongLike, SongDislike, ArtistDislike, MusicTaste } =
     await import('@/models/index');
-  const { getRelatedSongIds, getPlayNextSongs } = await import('./play-next.service');
+  const { getRelatedSongIds, getPlayNextSongs, getPlayNextForRoom } =
+    await import('./play-next.service');
   const track = (id: string, singer = id, name = id) => ({
     songId: id,
     name,
@@ -34,6 +35,7 @@ it('ranks editorial matches by mood and applies listener vetoes even on a shared
   const seed = track('seed', 'voice');
   const local = [
     track('party', 'voice'),
+    { ...track('foreign', 'voice'), language: 'punjabi' },
     track('actor', 'unrelated'),
     track('mix', 'voice', 'Melody (Remix)'),
     track('original', 'voice', 'Melody'),
@@ -76,7 +78,7 @@ it('ranks editorial matches by mood and applies listener vetoes even on a shared
   const related = await getRelatedSongIds('seed');
   assert.equal(related[0], 'match');
   assert.ok(related.includes('original'));
-  for (const id of ['mix', 'party', 'actor']) assert.ok(!related.includes(id), id);
+  for (const id of ['mix', 'party', 'actor', 'foreign']) assert.ok(!related.includes(id), id);
   const params = {
     baseSongId: 'seed',
     skippedSongIds: ['skip'],
@@ -97,4 +99,16 @@ it('ranks editorial matches by mood and applies listener vetoes even on a shared
     (await getPlayNextSongs(params)).map((s) => s.id),
     ['match', 'disliked', 'blocked']
   );
+  const key = [...values.keys()].find((k) => k.startsWith('pn:h10:'))!;
+  values.set(key, ['foreign', 'match']);
+  assert.deepEqual(
+    (await getPlayNextSongs(params)).map((s) => s.id),
+    ['match']
+  );
+  for (const listenerIds of [[], [1]]) {
+    assert.deepEqual(
+      (await getPlayNextForRoom({ baseSongId: 'seed', listenerIds })).map((s) => s.id),
+      ['match']
+    );
+  }
 });

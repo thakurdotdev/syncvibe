@@ -137,7 +137,21 @@ def page(direction, cursor):
     return json.loads(result.stdout)
 
 
-def batch(db, encode, now, titles=None):
+def priority_batch(db, pending, now):
+    # URLs remain in memory only. An unavailable ranking must not block normal indexing.
+    if now >= pending.get('next', 0):
+        try:
+            rows = page('priority', 0)
+            pending['rows'] = [row for row in rows if not db.execute(
+                'SELECT 1 FROM tracks WHERE id=?', (row['id'],)).fetchone()]
+            pending['next'] = now + 86400
+        except (subprocess.SubprocessError, ValueError, OSError):
+            print("Priority export unavailable", flush=True)
+            pending['next'] = now + 900
+    return pending.get('rows', [])[:25]
+
+
+def batch(db, encode, now, titles=None, pending=None):
     state = dict(db.execute("SELECT key,value FROM state"))
     high = state.get('high')
     older = state.get('older', MAX_ID)
@@ -152,10 +166,12 @@ def batch(db, encode, now, titles=None):
         state['older'] = history[-1]['cursor']
     elif older and len(fresh) < 100:
         state.update(older=0, next_scan=now + 86400)
+    priority = priority_batch(db, pending, now) if pending is not None and len(fresh) < 100 else []
     groups = {}
-    failed = skipped = 0
+    failed = skipped = scan_failures = 0
+    scan_ids = {row["id"] for row in fresh + history}
     seen = set()
-    for row in fresh + history:
+    for row in fresh + priority + history:
         key, lang = row['id'], row.get('language')
         if titles is not None and row.get('title'):
             titles[key] = row['title']
@@ -170,18 +186,21 @@ def batch(db, encode, now, titles=None):
             vector = encode(row)
         except Exception:
             failed += 1
+            scan_failures += int(key in scan_ids)
             continue
         groups.setdefault(lang, {})[key] = vector
-    if failed >= 10 and not groups and not skipped:
+    if scan_failures >= 10 and not groups and not skipped:
         raise RuntimeError('No successful encodings; retaining cursor')
     with db:
         for lang, items in groups.items():
             extend(db, lang, items, titles)
         db.executemany('INSERT OR REPLACE INTO state VALUES(?,?)', state.items())
+    if priority:
+        del pending['rows'][:len(priority)]
     total = db.execute('SELECT COUNT(*) FROM tracks').fetchone()[0]
-    print(f"new={len(fresh)} history={len(history)} skipped={skipped} failed={failed} encoded={total}",
+    print(f"new={len(fresh)} history={len(history)} priority={len(priority)} skipped={skipped} failed={failed} encoded={total}",
           flush=True)
-    return bool(history or fresh)
+    return bool(history or fresh or priority)
 
 
 def refresh(db, titles, limit=100):
@@ -227,11 +246,12 @@ def run(root, folder):
         while rows := page('titles', cursor):
             titles.update((row['id'], row['title']) for row in rows)
             cursor = rows[-1]['cursor']
+        pending = {}
         while True:
             refreshing = refresh(db, titles)
             if refreshing:
                 publish(db, folder, traits)
-            busy = batch(db, encode, int(time.time()), titles) or refreshing
+            busy = batch(db, encode, int(time.time()), titles, pending) or refreshing
             publish(db, folder, traits)
             time.sleep(1 if busy else 300)
 

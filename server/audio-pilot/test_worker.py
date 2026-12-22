@@ -75,3 +75,39 @@ class IndexTests(TestCase):
             worker.extend(db, lang, {lang: np.array([1., 0.]), lang+'2': np.array([.78, .62578])})
             pairs = db.execute('SELECT pairs FROM tracks WHERE id=?', (lang,)).fetchone()[0]
             self.assertEqual(bool(json.loads(pairs)), lang == 'instrumental')
+
+    def test_priority_lane_keeps_new_arrivals_first_and_does_not_advance_history(self):
+        db = worker.database(':memory:')
+        db.executemany('INSERT INTO state VALUES(?,?)', [('high', 100), ('older', 50)])
+        def row(n):
+            return dict(id=str(n), cursor=n, language='hindi', url='url', duration=100)
+        order = []
+        def encode(item):
+            order.append(item['id'])
+            return np.array([1., 0.])
+        pending = {}
+        with mock.patch.object(worker, 'page', side_effect=[
+            [row(101)], [row(49)], [row(4), row(101), row(49)], [], []
+        ]) as page:
+            worker.batch(db, encode, 100, {}, pending)
+            self.assertEqual(order, ['101', '4', '49'])
+            self.assertEqual(dict(db.execute('SELECT * FROM state')), {'high':101,'older':49})
+            worker.batch(db, encode, 200, {}, pending)
+            self.assertEqual(page.call_count, 5)
+
+    def test_priority_outage_does_not_stop_the_backfill(self):
+        db = worker.database(':memory:')
+        pending = {}
+        with mock.patch.object(worker,'page',side_effect=OSError()) as page:
+            self.assertEqual(worker.priority_batch(db,pending,0),[])
+            self.assertEqual(worker.priority_batch(db,pending,30),[])
+            self.assertEqual(page.call_count,1)
+
+    def test_broken_priority_urls_cannot_stall_cursor(self):
+        db = worker.database(':memory:')
+        backlog = [dict(id=str(n), cursor=n, language='hindi', url='unavailable', duration=100)
+                   for n in range(30)]
+        pending = {}
+        with mock.patch.object(worker, 'page', side_effect=[[], backlog]):
+            worker.batch(db, mock.Mock(side_effect=ValueError()), 100, {}, pending)
+            self.assertEqual(len(pending['rows']), 5)

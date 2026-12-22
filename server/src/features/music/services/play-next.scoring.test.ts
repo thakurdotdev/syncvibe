@@ -2,6 +2,10 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   worshipRecording,
+  regionalFit,
+  albumContinuity,
+  matchesLanguage,
+  cleanTitle,
   playbackMood,
   devotionalCredit,
   fillSparseRanking,
@@ -235,4 +239,38 @@ it('separates era from energy and recognizes explicit religious credits and duet
   assert.ok(devotionalCredit('Singer, Pujya Example Ji Maharaj'));
   assert.ok(!devotionalCredit('Example Ji'));
   assert.ok(isVersionOfSeed('Perfect Duet (with Beyoncé)', 'Perfect'));
+});
+
+it('recognizes alternate releases in both directions while preserving distinct one-word titles', () => {
+  for (const alternate of [
+    'Aashiyan Solo',
+    'Aashiyan - Female Version',
+    'Aashiyan Original Soundtrack',
+    'Aashiyan (Film Version)',
+  ]) {
+    assert.equal(cleanTitle(alternate), 'aashiyan');
+    assert.ok(isVersionOfSeed('Aashiyan', alternate));
+    assert.ok(isVersionOfSeed(alternate, 'Aashiyan'));
+  }
+  assert.equal(cleanTitle('Solo'), 'solo');
+  assert.equal(cleanTitle('Solo Dancer'), 'solo dancer');
+});
+it('requires a known language, respects regional styles and rejects mixed devotional context', () => {
+  const a = song({ language: 'maithili', name: 'Ram Vivah Geet', duration: 215, year: 2020 });
+  assert.ok(matchesLanguage(' MAITHILI ', a.language));
+  assert.ok(!matchesLanguage('unknown', 'unknown'));
+  assert.ok(!matchesLanguage('maithili', null));
+  assert.equal(regionalFit(a, { ...a, language: 'hindi' }), 0);
+  assert.equal(regionalFit(a, { ...a, name: 'Dance Number' }), 0);
+  assert.equal(regionalFit(a, a, 'party', 'sad'), 0);
+  assert.ok(regionalFit(a, { ...a, name: 'Sakhi Hey Ram Vivah' }) > 0);
+  assert.equal(regionalFit(song({ year: 2020 }), song({ year: 2020, name: 'Mataji Mahima' })), 0);
+});
+it('does not let a soundtrack override missing evidence or a large energy gap', () => {
+  assert.ok(!albumContinuity(0));
+  assert.ok(albumContinuity(0, undefined, undefined, undefined, true));
+  assert.ok(!albumContinuity(-42, 0.99, undefined, undefined, true));
+  assert.ok(albumContinuity(8));
+  assert.ok(albumContinuity(0, 0.92));
+  assert.ok(!albumContinuity(32, 0.96, [0, 0, 0, 0, -1], [0, 0, 0, 0, 1]));
 });
