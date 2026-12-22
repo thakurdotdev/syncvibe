@@ -58,6 +58,8 @@ it('ranks editorial matches by mood and applies listener vetoes even on a shared
     return true;
   });
   t.mock.method(db, 'query', async (sql: string) => {
+    if (sql.includes('FROM evidence'))
+      return ['editor', 'artist'].flatMap((source) => Array(3).fill({ source, language: 'hindi' }));
     if (sql.includes('AS devotional')) return [seed];
     if (sql.includes('matches.lists'))
       return [
@@ -105,7 +107,7 @@ it('ranks editorial matches by mood and applies listener vetoes even on a shared
     (await getPlayNextSongs(params)).map((s) => s.id),
     ['match', 'disliked', 'blocked']
   );
-  const key = [...values.keys()].find((k) => k.startsWith('pn:h11:'))!;
+  const key = [...values.keys()].find((k) => k.startsWith('pn:h12:'))!;
   values.set(key, ['foreign', 'stale', 'match']);
   assert.deepEqual(
     (await getPlayNextSongs(params)).map((s) => s.id),
@@ -118,6 +120,14 @@ it('ranks editorial matches by mood and applies listener vetoes even on a shared
     );
   }
 
+  seed.language = 'unknown';
+  values.delete(key);
+  assert.equal((await getPlayNextSongs(params))[0]?.id, 'match');
+  assert.equal(
+    (await getPlayNextForRoom({ baseSongId: 'seed', listenerIds: [], limit: 1 }))[0]?.id,
+    'match'
+  );
+  assert.equal(seed.language, 'unknown');
   Object.assign(seed, {
     songId: 'regional',
     language: 'rajasthani',
