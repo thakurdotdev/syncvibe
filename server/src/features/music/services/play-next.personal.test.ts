@@ -214,3 +214,24 @@ it('rotates recent suggestions across seeds but ignores retries and expired queu
   assert.equal(exposurePenalty(history, 'y'), 6);
   assert.equal(exposurePenalty(history, 'unknown'), 0);
 });
+
+it('bridges large emotional jumps without changing the opener or moving deferred tracks up', () => {
+  const tracks = ['start', 'loud', 'bridge', 'recent'].map((id) => ({ id }));
+  const traits = new Map(
+    tracks.map(({ id }) => [id, Array(9).fill(id === 'loud' ? 2 : id === 'bridge' ? 0.5 : 0)])
+  );
+  assert.deepEqual(
+    spaceTracks(tracks, new Set(['recent']), traits).map((t) => t.id),
+    ['start', 'bridge', 'loud', 'recent']
+  );
+});
+it('saves alternatives for the tail when one artist dominates the queue', () => {
+  const artists = ['A', 'B', 'C', 'A', 'A'];
+  const tracks = artists.map((_, id) => ({ id }));
+  assert.deepEqual(
+    spaceTracks(tracks, new Set(), new Map(), (id) => artists[Number(id)]!).map(
+      (t) => artists[t.id]
+    ),
+    ['A', 'B', 'A', 'C', 'A']
+  );
+});

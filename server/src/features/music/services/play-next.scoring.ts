@@ -1,3 +1,4 @@
+import { regionalPrayerPattern } from './moods';
 /**
  * Pure ranking rules for play-next. No database or cache access lives here, so the rules can
  * be unit tested and changed without touching how candidates are fetched.
@@ -196,7 +197,9 @@ export function regionalFit(
   // Sparse catalogs often mix folk, film and worship releases in the same year.
   const sacred =
     /\b(mataji|mahima|mandir|devji|dham|jyot(?:i|an)?|bhajan|darshan|dhun|krishna|ram lakhan|ram vivah|sita ram|shyam baba|khwaja|hazrat|naat|hamd|kalam|allah|ramzan|roze ka|islamic|hafiz|pir baba|waheguru)\b/i;
-  const prayer = (track: SongEntry) => sacred.test(track.name + ' ' + track.albumName);
+  const prayer = (track: SongEntry) =>
+    regionalPrayer(track.name + ' ' + track.albumName) ||
+    sacred.test(track.name + ' ' + track.albumName);
   if (prayer(seed) !== prayer(song)) return 0;
   if (mood && mood === other) return 16;
   if (theme >= 0.6) return 14;
@@ -342,4 +345,83 @@ export function playbackMood(title: string, editorial?: string, inferred?: strin
   if (editorial && editorial !== 'retro') return editorial;
   if (/\b(disco|dance floor|club mix|party anthem|bhangra)\b/i.test(title)) return 'party';
   return inferred;
+}
+
+// Keep style evidence separate from mood. A sad rock track and a sad pop track
+// can share an editorial mood without belonging to the same station.
+export const playbackStyles = [
+  ['rock', 'alternative rock|indie rock|alt rock|rock|grunge'],
+  ['pop', 'pop'],
+  ['metal', 'metal|heavy metal'],
+  ['electronic', 'edm|techno|house music|trance'],
+  ['folk', 'folk|lok geet|lokgeet|ghoomar|maand|panihari|लोकगीत|घूमर'],
+  ['ghazal', 'ghazals?|ग़ज़ल'],
+  ['qawwali', 'qawwalis?|kawwali'],
+  ['classical', 'hindustani classical|carnatic|raagas?|raags?'],
+  ['jazz', 'jazz'],
+  ['wedding', 'wedding|shaadi|byah|banna banni|विवाह'],
+] as const;
+
+const stylePatterns = playbackStyles.map(([style, terms]) => ({
+  style,
+  pattern: new RegExp('(?:^|[^\\p{L}\\p{M}])(?:' + terms + ')(?:$|[^\\p{L}\\p{M}])', 'iu'),
+}));
+export function recordingStyles(title: string, editorial?: Set<string>) {
+  const styles = new Set(editorial);
+  for (const { style, pattern } of stylePatterns) if (pattern.test(title)) styles.add(style);
+  return styles;
+}
+
+export function genreFit(seed: Set<string>, other: Set<string>) {
+  if (!seed.size || !other.size) return 0;
+  for (const style of seed) if (other.has(style)) return 24;
+  if ((seed.has('rock') && other.has('metal')) || (seed.has('metal') && other.has('rock')))
+    return 4;
+  return -24;
+}
+
+const regionalRecording = new RegExp(regionalPrayerPattern, 'iu');
+export function regionalPrayer(text: string) {
+  return regionalRecording.test(text);
+}
+
+export function instrumentalReserve(
+  seed: SongEntry,
+  song: SongEntry,
+  fit: number,
+  sharedStyle: boolean
+) {
+  if (
+    seed.language !== 'instrumental' ||
+    song.language !== seed.language ||
+    seed.isVariant !== song.isVariant ||
+    !seed.duration ||
+    !song.duration ||
+    Math.abs(song.duration - seed.duration) > seed.duration * 0.5
+  )
+    return 0;
+  const calm = /\b(sleep|sleeping|lullaby|meditation|relaxation)\b/i;
+  if (calm.test(seed.name + ' ' + seed.albumName) !== calm.test(song.name + ' ' + song.albumName))
+    return 0;
+  // Without a cosine neighbor, require a close trait profile or a corroborating style.
+  return fit >= 5 || (sharedStyle && fit > 0) ? fit + (sharedStyle ? 5 : 0) : 0;
+}
+
+// Unlabelled recordings may borrow a style from several independently tagged neighbors.
+// Only use these votes for ranking, never as a veto or another source of votes.
+export function neighborStyle(
+  neighbors: ReadonlyMap<string, number> | undefined,
+  styles: ReadonlyMap<string, Set<string>>
+) {
+  const counts = new Map<string, number>();
+  let tagged = 0;
+  for (const [id, similarity] of neighbors ?? []) {
+    const labels = styles.get(id);
+    if (similarity < 0.88 || !labels?.size) continue;
+    tagged++;
+    for (const label of labels) counts.set(label, (counts.get(label) ?? 0) + 1);
+  }
+  return new Set(
+    [...counts].filter(([, n]) => n >= 3 && n / tagged >= 0.75).map(([style]) => style)
+  );
 }

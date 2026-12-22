@@ -19,6 +19,11 @@ import {
   matchesLanguage,
   sameAlbum,
   regionalFit,
+  recordingStyles,
+  genreFit,
+  neighborStyle,
+  regionalPrayer,
+  instrumentalReserve,
   albumContinuity,
   devotionalCredit,
   playbackMood,
@@ -77,8 +82,8 @@ async function rankingFor(id: string) {
   const hybrid = isHybridEngine();
   const audio = hybrid ? await audioForSeed(indexPath, id, audioIndex) : undefined;
   const key = audio
-    ? `pn:h10:audio2:${audio.revision}:${id}`
-    : `${hybrid ? 'pn:h10:' : 'pn:v15:'}${id}`;
+    ? `pn:h11:audio2:${audio.revision}:${id}`
+    : `${hybrid ? 'pn:h11:' : 'pn:v16:'}${id}`;
   return { key, traits: audio?.traits, neighbors: audio?.neighbors };
 }
 const cacheTtl = (): number => (isHybridEngine() ? HYBRID_CACHE_TTL : CACHE_TTL);
@@ -314,20 +319,42 @@ const computeForSong = async (
   if (!baseSong.language || baseSong.language === 'unknown') return [];
   // A devotional singer's film credits are not evidence of devotional music. Keep
   // even a short queue on topic, including when the next song becomes the seed.
-  if (baseSongRow.devotional || devotionalCredit(baseSongRow.artistNames)) {
-    const pool = await stationPool('devotional', [baseSong.language]);
+  const seedText = baseSong.name + ' ' + baseSong.albumName;
+  const regionalDevotion = regionalPrayer(seedText);
+  // A festival playlist may contain film dance numbers alongside prayers.
+  const credits = baseSongRow.songData?.artist_map as { artists?: { role?: string }[] } | undefined;
+  const filmCredits = credits?.artists?.some((credit) =>
+    /actor|starring/i.test(credit?.role ?? '')
+  );
+  const festivalFilm =
+    filmCredits &&
+    /\b(govinda|holi|dahi handi|janmashtami)\b/i.test(baseSong.name) &&
+    !devotionalRecording.test(seedText);
+  if (
+    (baseSongRow.devotional && !festivalFilm) ||
+    regionalDevotion ||
+    devotionalCredit(baseSongRow.artistNames)
+  ) {
+    const pool = await stationPool('devotional', [baseSong.language], regionalDevotion);
     const candidates = pool
       .filter(
         (row) =>
           row.songId !== baseSongId &&
           !isVersionOfSeed(row.name, baseSong.name) &&
+          (!regionalDevotion ||
+            regionalPrayer(row.name + ' ' + row.albumName) ||
+            devotionalRecording.test(row.name + ' ' + row.albumName) ||
+            devotionalCredit(row.artistNames)) &&
           hasPlausibleLength(row, baseSong)
       )
       .map((row, index) => ({
         songId: row.songId,
         name: row.name,
         topSinger: normalize(row.singer),
-        score: (baseSong.singers.includes(normalize(row.singer)) ? pool.length : 0) - index,
+        score:
+          (baseSong.singers.includes(normalize(row.singer)) ? pool.length : 0) +
+          (regionalDevotion && regionalPrayer(row.name + ' ' + row.albumName) ? pool.length : 0) -
+          index,
       }));
     return rankWithDiversity(candidates, 100);
   }
@@ -403,6 +430,38 @@ const computeForSong = async (
       candidateMap.set(song.songId, { songRow: song as unknown as SongRow });
   }
 
+  // An isolated instrumental can have a published trait vector but no cosine neighbors.
+  const instrumentals = new Set<string>();
+  if (
+    baseSong.language === 'instrumental' &&
+    seedTraits &&
+    baseSong.duration &&
+    (neighbors?.size ?? 0) < 10
+  ) {
+    const rows = await Song.findAll({
+      where: {
+        language: 'instrumental',
+        songId: { [Op.ne]: baseSongId },
+        duration: {
+          [Op.between]: [Math.ceil(baseSong.duration * 0.5), Math.floor(baseSong.duration * 1.5)],
+        },
+      },
+      attributes: ['songId', 'name', 'artistNames', 'albumName', 'language', 'duration'],
+      order: [
+        [sequelize.literal('ABS("duration" - ' + sequelize.escape(baseSong.duration) + ')'), 'ASC'],
+        ['id', 'ASC'],
+      ],
+      limit: 48,
+      raw: true,
+    }).catch(() => []);
+    for (const row of rows) {
+      if (row.songId === baseSongId || neighbors?.has(row.songId)) continue;
+      instrumentals.add(row.songId);
+      if (!candidateMap.has(row.songId))
+        candidateMap.set(row.songId, { songRow: row as unknown as SongRow });
+    }
+  }
+
   // Only expand a genuinely small language catalog. Fetch compact metadata, not audio URLs.
   const regional = new Set<string>();
   if (
@@ -447,7 +506,7 @@ const computeForSong = async (
         .map(({ songRow }) => songRow.songId)
     : [];
   await Promise.all(
-    [...new Set([...(neighbors?.keys() ?? []), ...albumIds])]
+    [...new Set([...(neighbors?.keys() ?? []), ...albumIds, ...instrumentals])]
       .filter((id) => candidateMap.has(id))
       .map(async (id) => {
         const match = await audioForSeed(indexPath, id, audioIndex);
@@ -460,10 +519,14 @@ const computeForSong = async (
   for (const group of nearby.values()) {
     for (const [id, score] of group) if (score >= 0.85) labelIds.add(id);
   }
+  const styles = new Map<string, Set<string>>();
   const [similarities, moods] = await Promise.all([
     relatedThemes(baseSongId, ids).catch(() => new Map<string, number>()),
-    songMoods([...labelIds], true),
+    songMoods([...labelIds], true, styles),
   ]);
+  if (festivalFilm && moods.get(baseSongId) === 'devotional') moods.set(baseSongId, 'party');
+  const seedStyles = recordingStyles(seedText, styles.get(baseSongId));
+  const probableStyles = seedStyles.size ? seedStyles : neighborStyle(neighbors, styles);
   const worship = worshipRecording(baseSong);
   const seedMood = playbackMood(baseSong.name, moods.get(baseSongId), audioMood(neighbors, moods));
   const peak = Math.max(
@@ -494,11 +557,26 @@ const computeForSong = async (
     // Devotional seeds already use their own station. Shared film credits cannot cross that boundary.
     const mood = moods.get(entry.songId);
     if (
+      regionalPrayer(entry.name + ' ' + entry.albumName) ||
       devotionalCredit(songRow.artistNames) ||
       mood === 'devotional' ||
       devotionalRecording.test(entry.name + ' ' + entry.albumName)
     )
       continue;
+    const entryStyles = recordingStyles(
+      entry.name + ' ' + entry.albumName,
+      styles.get(entry.songId)
+    );
+    const genre = genreFit(seedStyles, entryStyles);
+    if (genre < 0) continue;
+    const stylePoints =
+      genre ||
+      (probableStyles.size
+        ? genreFit(
+            probableStyles,
+            entryStyles.size ? entryStyles : neighborStyle(nearby.get(entry.songId), styles)
+          ) * 0.5
+        : 0);
     const inferred = playbackMood(entry.name, mood, audioMood(nearby.get(entry.songId), moods));
     if (regional.has(entry.songId)) {
       const points = regionalFit(
@@ -513,7 +591,7 @@ const computeForSong = async (
           songId: entry.songId,
           name: entry.name,
           topSinger: entry.singers[0] || 'unknown',
-          score: points - 20,
+          score: points - 20 + stylePoints * 0.25,
         });
       continue;
     }
@@ -548,6 +626,10 @@ const computeForSong = async (
       album: entry.albumId || entry.albumName,
       topSinger: entry.singers[0] || 'unknown',
     };
+    if (instrumentals.has(entry.songId)) {
+      const points = instrumentalReserve(baseSong, entry, character, genre > 0);
+      if (points) reserve.push({ ...credit, score: points - 20 });
+    }
     if (
       reserveSimilarity(baseSong, entry, similarity) ||
       sparseAudio(
@@ -563,7 +645,10 @@ const computeForSong = async (
       reserve.push({
         ...credit,
         score:
-          similarity! * 10 + character * 0.25 + (entry.isVariant === baseSong.isVariant ? 10 : 0),
+          similarity! * 10 +
+          stylePoints * 0.25 +
+          character * 0.25 +
+          (entry.isVariant === baseSong.isVariant ? 10 : 0),
       });
     const styleDiscovery =
       style.aligned &&
@@ -582,7 +667,12 @@ const computeForSong = async (
       ...credit,
       score: Math.max(
         MIN_SCORE_THRESHOLD,
-        score + character + intensity + style.points + 12 * (similarities.get(entry.songId) ?? 0)
+        score +
+          stylePoints +
+          character +
+          intensity +
+          style.points +
+          12 * (similarities.get(entry.songId) ?? 0)
       ),
     });
   }
@@ -592,6 +682,7 @@ const computeForSong = async (
   const label = moods.get(baseSongId);
   if (
     ranked.length >= 10 ||
+    baseSong.language === 'instrumental' ||
     !label ||
     label === 'devotional' ||
     worship ||
@@ -602,9 +693,11 @@ const computeForSong = async (
     return ranked;
   // A station outage must not discard the matches we already have.
   const station = (await stationPool(label, [baseSong.language]).catch(() => [])).slice(0, 50);
+  const stationStyles = new Map<string, Set<string>>();
   const dominant = await songMoods(
     station.map((row) => row.songId),
-    true
+    true,
+    stationStyles
   );
   const used = new Set(ranked.map((id) => cleanTitle(candidateMap.get(id)!.songRow.name)));
 
@@ -614,6 +707,11 @@ const computeForSong = async (
         row.songId !== baseSongId &&
         !candidateMap.has(row.songId) &&
         dominant.get(row.songId) === label &&
+        !regionalPrayer(row.name + ' ' + row.albumName) &&
+        genreFit(
+          seedStyles,
+          recordingStyles(row.name + ' ' + row.albumName, stationStyles.get(row.songId))
+        ) >= 0 &&
         !used.has(cleanTitle(row.name)) &&
         !isVersionOfSeed(row.name, baseSong.name) &&
         !hasVariantTag(row.name) &&
@@ -718,6 +816,24 @@ const anotherSide = async (baseSongId: string, profile: ListenerProfile): Promis
       return count < DIFFERENT_PER_SINGER;
     });
 };
+
+async function sequenceQueue(
+  songs: Record<string, unknown>[],
+  artistOf: (id: string) => string,
+  deferred = new Set<string>()
+) {
+  const vectors = new Map<string, number[]>();
+  if (indexPath && isHybridEngine() && songs.length > 1) {
+    await Promise.all(
+      songs.slice(0, 50).map(async (song) => {
+        const id = String(song.id);
+        const audio = await audioForSeed(indexPath, id, audioIndex);
+        if (audio?.traits) vectors.set(id, audio.traits);
+      })
+    );
+  }
+  return spaceTracks(songs, deferred, vectors, artistOf);
+}
 
 export const getPlayNextSongs = async (
   params: PlayNextParams
@@ -846,7 +962,9 @@ export const getPlayNextSongs = async (
     }
   }
   const queue =
-    request === 'more' || request === 'different' ? result : spaceTracks(result, deferred);
+    request === 'more' || request === 'different'
+      ? result
+      : await sequenceQueue(result, singerOf, deferred);
   if (exposureKey && queue.length)
     await cache.set(
       exposureKey,
@@ -921,7 +1039,7 @@ export const getPlayNextForRoom = async ({
     const rows = await songDataFor(ranked.slice(start, start + batch), seed.language);
     queue.push(...withoutBlockedArtists(rows, blocked));
   }
-  return spaceTracks(queue.slice(0, limit));
+  return sequenceQueue(queue.slice(0, limit), (id) => normalize(facts.get(id)?.artist));
 };
 
 export const rebuildAllPlayNext = async (): Promise<{ processed: number; total: number }> => {

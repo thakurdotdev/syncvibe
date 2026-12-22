@@ -15,6 +15,9 @@ const devotionalTerms =
   'ramayan(am|a|i)?|ram katha|ramcharitmanas|sundar ?kand|रामायण|रामचरितमानस|सुंदरकांड|devotional|bhakti|bhajans?|chalisa|chalisha|aart[iy]|mantras?|stotram?|kirtan|sankirtan|amritwani|hanuman ashtak|bajrang baan|om namah shivaya?|भक्ति|भजन|चालीसा|आरती|मंत्र|स्तोत्र|कीर्तन';
 const wholeTerm = (terms: string) =>
   `(^|[^a-zA-Z0-9\u0900-\u097F])(${terms})($|[^a-zA-Z0-9\u0900-\u097F])`;
+export const regionalPrayerPattern = wholeTerm(
+  '(sanwariya|sanvariya|sawariya) (ji |jee )?seth|khatu shyam|khatushyam|ramdev ji|ramdevji|baba ramdev|salasar balaji|shyam baba|radhe radhe|sita ram|jai shree ram|सांवरिया सेठ|खाटू श्याम|रामदेवजी|सालासर बालाजी|राधे राधे'
+);
 export const devotionalTitle = wholeTerm(devotionalTerms);
 export const devotionalPlaylist = wholeTerm(
   devotionalTerms + '|devi geet|chhath|krishna|shiv|hanuman|ganesh|navratri'

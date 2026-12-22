@@ -3,8 +3,14 @@ import { cache } from '@/utils/redis';
 import sequelize from '@/utils/sequelize';
 import { withoutBlockedArtists } from './artist-block.logic';
 import { languagesOf, loadSongData, type ListenerProfile } from './listener.service';
-import { devotionalMetadata, devotionalTitle, MOODS, moodByKey } from './moods';
-import { cleanTitle, normalize } from './play-next.scoring';
+import {
+  devotionalMetadata,
+  devotionalTitle,
+  regionalPrayerPattern,
+  MOODS,
+  moodByKey,
+} from './moods';
+import { cleanTitle, normalize, playbackStyles } from './play-next.scoring';
 import { artistWeights } from './recommendation.scoring';
 
 type SongData = Record<string, unknown>;
@@ -32,11 +38,19 @@ interface StationRow {
  */
 export const songMoods = async (
   songIds: string[],
-  forPlayback = false
+  forPlayback = false,
+  styles?: Map<string, Set<string>>
 ): Promise<Map<string, string>> => {
   if (songIds.length === 0) return new Map();
   try {
-    const labels = forPlayback ? MOODS.filter((m) => m.key !== 'retro') : MOODS;
+    const labels = forPlayback ? MOODS.filter((m) => m.key !== 'retro') : [...MOODS];
+    if (styles)
+      for (const [style, terms] of playbackStyles)
+        labels.push({
+          key: 'style-' + style,
+          title: style,
+          pattern: '(^|[^[:alnum:]])(' + terms + ')($|[^[:alnum:]])',
+        });
     const rows = await sequelize.query<{ songId: string; mood: string; lists: string }>(
       `
       WITH moods(key, pattern) AS (
@@ -60,6 +74,12 @@ export const songMoods = async (
     );
     const best = new Map<string, { mood: string; lists: number }>();
     for (const row of rows) {
+      if (styles && row.mood.startsWith('style-')) {
+        const tags = styles.get(row.songId) ?? new Set<string>();
+        tags.add(row.mood.slice(6));
+        styles.set(row.songId, tags);
+        continue;
+      }
       const lists = Number(row.lists);
       const current = best.get(row.songId);
       if (!current || lists > current.lists) best.set(row.songId, { mood: row.mood, lists });
@@ -73,11 +93,15 @@ export const songMoods = async (
 };
 
 /** A mood's songs in these languages, the ones on most of its playlists first. Shared by all. */
-export const stationPool = async (moodKey: string, languages: string[]): Promise<StationRow[]> => {
+export const stationPool = async (
+  moodKey: string,
+  languages: string[],
+  regional = false
+): Promise<StationRow[]> => {
   const mood = moodByKey(moodKey);
   if (!mood) return [];
   const devotional = mood.key === 'devotional';
-  const key = `mood:${devotional ? 'v4' : 'v2'}:${mood.key}:${[...languages].sort().join(',')}`;
+  const key = `mood:${regional ? 'regional-v1' : devotional ? 'v4' : 'v2'}:${mood.key}:${[...languages].sort().join(',')}`;
   const cached = await cache.get<StationRow[]>(key);
   if (cached) return cached;
 
@@ -97,13 +121,19 @@ export const stationPool = async (moodKey: string, languages: string[]): Promise
     WHERE s.language IN (:languages)
       ${devotional ? `AND (matches.lists IS NOT NULL OR ${devotionalMetadata})` : ''}
       AND s."songData" #>> '{download_url,0,link}' IS NOT NULL
-    ORDER BY lists DESC,
+    ORDER BY ${regional ? '(s.name ~* :regionalPattern OR s."albumName" ~* :regionalPattern) DESC NULLS LAST,' : ''} lists DESC,
       CASE WHEN s."songData"->>'play_count' ~ '^[0-9]+$'
         THEN (s."songData"->>'play_count')::bigint ELSE 0 END DESC, s.id
     LIMIT :limit
     `,
     {
-      replacements: { pattern: mood.pattern, devotionalTitle, languages, limit: STATION_POOL },
+      replacements: {
+        pattern: mood.pattern,
+        regionalPattern: regionalPrayerPattern,
+        devotionalTitle: regional ? regionalPrayerPattern + '|' + devotionalTitle : devotionalTitle,
+        languages,
+        limit: STATION_POOL,
+      },
       type: QueryTypes.SELECT,
     }
   );
