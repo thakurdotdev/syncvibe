@@ -1,4 +1,11 @@
 import { blurredArt } from '@/lib/artwork';
+import {
+  CLOSED_PLAYER,
+  movePlayer,
+  playerBackTarget,
+  settledPlayer,
+  type PlayerMotion,
+} from '@/lib/playerMotion';
 import { project } from '@/lib/motion';
 import { LANDED, openOrigin, orbOrigin, playerOpenness, type MorphOrigin } from '@/lib/playerMorph';
 import { SWIPE_DIRECTION_DECIDED } from '@/lib/swipe';
@@ -12,7 +19,7 @@ import {
   useQueueCount,
   useQueueNeighbors,
 } from '@/stores/playerStore';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AppState, BackHandler, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { CachedImage } from '@/components/ui/CachedImage';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
@@ -26,10 +33,10 @@ import Animated, {
   withSpring,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { scheduleOnRN } from 'react-native-worklets';
+import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
 import NewPlayerDrawer from './NewPlayerDrawer';
 import { PAUSED_SCALE } from './player/ArtworkCarousel';
-import { PLAYER_HEADER_HEIGHT, PlayerHeader, TabType } from './player/PlayerHeader';
+import { PLAYER_HEADER_HEIGHT, PlayerHeader } from './player/PlayerHeader';
 import { PlayerTab } from './player/PlayerTab';
 import { QueueTab } from './player/QueueTab';
 
@@ -97,8 +104,10 @@ export default function Player() {
   const currentSong = useCurrentSong();
   const queueCount = useQueueCount();
   const { index: queueIndex, prev: prevSong, next: nextSong } = useQueueNeighbors();
-  const [activeTab, setActiveTab] = useState<TabType>('player');
-  const [isOpen, setIsOpen] = useState(false);
+  const motion = useSharedValue(CLOSED_PLAYER);
+  const [screen, setScreen] = useState(CLOSED_PLAYER);
+  const activeTab = screen.tab;
+  const isOpen = screen.target !== 'closed';
   const insets = useSafeAreaInsets();
   const { width: screenWidth, height: screenHeight } = useWindowDimensions();
   const [playerDrawerOpen, setPlayerDrawerOpen] = useState(false);
@@ -118,29 +127,15 @@ export default function Player() {
   const coverScale = useSharedValue(1);
   // Set by the player tab: the cover shrinks to make room for the lyrics under it.
   const artScale = useSharedValue(1);
-  /** Mounted and drawn from the first frame of opening until the last of closing. */
-  const shown = useSharedValue(false);
   /**
    * Whether the cover's place in the player has been measured. Until it has, the closed player
    * stays laid out (invisible: at rest its opacity is 0), so the very first open already knows
    * where the cover lands instead of finding out mid-flight and veering.
    */
   const coverMeasured = useSharedValue(false);
-  /**
-   * Bumped when the player finishes closing, so its styles are applied again even if nothing
-   * else changed. If the view and the values ever disagree (the player showing while the values
-   * say it's closed), closing then puts the view right instead of being a no-op.
-   */
-  const redraw = useSharedValue(0);
-  /** The player's own record of being open: what back and ✕ go by, never the animation. */
-  const openRef = useRef(false);
-  /** Each open or close gets a number, so a late timer from an earlier one does nothing. */
-  const moveToken = useRef(0);
-  const closeGuard = useRef<ReturnType<typeof setTimeout> | null>(null);
-  /** Counts swipes that closed the player, so the JS side can guard those closes too. */
-  const swipeClosed = useSharedValue(0);
   const queueShown = useSharedValue(0);
-  const queueOpen = useSharedValue(false);
+  // Only the gesture that started on this revision can change it.
+  const dragRevision = useSharedValue(-1);
   const startQueueShown = useSharedValue(0);
   const draggingQueue = useSharedValue(false);
   /** Which way this swipe is going isn't known yet: see SWIPE_DIRECTION_DECIDED. */
@@ -150,125 +145,166 @@ export default function Player() {
   const listTouchX = useSharedValue(0);
   const listTouchY = useSharedValue(0);
   /** How far the queue slides: from just below the screen up to under the header. */
-  const queueTravel = screenHeight - insets.top - PLAYER_HEADER_HEIGHT;
+  const queueTravel = Math.max(1, screenHeight - insets.top - PLAYER_HEADER_HEIGHT);
 
   useEffect(() => {
     coverScale.set(isPlaying ? 1 : PAUSED_SCALE);
   }, [coverScale, isPlaying]);
 
+  // Both gestures and buttons commit on the UI thread. React only mirrors the latest
+  // destination for the header, accessibility and the deck underneath.
+  const publish = useCallback((next: PlayerMotion) => {
+    setScreen((previous) => (next.revision > previous.revision ? next : previous));
+  }, []);
+  useAnimatedReaction(
+    () => motion.get(),
+    (next) => scheduleOnRN(publish, next),
+    [motion, publish]
+  );
+
+  useEffect(() => setFullPlayerOpen(isOpen), [isOpen]);
+
+  const settle = useCallback(
+    (revision?: number) => {
+      'worklet';
+      const current = motion.get();
+      const next = settledPlayer(current, revision ?? current.revision);
+      if (!next) return;
+      // A timeout must never move a sheet under a finger. Foreground recovery, in
+      // contrast, invalidates any touch left behind by the previous Android window.
+      if (revision !== undefined && dragRevision.get() === revision) return;
+      dragRevision.set(-1);
+      draggingQueue.set(false);
+      directionPending.set(false);
+      // Assigning plain values also cancels any unfinished springs.
+      progress.set(next.progress);
+      dragY.set(0);
+      queueShown.set(next.queueShown);
+      motion.set(next.motion);
+    },
+    [directionPending, dragRevision, draggingQueue, dragY, motion, progress, queueShown]
+  );
+
   const openPlayer = useCallback(() => {
-    moveToken.current += 1;
-    if (closeGuard.current) clearTimeout(closeGuard.current);
-    openRef.current = true;
-    setIsOpen(true);
-    origin.set(openOrigin.get() ?? orbOrigin.get());
-    dragY.set(0);
-    shown.set(true);
-    progress.set(withSpring(1, OPEN));
-  }, [dragY, origin, progress, shown]);
-
-  useEffect(() => {
-    setOnOpenFullPlayer(openPlayer);
-    return () => setOnOpenFullPlayer(null);
-  }, [openPlayer]);
-
-  useEffect(() => {
-    setFullPlayerOpen(isOpen);
-    if (isOpen) return;
-    // Closed: back goes to the app again, and no close guard is left waiting.
-    openRef.current = false;
-    if (closeGuard.current) clearTimeout(closeGuard.current);
-    closeGuard.current = null;
-  }, [isOpen]);
-
-  const handleClosed = useCallback(() => {
-    shown.set(false);
-    dragY.set(0);
-    redraw.set(redraw.get() + 1);
-    setIsOpen(false);
-    setActiveTab('player');
-    queueShown.set(0);
-    queueOpen.set(false);
-  }, [dragY, queueOpen, queueShown, redraw, shown]);
+    scheduleOnUI(() => {
+      'worklet';
+      origin.set(openOrigin.get() ?? orbOrigin.get());
+      dragY.set(0);
+      queueShown.set(0);
+      motion.set(movePlayer(motion.get(), 'player'));
+      progress.set(withSpring(1, OPEN));
+    });
+  }, [dragY, motion, origin, progress, queueShown]);
 
   const animateClosed = useCallback(
     (velocity = 0) => {
       'worklet';
-      // Into the orb wherever it opened from: that's where the song lives while it's closed.
+      const current = motion.get();
+      if (current.target === 'closed') return;
+      if (current.target === 'closing' || progress.get() <= 0.001) {
+        motion.set(movePlayer(current, 'closed'));
+        settle();
+        return;
+      }
+      const closing = movePlayer(current, 'closing');
+      motion.set(closing);
       origin.set(orbOrigin.get() ?? origin.get());
-      // A flick down carries into the shrink: speed in points becomes speed in progress.
       progress.set(
         withSpring(0, { ...CLOSE, velocity: -velocity / screenHeight }, (finished) => {
-          if (finished) scheduleOnRN(handleClosed);
+          if (finished) settle(closing.revision);
         })
       );
     },
-    [handleClosed, origin, progress, screenHeight]
+    [motion, origin, progress, screenHeight, settle]
   );
 
-  const showTab = useCallback(
-    (tab: TabType) => {
-      setActiveTab(tab);
-      queueOpen.set(tab === 'queue');
-      queueShown.set(withSpring(tab === 'queue' ? 1 : 0, QUEUE_SETTLE));
+  const showQueue = useCallback(
+    (open: boolean, velocity = 0) => {
+      'worklet';
+      const current = motion.get();
+      if (current.target === 'closed' || current.target === 'closing') return;
+      motion.set(movePlayer(current, open ? 'queue' : 'player'));
+      queueShown.set(withSpring(open ? 1 : 0, { ...QUEUE_SETTLE, velocity }));
     },
-    [queueOpen, queueShown]
-  );
-  const openQueue = useCallback(() => showTab('queue'), [showTab]);
-
-  /**
-   * Closes the player from the JS side (✕, back, the queue's way out). The close normally
-   * finishes when its animation does; if that animation is interrupted or was already at its
-   * end (nothing to animate), it finishes anyway a moment later, so the player can't be left
-   * on screen with nothing able to close it.
-   */
-  const guardClose = useCallback(() => {
-    const token = ++moveToken.current;
-    if (closeGuard.current) clearTimeout(closeGuard.current);
-    closeGuard.current = setTimeout(() => {
-      closeGuard.current = null;
-      if (moveToken.current === token && openRef.current) handleClosed();
-    }, CLOSE.duration + 600);
-  }, [handleClosed]);
-
-  useAnimatedReaction(
-    () => swipeClosed.get(),
-    (now, previous) => {
-      if (previous !== null && now !== previous) scheduleOnRN(guardClose);
-    },
-    [guardClose]
+    [motion, queueShown]
   );
 
-  const closePlayer = useCallback(() => {
-    if (progress.get() <= 0.001) {
-      moveToken.current += 1;
-      handleClosed();
-      return;
-    }
-    animateClosed();
-    guardClose();
-  }, [animateClosed, guardClose, handleClosed, progress]);
+  const openQueue = useCallback(() => scheduleOnUI(showQueue, true), [showQueue]);
+  const closePlayer = useCallback(() => scheduleOnUI(animateClosed), [animateClosed]);
+  // Clearing playback while the overlay is up removes its view. Release Back and
+  // the deck too, so the next song cannot resurrect an invisible queue.
+  const hasSong = !!currentSong;
+  useEffect(() => {
+    if (!hasSong && isOpen)
+      scheduleOnUI(() => {
+        'worklet';
+        motion.set(movePlayer(motion.get(), 'closed'));
+        settle();
+      });
+  }, [hasSong, isOpen, motion, settle]);
+  const handleBack = useCallback(() => {
+    scheduleOnUI(() => {
+      'worklet';
+      const destination = playerBackTarget(motion.get().target);
+      if (destination === 'player') showQueue(false);
+      else animateClosed();
+    });
+  }, [animateClosed, motion, showQueue]);
 
   useEffect(() => {
-    // Coming back to the app, put the player's view in line with its values again.
+    setOnOpenFullPlayer(openPlayer);
+    setOnCloseFullPlayer(closePlayer);
+    return () => {
+      setOnOpenFullPlayer(null);
+      setOnCloseFullPlayer(null);
+    };
+  }, [openPlayer, closePlayer]);
+
+  useEffect(() => {
+    // Android can take window focus without changing AppState (e.g. notification shade).
+    let interrupted = AppState.currentState === 'background';
+    const resume = () => {
+      if (!interrupted) return;
+      interrupted = false;
+      scheduleOnUI(settle);
+    };
     const sub = AppState.addEventListener('change', (state) => {
-      if (state === 'active') redraw.set(redraw.get() + 1);
+      if (state === 'active') resume();
+      else interrupted = true;
     });
+    const blur = AppState.addEventListener('blur', () => {
+      interrupted = true;
+    });
+    const focus = AppState.addEventListener('focus', resume);
     return () => {
       sub.remove();
-      if (closeGuard.current) clearTimeout(closeGuard.current);
+      blur.remove();
+      focus.remove();
     };
-  }, [redraw]);
+  }, [settle]);
 
   useEffect(() => {
-    setOnCloseFullPlayer(closePlayer);
-    return () => setOnCloseFullPlayer(null);
-  }, [closePlayer]);
-
-  const handleBack = useCallback(() => {
-    if (activeTab === 'queue') showTab('player');
-    else closePlayer();
-  }, [activeTab, closePlayer, showTab]);
+    if (screen.target === 'closed') return;
+    const revision = screen.revision;
+    const timer = setTimeout(
+      () => {
+        scheduleOnUI(() => {
+          'worklet';
+          const current = motion.get();
+          if (current.revision !== revision) return;
+          if (
+            current.target === 'closing' ||
+            progress.get() !== 1 ||
+            dragY.get() !== 0 ||
+            queueShown.get() !== (current.tab === 'queue' ? 1 : 0)
+          )
+            settle(revision);
+        });
+      },
+      Math.max(OPEN.duration, CLOSE.duration, QUEUE_SETTLE.duration) + 600
+    );
+    return () => clearTimeout(timer);
+  }, [screen, dragY, motion, progress, queueShown, settle]);
 
   const artistName = useMemo(
     () =>
@@ -293,13 +329,17 @@ export default function Player() {
       Gesture.Pan()
         .activeOffsetY([-10, 10])
         .failOffsetX([-20, 20])
-        .onStart((e) => {
+        .onStart(() => {
+          const current = motion.get();
+          if (current.target === 'closed' || current.target === 'closing') return;
+          dragRevision.set(current.revision);
           startY.set(dragY.get());
           startQueueShown.set(queueShown.get());
-          draggingQueue.set(queueOpen.get());
-          directionPending.set(!queueOpen.get());
+          draggingQueue.set(current.tab === 'queue');
+          directionPending.set(current.tab === 'player');
         })
         .onUpdate((e) => {
+          if (dragRevision.get() !== motion.get().revision) return;
           if (directionPending.get()) {
             if (Math.abs(e.translationY) < SWIPE_DIRECTION_DECIDED) return;
             directionPending.set(false);
@@ -312,44 +352,44 @@ export default function Player() {
           }
         })
         .onEnd((e, success) => {
+          const current = motion.get();
+          if (dragRevision.get() !== current.revision) return;
+          dragRevision.set(-1);
+          if (!success) {
+            showQueue(current.tab === 'queue');
+            dragY.set(withSpring(0, SNAP_BACK));
+            return;
+          }
           if (directionPending.get()) {
             // Barely moved before lifting: a flick can still say which way it was going.
             directionPending.set(false);
             draggingQueue.set(e.velocityY < 0);
           }
           if (draggingQueue.get()) {
-            const wasOpen = queueOpen.get();
+            const wasOpen = current.tab === 'queue';
             const moved = wasOpen ? e.translationY : -e.translationY;
             const speed = wasOpen ? e.velocityY : -e.velocityY;
             // Where the swipe was going decides: an easy flick is enough, and pulling back cancels.
             const flip =
-              success &&
               moved > QUEUE_MIN_MOVE &&
               moved + project(speed) > queueTravel * QUEUE_COMMIT_DISTANCE;
             const open = flip ? !wasOpen : wasOpen;
-            queueOpen.set(open);
-            queueShown.set(
-              withSpring(open ? 1 : 0, { ...QUEUE_SETTLE, velocity: -e.velocityY / queueTravel })
-            );
-            if (flip) scheduleOnRN(setActiveTab, open ? 'queue' : 'player');
-          } else if (
-            success &&
-            (e.translationY > DISMISS_DISTANCE || e.velocityY > DISMISS_VELOCITY)
-          ) {
+            showQueue(open, -e.velocityY / queueTravel);
+          } else if (e.translationY > DISMISS_DISTANCE || e.velocityY > DISMISS_VELOCITY) {
             animateClosed(e.velocityY);
-            swipeClosed.set(swipeClosed.get() + 1);
           } else {
             dragY.set(withSpring(0, { ...SNAP_BACK, velocity: e.velocityY }));
           }
         }),
     [
       animateClosed,
-      swipeClosed,
+      dragRevision,
+      motion,
+      showQueue,
       directionPending,
       dragY,
       draggingQueue,
       progress,
-      queueOpen,
       queueShown,
       queueTravel,
       startQueueShown,
@@ -410,24 +450,28 @@ export default function Player() {
   // with it). Only it changes size: the content inside keeps the screen's size and position,
   // so nothing in the player is laid out again while it moves.
   const sheetStyle = useAnimatedStyle(() => {
-    redraw.get();
     const p = progress.get();
     const { box } = origin.get() ?? fallback;
     const drag = dragY.get();
     return {
       left: lerp(box.x, 0, p),
-      top: lerp(box.y, drag, p),
+      // Same path as lerp(box.y, drag, p). Keeping the drag in a transform also
+      // makes Reanimated resend the frame on recovery when its scalar props match.
+      top: lerp(box.y, 0, p),
+      transform: [{ translateY: drag * p }],
       width: lerp(box.width, screenWidth, p),
       height: lerp(box.height, screenHeight, p),
       borderRadius: lerp(box.radius, interpolate(drag, [0, 120], [0, DRAG_RADIUS], 'clamp'), p),
       // Fades over the orb as it lands, so the orb shows before the spring has fully settled.
       opacity: interpolate(p, [0, LANDED], [0, 1], 'clamp'),
-      display: shown.get() || !coverMeasured.get() ? 'flex' : 'none',
+      display: motion.get().target !== 'closed' || !coverMeasured.get() ? 'flex' : 'none',
       // Laid out but closed (being measured), it must not take taps meant for the orb under it.
-      pointerEvents: shown.get() ? 'auto' : 'none',
+      pointerEvents: motion.get().target !== 'closed' ? 'auto' : 'none',
     };
   });
   const sheetContentStyle = useAnimatedStyle(() => {
+    // A new revision re-applies the content transform even if the spring already settled.
+    motion.get();
     const p = progress.get();
     const { box } = origin.get() ?? fallback;
     return {
@@ -443,7 +487,6 @@ export default function Player() {
   // pass that a React render mid-open could hold up (the cover lagged behind, then jumped), and
   // the image was decoded at the orb's size, so it arrived soft and sharpened at the hand-off.
   const flyingCoverStyle = useAnimatedStyle(() => {
-    redraw.get();
     const p = progress.get();
     const { art } = origin.get() ?? fallback;
     const box = artworkSize * artScale.get();
@@ -456,7 +499,10 @@ export default function Player() {
     const scaleX = width / artworkSize;
     const scaleY = height / artworkSize;
     return {
-      opacity: shown.get() && p < 1 ? interpolate(p, [0, LANDED], [0, 1], 'clamp') : 0,
+      opacity:
+        motion.get().target !== 'closed' && p < 1
+          ? interpolate(p, [0, LANDED], [0, 1], 'clamp')
+          : 0,
       // Corners before the scale, so they come out at the size they should look.
       borderRadius: lerp(art.radius, COVER_RADIUS, p) / Math.max(Math.min(scaleX, scaleY), 0.01),
       transform: [
@@ -477,26 +523,31 @@ export default function Player() {
     [coverMeasured, coverTop]
   );
   // The song is gone early in the move, so it never shows through the rising queue.
+  // Keep hit testing on the same frame as the visible layers, even when JS is busy.
   const playerLayerStyle = useAnimatedStyle(() => {
     const shown = clamp(queueShown.get(), 0, 1);
     return {
+      pointerEvents: motion.get().tab === 'player' ? 'auto' : 'none',
       opacity: Math.max(0, 1 - shown * 2.5),
       transform: [{ translateY: shown * -48 }],
     };
   });
-  const queueLayerStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: (1 - clamp(queueShown.get(), 0, 1)) * queueTravel }],
-  }));
+  const queueLayerStyle = useAnimatedStyle(() => {
+    return {
+      pointerEvents: motion.get().tab === 'queue' ? 'auto' : 'none',
+      transform: [{ translateY: (1 - clamp(queueShown.get(), 0, 1)) * queueTravel }],
+    };
+  });
 
   useEffect(() => {
     // While the player is open, back always closes it (never the app behind it).
     const backHandler = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (!openRef.current) return false;
+      if (!hasSong || !isOpen) return false;
       handleBack();
       return true;
     });
     return () => backHandler.remove();
-  }, [handleBack]);
+  }, [handleBack, hasSong, isOpen]);
 
   // Stable objects, so a re-render of the player doesn't send these views new style props:
   // fewer commits racing the styles the animation sets.
@@ -534,10 +585,7 @@ export default function Player() {
           </GestureDetector>
 
           <View style={styles.content}>
-            <Animated.View
-              pointerEvents={activeTab === 'player' ? 'auto' : 'none'}
-              style={[styles.layer, playerLayerStyle]}
-            >
+            <Animated.View style={[styles.layer, playerLayerStyle]}>
               <GestureDetector gesture={songGesture}>
                 <View style={styles.content}>
                   <PlayerTab
@@ -560,10 +608,7 @@ export default function Player() {
               </GestureDetector>
             </Animated.View>
 
-            <Animated.View
-              pointerEvents={activeTab === 'queue' ? 'auto' : 'none'}
-              style={[styles.layer, queueLayerStyle]}
-            >
+            <Animated.View style={[styles.layer, queueLayerStyle]}>
               <QueueTab
                 playerOpen={isOpen}
                 visible={activeTab === 'queue'}
