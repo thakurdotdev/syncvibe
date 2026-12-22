@@ -29,6 +29,7 @@ export interface ScoredItem {
 
 const VARIANT_TAGS = [
   'duet',
+  'solo',
   'remix',
   'dubstep',
   'edm',
@@ -75,7 +76,11 @@ export const cleanTitle = (name: string): string => {
     .replace(/[‐‑‒–—]/g, '-')
     .replace(/\s*[([].*?[)\]]/g, '')
     .replace(
-      /\s*-\s*(from|feat|ft|remix|unplugged|reprise|acoustic|lofi|slowed|reverb|version|male|female|duet|sad|happy|jhankar|remastered|deluxe).*$/i,
+      /\s*-\s*(from|feat|ft|solo|remix|unplugged|reprise|acoustic|lofi|slowed|reverb|version|male|female|duet|sad|happy|jhankar|remastered|deluxe).*$/i,
+      ''
+    )
+    .replace(
+      /\s+(?:(?:male|female|solo|duet|acoustic|reprise|unplugged|soundtrack|film|movie|album|original|radio|piano|orchestral)\s+)*(?:solo|duet|reprise|unplugged|version|edit|original soundtrack|title track|ost|theme song)$/iu,
       ''
     )
     .replace(/['’‘`]/gu, '')
@@ -113,7 +118,10 @@ export const isVersionOfSeed = (candidateName: string, seedName: string): boolea
     return true;
   }
   // A one-word title is only proof with a variant tag: "Saiyaara Reprise", not "Baarish Ban Jaana".
-  return hasVariantTag(candidateName) && containsWord(candidate, seed);
+  return (
+    (hasVariantTag(candidateName) && containsWord(candidate, seed)) ||
+    (hasVariantTag(seedName) && containsWord(seed, candidate))
+  );
 };
 
 /** Long tracks only follow long tracks, so a recital can follow a recital but not a film song. */
@@ -152,11 +160,67 @@ export const isRelatedToSeed = (
   shares(candidate.singers, baseSong.singers) ||
   shares(candidate.musicDirectors, baseSong.musicDirectors);
 
+export const sameAlbum = (a: SongEntry, b: SongEntry) =>
+  !!((a.albumId && a.albumId === b.albumId) || (a.albumName && a.albumName === b.albumName));
+
+export function matchesLanguage(seed: string | undefined, candidate: string | undefined | null) {
+  const language = normalize(seed);
+  return !!language && language !== 'unknown' && language === normalize(candidate);
+}
+
+export function albumContinuity(
+  fit: number,
+  similarity?: number,
+  seed?: number[],
+  candidate?: number[],
+  sharedScore = false
+) {
+  if (fit < 0) return false;
+  if (seed && candidate && Math.abs(seed[4]! - candidate[4]!) > 1.6) return false;
+  return sharedScore || fit > 0 || (similarity ?? 0) >= 0.86;
+}
+
+export function regionalFit(
+  seed: SongEntry,
+  song: SongEntry,
+  mood?: string,
+  other?: string,
+  theme = 0
+) {
+  if (
+    !matchesLanguage(seed.language, song.language) ||
+    seed.isVariant !== song.isVariant ||
+    moodFit(mood, other) < 0
+  )
+    return 0;
+  // Sparse catalogs often mix folk, film and worship releases in the same year.
+  const sacred =
+    /\b(mataji|mahima|mandir|devji|dham|jyot(?:i|an)?|bhajan|darshan|dhun|krishna|ram lakhan|ram vivah|sita ram|shyam baba|khwaja|hazrat|naat|hamd|kalam|allah|ramzan|roze ka|islamic|hafiz|pir baba|waheguru)\b/i;
+  const prayer = (track: SongEntry) => sacred.test(track.name + ' ' + track.albumName);
+  if (prayer(seed) !== prayer(song)) return 0;
+  if (mood && mood === other) return 16;
+  if (theme >= 0.6) return 14;
+  const cue = (name: string) =>
+    name
+      .match(
+        /\b(ghazal|qawwali|vivah|shaadi|wedding|holi|garba|chhath|folk|rap|trance|lullaby|piano|orchestral)\b/i
+      )?.[1]
+      ?.toLowerCase();
+  const a = cue(seed.name + ' ' + seed.albumName),
+    b = cue(song.name + ' ' + song.albumName);
+  if (a || b) return a === b ? 12 : 0;
+  if (prayer(seed)) return 0;
+  // For sparse stations only, require a similar era and running time as well as language.
+  if (!seed.year || !song.year || !seed.duration || !song.duration || mood || other) return 0;
+  const years = Math.abs(seed.year - song.year);
+  const difference = Math.abs(seed.duration - song.duration) / seed.duration;
+  return years <= 5 && difference <= 0.18 ? 9 - years * 0.5 - difference * 20 : 0;
+}
+
 export const scoreSong = (candidate: SongEntry, baseSong: SongEntry, linkStrength = 0): number => {
   let score = 0;
   score += Math.min(linkStrength * PLAYLIST_LINK_POINTS, MAX_PLAYLIST_LINK_POINTS);
-  if (candidate.albumId && candidate.albumId === baseSong.albumId) score += 55;
-  else if (candidate.albumName && candidate.albumName === baseSong.albumName) score += 50;
+  if (sameAlbum(candidate, baseSong)) score += 12;
 
   const sharedSingers = candidate.singers.filter((s) => baseSong.singers.includes(s));
   // Ensemble credits describe one recording, not independent votes for similarity.
@@ -273,6 +337,8 @@ export function devotionalCredit(credits: string = '') {
 }
 
 export function playbackMood(title: string, editorial?: string, inferred?: string) {
+  if (/\b(battle theme|fight theme|action theme|war theme|rage anthem|power anthem)\b/i.test(title))
+    return 'workout';
   if (editorial && editorial !== 'retro') return editorial;
   if (/\b(disco|dance floor|club mix|party anthem|bhangra)\b/i.test(title)) return 'party';
   return inferred;

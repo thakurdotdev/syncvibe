@@ -16,6 +16,10 @@ import { cache } from '@/utils/redis';
 import sequelize from '@/utils/sequelize';
 import {
   cleanTitle,
+  matchesLanguage,
+  sameAlbum,
+  regionalFit,
+  albumContinuity,
   devotionalCredit,
   playbackMood,
   fillSparseRanking,
@@ -73,8 +77,8 @@ async function rankingFor(id: string) {
   const hybrid = isHybridEngine();
   const audio = hybrid ? await audioForSeed(indexPath, id, audioIndex) : undefined;
   const key = audio
-    ? `pn:h9:audio2:${audio.revision}:${id}`
-    : `${hybrid ? 'pn:h9:' : 'pn:v14:'}${id}`;
+    ? `pn:h10:audio2:${audio.revision}:${id}`
+    : `${hybrid ? 'pn:h10:' : 'pn:v15:'}${id}`;
   return { key, traits: audio?.traits, neighbors: audio?.neighbors };
 }
 const cacheTtl = (): number => (isHybridEngine() ? HYBRID_CACHE_TTL : CACHE_TTL);
@@ -307,10 +311,11 @@ const computeForSong = async (
   if (!baseSongRow) return [];
 
   const baseSong = buildEntry(baseSongRow);
+  if (!baseSong.language || baseSong.language === 'unknown') return [];
   // A devotional singer's film credits are not evidence of devotional music. Keep
   // even a short queue on topic, including when the next song becomes the seed.
   if (baseSongRow.devotional || devotionalCredit(baseSongRow.artistNames)) {
-    const pool = await stationPool('devotional', [baseSong.language || 'hindi']);
+    const pool = await stationPool('devotional', [baseSong.language]);
     const candidates = pool
       .filter(
         (row) =>
@@ -343,7 +348,11 @@ const computeForSong = async (
 
   if (primaryConditions.length > 0) {
     const primaryCandidates = (await Song.findAll({
-      where: { [Op.or]: primaryConditions, songId: { [Op.ne]: baseSongId } },
+      where: {
+        language: baseSong.language,
+        [Op.or]: primaryConditions,
+        songId: { [Op.ne]: baseSongId },
+      },
       attributes: [...SONG_ATTRS],
       order: candidateOrder(baseSong.language),
       raw: true,
@@ -394,14 +403,51 @@ const computeForSong = async (
       candidateMap.set(song.songId, { songRow: song as unknown as SongRow });
   }
 
+  // Only expand a genuinely small language catalog. Fetch compact metadata, not audio URLs.
+  const regional = new Set<string>();
+  if (
+    candidateMap.size < 25 &&
+    baseSong.language !== 'instrumental' &&
+    !worshipRecording(baseSong)
+  ) {
+    const pool = await Song.findAll({
+      where: { language: baseSong.language, songId: { [Op.ne]: baseSongId } },
+      attributes: [
+        'songId',
+        'name',
+        'artistNames',
+        'albumName',
+        'language',
+        'duration',
+        [sequelize.literal(`"songData"->>'year'`), 'year'],
+      ],
+      raw: true,
+      limit: 501,
+    }).catch(() => []);
+    if (pool.length <= 500)
+      for (const row of pool) {
+        if (row.songId === baseSongId || candidateMap.has(row.songId)) continue;
+        regional.add(row.songId);
+        candidateMap.set(row.songId, { songRow: row as unknown as SongRow });
+      }
+  }
+
   // The same pool feeds Play Next, Daily Mix and Made for You. Lyrics can break a tie
   // only after the existing recording, language and minimum relevance checks.
   const ids = [...candidateMap.keys()];
   // Only expand the bounded audio shortlist. One editorial lookup covers both hops.
   const traits = new Map<string, number[]>();
   const nearby = new Map<string, Map<string, number>>();
+  const albumIds = seedTraits
+    ? [...candidateMap.values()]
+        .filter(
+          ({ songRow }) => !regional.has(songRow.songId) && sameAlbum(baseSong, buildEntry(songRow))
+        )
+        .slice(0, 15)
+        .map(({ songRow }) => songRow.songId)
+    : [];
   await Promise.all(
-    [...(neighbors?.keys() ?? [])]
+    [...new Set([...(neighbors?.keys() ?? []), ...albumIds])]
       .filter((id) => candidateMap.has(id))
       .map(async (id) => {
         const match = await audioForSeed(indexPath, id, audioIndex);
@@ -437,6 +483,7 @@ const computeForSong = async (
     const audio = audioMatch(baseSong, entry, neighbors?.get(entry.songId), baseline);
     const related = isRelatedToSeed(entry, baseSong, linkStrength);
     if (
+      !matchesLanguage(baseSong.language, entry.language) ||
       isVersionOfSeed(entry.name, baseSong.name) ||
       !hasPlausibleLength(entry, baseSong) ||
       worshipRecording(entry) !== worship ||
@@ -453,6 +500,23 @@ const computeForSong = async (
     )
       continue;
     const inferred = playbackMood(entry.name, mood, audioMood(nearby.get(entry.songId), moods));
+    if (regional.has(entry.songId)) {
+      const points = regionalFit(
+        baseSong,
+        entry,
+        seedMood,
+        inferred,
+        similarities.get(entry.songId)
+      );
+      if (points > 0)
+        reserve.push({
+          songId: entry.songId,
+          name: entry.name,
+          topSinger: entry.singers[0] || 'unknown',
+          score: points - 20,
+        });
+      continue;
+    }
     const style = styleMatch(seedMood, seedTraits, traits.get(entry.songId), mood);
     if (seedMood === 'hiphop' && mood === 'party' && !style.aligned) continue;
     const fit =
@@ -461,6 +525,19 @@ const computeForSong = async (
     if (fit < 0) continue;
     const similarity = neighbors?.get(entry.songId);
     const character = traitFit(seedTraits, traits.get(entry.songId));
+    // Composer credits and soundtrack playlists alone cannot establish emotional continuity.
+    if (
+      sameAlbum(baseSong, entry) &&
+      !albumContinuity(
+        fit,
+        similarity,
+        seedTraits,
+        traits.get(entry.songId),
+        baseSong.language === 'instrumental' &&
+          entry.musicDirectors.some((name) => baseSong.musicDirectors.includes(name))
+      )
+    )
+      continue;
     const forceful = (seedTraits?.[0] ?? 0) > 1.25 && (seedTraits?.[4] ?? 0) > 0;
     const intensity = forceful
       ? Math.max(-15, Math.min(18, (traits.get(entry.songId)?.[0] ?? -0.6) * 10))
@@ -587,15 +664,27 @@ const STEER_POOL = 60;
 const DIFFERENT_SEEDS = 3;
 const DIFFERENT_PER_SINGER = 2;
 
-const songDataFor = async (ids: string[]): Promise<Array<Record<string, unknown>>> => {
+const songDataFor = async (
+  ids: string[],
+  language: string
+): Promise<Array<Record<string, unknown>>> => {
   if (ids.length === 0) return [];
   const songs = await Song.findAll({
     where: { songId: { [Op.in]: ids } },
-    attributes: ['songId', 'songData'],
+    attributes: ['songId', 'songData', 'language'],
     raw: true,
   });
   const dataMap = new Map<string, Record<string, unknown>>();
-  for (const s of songs) dataMap.set(s.songId, s.songData as Record<string, unknown>);
+  for (const s of songs) {
+    const data = s.songData as Record<string, unknown>;
+    if (
+      !matchesLanguage(language, s.language) ||
+      !data ||
+      (data.language && !matchesLanguage(language, String(data.language)))
+    )
+      continue;
+    dataMap.set(s.songId, data);
+  }
   return ids.map((id) => dataMap.get(id)).filter((d): d is Record<string, unknown> => !!d);
 };
 
@@ -661,6 +750,9 @@ export const getPlayNextSongs = async (
   }
   if (!ids.length) return [];
   const facts = await loadSongFacts([...new Set([baseSongId, ...ids, ...skipped, ...finished])]);
+  const seed = facts.get(baseSongId);
+  if (!seed) return [];
+  ids = ids.filter((id) => matchesLanguage(seed.language, facts.get(id)?.language));
   const singerOf = (id: string) => normalize(facts.get(id)?.artist);
   const now = new Date();
   const history = new Map(
@@ -678,10 +770,9 @@ export const getPlayNextSongs = async (
     const singer = singerOf(id);
     if (singer) skippedArtists.set(singer, (skippedArtists.get(singer) ?? 0) + 1);
   }
-  const seed = facts.get(baseSongId);
   const candidates = ids.flatMap((songId) => {
     const fact = facts.get(songId);
-    if (!fact || (seed && isVersionOfSeed(fact.name, seed.name))) return [];
+    if (!fact || isVersionOfSeed(fact.name, seed.name)) return [];
     return [{ songId, name: fact.name }];
   });
   const eligible = personalizePlayNext({
@@ -738,7 +829,7 @@ export const getPlayNextSongs = async (
   const titles = new Set<string>();
   const batch = Math.max(12, limit);
   for (let start = 0; start < ranked.length && result.length < limit; start += batch) {
-    const rows = await songDataFor(ranked.slice(start, start + batch));
+    const rows = await songDataFor(ranked.slice(start, start + batch), seed.language);
     for (const song of withoutBlockedArtists(rows, blocked)) {
       const title = cleanTitle(String(song.name ?? song.title ?? ''));
       if (
@@ -788,13 +879,21 @@ export const getPlayNextForRoom = async ({
   excludeSongIds?: string[];
 }): Promise<Array<Record<string, unknown>>> => {
   const excluded = new Set(excludeSongIds);
-  const related = (await getRelatedSongIds(baseSongId)).filter((id) => !excluded.has(id));
+  const pool = (await getRelatedSongIds(baseSongId)).filter((id) => !excluded.has(id));
+  if (!pool.length) return [];
+  const facts = await loadSongFacts([baseSongId, ...pool]);
+  const seed = facts.get(baseSongId);
+  if (!seed) return [];
+  const related = pool.filter(
+    (id) =>
+      matchesLanguage(seed.language, facts.get(id)?.language) &&
+      !isVersionOfSeed(facts.get(id)?.name ?? '', seed.name)
+  );
   const listeners = listenerIds.slice(0, MAX_ROOM_LISTENERS);
-  if (related.length === 0 || listeners.length === 0)
-    return spaceTracks(await songDataFor(related.slice(0, limit)));
+  if (!related.length) return [];
 
   const profiles = await Promise.all(listeners.map((id) => loadProfile(id)));
-  const facts = await loadSongFacts(related);
+
   const now = new Date();
   const affinities = profiles.map((profile) => artistWeights(profile.listens, now));
   const ranked = related
@@ -809,17 +908,20 @@ export const getPlayNextForRoom = async ({
       const singer = normalize(facts.get(id)?.artist);
       const fit =
         affinities.reduce((sum, weights) => sum + (weights.get(singer) ?? 0), 0) /
-        affinities.length;
+        Math.max(1, affinities.length);
       return { id, value: -index + ROOM_FIT_POINTS * fit };
     })
     .sort((a, b) => b.value - a.value)
     .map((item) => item.id);
   // Nobody here gets an artist they blocked.
   const blocked = new Set(profiles.flatMap((profile) => [...profile.dislikes.artistIds]));
-  if (blocked.size === 0) return spaceTracks(await songDataFor(ranked.slice(0, limit)));
-  return spaceTracks(
-    withoutBlockedArtists(await songDataFor(ranked.slice(0, limit * 2)), blocked).slice(0, limit)
-  );
+  const queue: Record<string, unknown>[] = [];
+  const batch = Math.max(12, limit);
+  for (let start = 0; start < ranked.length && queue.length < limit; start += batch) {
+    const rows = await songDataFor(ranked.slice(start, start + batch), seed.language);
+    queue.push(...withoutBlockedArtists(rows, blocked));
+  }
+  return spaceTracks(queue.slice(0, limit));
 };
 
 export const rebuildAllPlayNext = async (): Promise<{ processed: number; total: number }> => {

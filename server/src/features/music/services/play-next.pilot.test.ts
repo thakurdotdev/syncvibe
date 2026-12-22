@@ -87,8 +87,8 @@ it('discovers strong matches, keeps mood vetoes and isolates the pilot cache', a
   assert.deepEqual(await getRelatedSongIds('seed'), ['artist', 'new', 'compatible']);
   stationAvailable = false;
   assert.deepEqual(await getRelatedSongIds('seed'), ['artist', 'new']);
-  assert.ok(keys.some((key) => key.startsWith('pn:h9:audio2:')));
+  assert.ok(keys.some((key) => key.startsWith('pn:h10:audio2:')));
   process.env.RECO_ENGINE = 'legacy';
   assert.deepEqual(await getRelatedSongIds('seed'), []);
-  assert.ok(keys.includes('pn:v14:seed'));
+  assert.ok(keys.includes('pn:v15:seed'));
 });

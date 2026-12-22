@@ -1,5 +1,5 @@
 // Keyset pagination keeps both the worker and the database bounded during the backfill.
-import { Op, literal } from 'sequelize';
+import { Op, literal, QueryTypes } from 'sequelize';
 import { cleanTitle } from '../features/music/services/play-next.scoring';
 import Song from '@/models/music/song.model';
 import sequelize from '@/utils/sequelize';
@@ -10,7 +10,7 @@ async function page() {
   if (
     !Number.isSafeInteger(cursor) ||
     cursor < 0 ||
-    !['new', 'older', 'titles'].includes(direction ?? '')
+    !['new', 'older', 'titles', 'priority'].includes(direction ?? '')
   )
     throw Error();
   if (direction === 'titles') {
@@ -28,6 +28,22 @@ async function page() {
     );
     return;
   }
+  // Combine both signals in one bounded aggregate. No listener identifiers leave Postgres.
+  const priority =
+    direction === 'priority'
+      ? await sequelize.query<{ id: number }>(
+          `
+    SELECT id FROM (
+      SELECT "songRefId" AS id, SUM(LEAST(20,GREATEST(0,"playedCount"-COALESCE("skipCount",0)))) AS points
+      FROM history_songs GROUP BY "songRefId"
+      UNION ALL
+      SELECT song_ref_id AS id, COUNT(*) * 10 AS points FROM song_likes GROUP BY song_ref_id
+    ) AS signals GROUP BY id HAVING SUM(points)>=2
+    ORDER BY SUM(points) DESC, id DESC LIMIT 2000
+  `,
+          { type: QueryTypes.SELECT }
+        )
+      : null;
   const newer = direction === 'new';
   const rows = await Song.findAll({
     attributes: [
@@ -38,11 +54,17 @@ async function page() {
       'name',
       [literal(`"songData"->'download_url'`), 'links'],
     ],
-    where: { id: { [newer ? Op.gt : Op.lt]: cursor } },
+    where: priority
+      ? { id: { [Op.in]: priority.map((x) => x.id) } }
+      : { id: { [newer ? Op.gt : Op.lt]: cursor } },
     order: [['id', newer ? 'ASC' : 'DESC']],
-    limit: 100,
+    limit: priority ? 2000 : 100,
     raw: true,
   });
+  if (priority) {
+    const rank = new Map(priority.map((x, i) => [x.id, i]));
+    rows.sort((a, b) => rank.get(a.id)! - rank.get(b.id)!);
+  }
   const data = rows.map((row) => {
     const links = (row as unknown as { links?: { quality?: string; link?: string }[] }).links;
     const url = Array.isArray(links)
