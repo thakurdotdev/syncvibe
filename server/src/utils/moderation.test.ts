@@ -80,6 +80,10 @@ describe('moderation local rules', () => {
   it('catches Hindi/Hinglish slang, spelling variants, and Devanagari script', () => {
     const samples = [
       { field: 'name' as const, value: 'Gulabi chuche' },
+      { field: 'name' as const, value: 'chucha' },
+      { field: 'name' as const, value: 'choocha' },
+      { field: 'name' as const, value: 'chucho' },
+      { field: 'name' as const, value: 'चूचा' },
       { field: 'name' as const, value: 'chooche' },
       { field: 'name' as const, value: 'choochiyan' },
       { field: 'name' as const, value: 'gaandu' },
@@ -98,6 +102,11 @@ describe('moderation local rules', () => {
       { field: 'name' as const, value: 'bhsdk' },
       { field: 'name' as const, value: 'chutad' },
       { field: 'name' as const, value: 'penchod' },
+      { field: 'name' as const, value: 'hawasi' },
+      { field: 'username' as const, value: 'terimaaki' },
+      { field: 'room name' as const, value: 'teri maa ki' },
+      { field: 'playlist name' as const, value: 'मुट्ठ मार' },
+      { field: 'name' as const, value: 'मादरचोद१२३' },
     ];
     for (const sample of samples) {
       const result = checkTextLocally(sample);
@@ -129,6 +138,13 @@ describe('moderation local rules', () => {
       { field: 'name' as const, value: 'Claude' },
       { field: 'name' as const, value: 'Claudia' },
       { field: 'playlist name' as const, value: 'Melodic Beats' },
+      { field: 'playlist name' as const, value: 'Cloud Atlas' },
+      { field: 'playlist name' as const, value: 'Reload All' },
+      { field: 'room name' as const, value: 'Hello Dude' },
+      { field: 'playlist name' as const, value: 'Big And Up' },
+      { field: 'playlist name' as const, value: 'Open Chorus' },
+      { field: 'playlist name' as const, value: 'Cloud Update' },
+      { field: 'playlist name' as const, value: 'मुट्ठी भर सपने' },
     ];
     for (const sample of allowed) {
       assert.equal(checkTextLocally(sample).allowed, true, sample.value);
