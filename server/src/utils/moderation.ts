@@ -614,18 +614,24 @@ const containsProfanity = (raw: string): boolean => {
 
   // Catch separator-split slurs (e.g. "l.a.u.d.a", "la uda", "g.a.n.d.u", "c.h.u.c.h.a")
   // using exact word-window matches so cross-word titles like "Cloud Atlas" and
-  // "Pikachu Channel" stay allowed.
+  // "Pikachu Channel" stay allowed. For English WHOLE_WORD_SET, require every token in
+  // the window to be a single letter so sentences like "My pen is blue." stay allowed.
   const MAX_SPLIT_TOKENS = 8;
   for (let i = 0; i < words.length; i++) {
     let joined = words[i]!;
+    let allSingleChars = joined.length === 1;
     const maxEnd = Math.min(words.length, i + MAX_SPLIT_TOKENS);
     for (let j = i + 1; j < maxEnd; j++) {
-      joined += words[j]!;
+      const part = words[j]!;
+      joined += part;
+      allSingleChars = allSingleChars && part.length === 1;
       if (joined.length < 4) continue;
       if (joined.length > 24) break;
-      const collapsed = collapseRuns(joined);
-      if (WHOLE_WORD_SET.has(joined) || WHOLE_WORD_SET.has(collapsed)) {
-        return true;
+      if (allSingleChars) {
+        const collapsed = collapseRuns(joined);
+        if (WHOLE_WORD_SET.has(joined) || WHOLE_WORD_SET.has(collapsed)) {
+          return true;
+        }
       }
       if (HINGLISH_WHOLE_WORDS.has(foldHinglish(joined))) {
         return true;

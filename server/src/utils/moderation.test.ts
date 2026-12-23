@@ -126,6 +126,8 @@ describe('moderation local rules', () => {
       { field: 'name' as const, value: 'lul li' },
       { field: 'username' as const, value: 'c.h.u.c.h.a' },
       { field: 'name' as const, value: 'i am g.a.n.d.u' },
+      { field: 'username' as const, value: 'p.e.n.i.s' },
+      { field: 'username' as const, value: 's.h.i.t' },
     ];
     for (const sample of samples) {
       const result = checkTextLocally(sample);
@@ -167,6 +169,7 @@ describe('moderation local rules', () => {
       { field: 'playlist name' as const, value: 'Pikachu Channel' },
       { field: 'playlist name' as const, value: 'Pikachu Chill' },
       { field: 'playlist name' as const, value: 'Pikachu Check' },
+      { field: 'bio' as const, value: 'My pen is blue.' },
     ];
     for (const sample of allowed) {
       assert.equal(checkTextLocally(sample).allowed, true, sample.value);
