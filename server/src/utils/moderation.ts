@@ -141,23 +141,61 @@ const WHOLE_WORD_TERMS = [
   'vagina',
   'whore',
   // Common Hinglish/Hindi slurs (whole-word to avoid benign substring hits;
-  // omits "mc"/"bc" because "MC" is common in hip-hop artist and playlist names).
+  // omits "mc"/"bc" because "MC" is common in hip-hop artist and playlist names,
+  // and keeps "fudi"/"tatte"/"randi" out of Hinglish oo→u / compact matching so
+  // "foodie", "Tate", and "Brandi" stay allowed).
+  'bkl',
   'bsdk',
+  'bhsdk',
+  'bund',
   'chut',
+  'choot',
+  'chud',
+  'chod',
+  'choda',
+  'chodi',
+  'fudi',
+  'fuddi',
+  'fuddu',
   'gand',
+  'gaand',
   'gandu',
+  'gaandu',
+  'hag',
+  'hagna',
+  'hagu',
   'harami',
+  'jhaat',
+  'jhaant',
+  'jhant',
   'kamina',
   'kamine',
+  'kamini',
+  'klpd',
   'kutta',
   'kutti',
+  'kutiya',
+  'kuttiya',
   'lauda',
   'loda',
   'lodu',
+  'lun',
+  'lunn',
   'lund',
+  'luli',
+  'mkc',
+  'muth',
+  'mutth',
+  'phudi',
+  'phuddi',
+  'phuddu',
   'randi',
   'saala',
   'saali',
+  'suar',
+  'suwar',
+  'tatte',
+  'tattay',
   'tatti',
 ];
 
@@ -174,18 +212,220 @@ const COMPACT_TERMS = [
   'porn',
   'pussy',
   'rapist',
+];
+
+// Hinglish whole words checked after foldHinglish (aa→a, ee→i, oo→u, ph→f, aw/av/ou→au, v→w).
+// Kept separate from English terms so "foodie", "cool", "mood", and "Tate" never collide.
+const HINGLISH_WHOLE_WORDS = new Set([
+  'bhadwa',
+  'bhadwe',
+  'bhadwi',
+  'bube',
+  'bubes',
+  'bobe',
+  'bobes',
+  'bubbe',
+  'bubbes',
+  'chinal',
+  'chod',
+  'choda',
+  'chodi',
+  'chodu',
+  'chud',
+  'chut',
+  'gand',
+  'gandu',
+  'gasti',
+  'gashti',
+  'hawasi',
+  'hijda',
+  'hijra',
+  'jhant',
+  'jhatu',
+  'jhantu',
+  'kamina',
+  'kamine',
+  'kamini',
+  'kutiya',
+  'kuttiya',
+  'lauda',
+  'laude',
+  'laudi',
+  'laudu',
+  'loda',
+  'lode',
+  'lodi',
+  'lodu',
+  'lund',
+  'nanga',
+  'nangi',
+  'napunsak',
+  'randi',
+  'randwa',
+  'tharki',
+]);
+
+// High-signal Hinglish slurs checked against compact foldHinglish output (handles spaces/dots/
+// u↔oo, i↔ee, a↔aa, v↔w, aw/av↔au, e.g. "chooche", "Gulaabi chuche", "m4d4rch0d").
+const HINGLISH_COMPACT_TERMS = [
+  'bapchod',
+  'baapchod',
+  'behanchod',
   'behenchod',
+  'behencho',
+  'behenkelode',
+  'behenkelaude',
+  'behenkelund',
+  'benchod',
+  'betichod',
+  'bhadwa',
+  'bhadwagiri',
+  'bhadwe',
+  'bhadwi',
+  'bhainchod',
+  'bhencho',
   'bhenchod',
+  'bhenchoda',
+  'bhenkelode',
+  'bhenkelaude',
+  'bhenkelund',
+  'bhnchod',
+  'bhosad',
+  'bhosada',
+  'bhosadpappu',
+  'bhosda',
   'bhosdi',
   'bhosdike',
+  'bhosdiwala',
+  'bhosdiwale',
+  'bhosdiwali',
+  'bhsdk',
+  'bsdk',
+  'chinal',
+  'chodna',
+  'chodne',
+  'chodu',
+  'chuche',
+  'chuchey',
+  'chuchi',
+  'chuchia',
+  'chuchiya',
+  'chuchiyan',
+  'chuchiyo',
+  'chuchon',
+  'chudai',
+  'chudwa',
+  'chudwana',
+  'chudwaya',
+  'chutad',
+  'chutiy',
   'chutiya',
+  'chutiyagiri',
+  'chutiyapanti',
   'chutiyapa',
+  'chutiye',
+  'chutiyon',
+  'chutmar',
+  'chutmarani',
+  'chutmarike',
+  'chutya',
+  'gandfad',
+  'gandfadu',
+  'gandfat',
+  'gandmara',
+  'gandmarwa',
+  'gandmasti',
+  'gandu',
+  'gandwa',
+  'haramkhor',
+  'haramzada',
+  'haramzadi',
+  'jhant',
+  'jhantu',
+  'jhatu',
+  'lauda',
+  'laudu',
+  'laudachoo',
+  'loda',
+  'lodu',
+  'lulli',
+  'lundchoos',
+  'lundchus',
   'madarchod',
-  'randi',
+  'madarchoda',
+  'madarchodh',
+  'maderchod',
+  'madrchod',
+  'makichut',
+  'makelode',
+  'mkchut',
+  'mdrchod',
+  'muthal',
+  'mutthal',
+  'muthbaz',
+  'muthmar',
+  'muthiya',
+  'nangapan',
+  'paincho',
+  'painchod',
+  'panchod',
+  'panchoda',
+  'pencho',
+  'penchod',
+  'randibaz',
+  'randikhana',
+  'randirona',
+  'randwa',
+  'teribhenki',
+  'teribahenki',
+  'terimaaki',
+];
+
+// Checked directly on NFKC + zero-width-stripped text so Devanagari vowel signs (matras) stay intact.
+const DEVANAGARI_TERMS = [
+  'चूचे',
+  'चूची',
+  'चूचियां',
+  'चूत',
+  'चूतिया',
+  'चूतिये',
+  'चूतड़',
+  'चोद',
+  'चोदू',
+  'चुदाई',
+  'मादरचोद',
+  'बहनचोद',
+  'भोसड़ी',
+  'भोसड़ीके',
+  'भोसड़ा',
+  'गांड',
+  'गांडू',
+  'लंड',
+  'लौड़ा',
+  'लौड़े',
+  'रंडी',
+  'रंडीखाना',
+  'हरामी',
+  'हरामखोर',
+  'हरामजादा',
+  'हरामजादी',
+  'भड़वा',
+  'भड़वे',
+  'छिनाल',
+  'कुतिया',
+  'झांट',
+  'झांटू',
+  'फुद्दी',
+  'मुट्ठ',
+  'मुट्ठल',
+  'थर्की',
+  'टट्टी',
+  'बलात्कार',
+  'नंगी',
 ];
 
 // Benign words stripped before compact matching so embedded strings don't false-positive.
-const COMPACT_ALLOWLIST = ['scunthorpe', 'pornographyisbad'];
+const COMPACT_ALLOWLIST = ['scunthorpe', 'pornographyisbad', 'chudail'];
 
 const WHOLE_WORD_SET = new Set(WHOLE_WORD_TERMS);
 
@@ -320,11 +560,35 @@ const isReservedUsername = (canonical: string): boolean => {
   return RESERVED_USERNAME_SUBSTRINGS.some((sub) => compact.includes(sub));
 };
 
+/** Hinglish phonetic folding (checked only against HINGLISH_* sets). */
+const foldHinglish = (value: string): string =>
+  collapseRuns(
+    value
+      .replace(/aa+/g, 'a')
+      .replace(/ee+/g, 'i')
+      .replace(/oo+/g, 'u')
+      .replace(/ph/g, 'f')
+      .replace(/a[wv]/g, 'au')
+      .replace(/ou/g, 'au')
+      .replace(/v/g, 'w')
+  );
+
 const containsProfanity = (raw: string): boolean => {
+  // Check Devanagari before stripping combining marks, which would remove Hindi matras.
+  const devanagariClean = raw.normalize('NFKC').replace(ZERO_WIDTH_AND_BIDI, '');
+  if (DEVANAGARI_TERMS.some((term) => devanagariClean.includes(term))) {
+    return true;
+  }
+
   const normalized = normalizeForRules(raw);
   const words = normalized.split(/[^a-z]+/).filter(Boolean);
   for (const word of words) {
-    if (WHOLE_WORD_SET.has(word) || WHOLE_WORD_SET.has(collapseRuns(word))) {
+    const collapsed = collapseRuns(word);
+    if (WHOLE_WORD_SET.has(word) || WHOLE_WORD_SET.has(collapsed)) {
+      return true;
+    }
+    const hinglish = foldHinglish(word);
+    if (HINGLISH_WHOLE_WORDS.has(hinglish)) {
       return true;
     }
   }
@@ -333,7 +597,17 @@ const containsProfanity = (raw: string): boolean => {
   for (const allowed of COMPACT_ALLOWLIST) {
     if (compact.includes(allowed)) compact = compact.replaceAll(allowed, '');
   }
-  return COMPACT_TERMS.some((term) => compact.includes(term));
+  if (COMPACT_TERMS.some((term) => compact.includes(term))) {
+    return true;
+  }
+
+  let hinglishCompact = foldHinglish(compact);
+  for (const allowed of COMPACT_ALLOWLIST) {
+    if (hinglishCompact.includes(allowed)) {
+      hinglishCompact = hinglishCompact.replaceAll(allowed, '');
+    }
+  }
+  return HINGLISH_COMPACT_TERMS.some((term) => hinglishCompact.includes(term));
 };
 
 /** Synchronous local rules check (format for usernames, reserved names, profanity). */
