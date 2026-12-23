@@ -254,6 +254,12 @@ const HINGLISH_WHOLE_WORDS = new Set(
     'choda',
     'chodi',
     'chodu',
+    'chucha',
+    'chuche',
+    'chuchey',
+    'chuchi',
+    'chucho',
+    'chuchon',
     'chud',
     'chudai',
     'chut',
@@ -334,16 +340,10 @@ const HINGLISH_COMPACT_TERMS = [
       'chinal',
       'chodna',
       'chodne',
-      'chucha',
-      'chuche',
-      'chuchey',
-      'chuchi',
       'chuchia',
       'chuchiya',
       'chuchiyan',
       'chuchiyo',
-      'chucho',
-      'chuchon',
       'chudwa',
       'chudwana',
       'chudwaya',
@@ -402,54 +402,59 @@ const HINGLISH_COMPACT_TERMS = [
 ];
 
 // Checked directly on NFKC + zero-width-stripped text so Devanagari vowel signs (matras) stay intact.
-// Short stems require token boundaries so benign words like "मुट्ठी भर सपने" stay allowed.
+// Short stems require Devanagari script-token boundaries so benign words like "मुट्ठी भर सपने" stay
+// allowed while slurs glued to Latin letters (e.g. "चूतTV", "रंडीx") are still caught.
 const DEVANAGARI_WHOLE_WORDS = new Set([
-  'चूचा',
-  'चूचे',
-  'चूचो',
-  'चूचों',
-  'चूची',
-  'चूचियां',
   'चूत',
-  'चूतिया',
-  'चूतिये',
-  'चूतड़',
   'चोद',
   'चोदू',
-  'चुदाई',
-  'भोसड़ा',
   'गांड',
-  'गांडू',
   'लंड',
-  'लौड़ा',
-  'लौड़े',
-  'रंडी',
   'हरामी',
-  'भड़वा',
-  'भड़वे',
-  'छिनाल',
   'कुतिया',
   'झांट',
-  'झांटू',
-  'फुद्दी',
   'मुट्ठ',
-  'मुट्ठल',
   'थर्की',
   'टट्टी',
   'बलात्कार',
   'नंगी',
 ]);
 
-// Unmistakable Devanagari compounds safe to match even when joined with digits/letters.
+// Unmistakable Devanagari slurs and compounds safe to match even inside longer tokens.
 const DEVANAGARI_SUBSTRINGS = [
+  'चूचा',
+  'चूचे',
+  'चूचो',
+  'चूचों',
+  'चूची',
+  'चूचियां',
+  'चूतिया',
+  'चूतिये',
+  'चूतड़',
+  'चूतमार',
+  'चुदाई',
   'मादरचोद',
   'बहनचोद',
   'भोसड़ी',
   'भोसड़ीके',
+  'भोसड़ा',
+  'गांडमार',
+  'गांडू',
+  'लंडचूस',
+  'लौड़ा',
+  'लौड़े',
+  'रंडी',
+  'रंडीबाज',
   'रंडीखाना',
   'हरामखोर',
   'हरामजादा',
   'हरामजादी',
+  'भड़वा',
+  'भड़वे',
+  'छिनाल',
+  'झांटू',
+  'फुद्दी',
+  'मुट्ठल',
 ];
 
 // Benign words stripped before compact matching so embedded strings don't false-positive.
@@ -588,7 +593,8 @@ const containsProfanity = (raw: string): boolean => {
   if (DEVANAGARI_SUBSTRINGS.some((term) => devanagariClean.includes(term))) {
     return true;
   }
-  const devanagariWords = devanagariClean.split(/[^\p{L}\p{M}]+/u).filter(Boolean);
+  const devanagariWords =
+    devanagariClean.match(/(?:(?!\p{N})[\p{Script=Devanagari}\p{M}])+/gu) ?? [];
   if (devanagariWords.some((word) => DEVANAGARI_WHOLE_WORDS.has(word))) {
     return true;
   }

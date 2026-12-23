@@ -107,6 +107,16 @@ describe('moderation local rules', () => {
       { field: 'room name' as const, value: 'teri maa ki' },
       { field: 'playlist name' as const, value: 'मुट्ठ मार' },
       { field: 'name' as const, value: 'मादरचोद१२३' },
+      { field: 'name' as const, value: 'रंडीx' },
+      { field: 'name' as const, value: 'xरंडी' },
+      { field: 'playlist name' as const, value: 'चूतTV' },
+      { field: 'playlist name' as const, value: 'चूत१२३' },
+      { field: 'room name' as const, value: 'चूचीtv' },
+      { field: 'name' as const, value: 'रंडीबाज' },
+      { field: 'name' as const, value: 'चूतमार' },
+      { field: 'name' as const, value: 'गांडमार' },
+      { field: 'name' as const, value: 'लंडचूस' },
+      { field: 'name' as const, value: 'चुदाईकर' },
     ];
     for (const sample of samples) {
       const result = checkTextLocally(sample);
@@ -145,6 +155,9 @@ describe('moderation local rules', () => {
       { field: 'playlist name' as const, value: 'Open Chorus' },
       { field: 'playlist name' as const, value: 'Cloud Update' },
       { field: 'playlist name' as const, value: 'मुट्ठी भर सपने' },
+      { field: 'playlist name' as const, value: 'Pikachu Channel' },
+      { field: 'playlist name' as const, value: 'Pikachu Chill' },
+      { field: 'playlist name' as const, value: 'Pikachu Check' },
     ];
     for (const sample of allowed) {
       assert.equal(checkTextLocally(sample).allowed, true, sample.value);
