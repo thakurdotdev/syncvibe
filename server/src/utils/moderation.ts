@@ -214,214 +214,247 @@ const COMPACT_TERMS = [
   'rapist',
 ];
 
-// Hinglish whole words checked after foldHinglish (aa→a, ee→i, oo→u, ph→f, aw/av/ou→au, v→w).
-// Kept separate from English terms so "foodie", "cool", "mood", and "Tate" never collide.
-const HINGLISH_WHOLE_WORDS = new Set([
-  'bhadwa',
-  'bhadwe',
-  'bhadwi',
-  'bube',
-  'bubes',
-  'bobe',
-  'bobes',
-  'bubbe',
-  'bubbes',
-  'chinal',
-  'chod',
-  'choda',
-  'chodi',
-  'chodu',
-  'chud',
-  'chut',
-  'gand',
-  'gandu',
-  'gasti',
-  'gashti',
-  'hawasi',
-  'hijda',
-  'hijra',
-  'jhant',
-  'jhatu',
-  'jhantu',
-  'kamina',
-  'kamine',
-  'kamini',
-  'kutiya',
-  'kuttiya',
-  'lauda',
-  'laude',
-  'laudi',
-  'laudu',
-  'loda',
-  'lode',
-  'lodi',
-  'lodu',
-  'lund',
-  'nanga',
-  'nangi',
-  'napunsak',
-  'randi',
-  'randwa',
-  'tharki',
-]);
+// Hinglish phonetic folding (checked only against HINGLISH_* sets so English words like
+// "foodie", "cool", "mood", and "Tate" never collide). Both the inputs and the lists go
+// through this helper so entries like "hawasi" and "terimaaki" always match themselves.
+const ZERO_WIDTH_AND_BIDI = /[\u200B-\u200F\u202A-\u202E\u2060\uFEFF]/g;
+const COMBINING_MARKS = /\p{M}/gu;
 
-// High-signal Hinglish slurs checked against compact foldHinglish output (handles spaces/dots/
-// u↔oo, i↔ee, a↔aa, v↔w, aw/av↔au, e.g. "chooche", "Gulaabi chuche", "m4d4rch0d").
+/** Collapses 3+ repeated letters (e.g. "fuuuuck" -> "fuck"). */
+const collapseRuns = (value: string): string => value.replace(/([a-z])\1{2,}/g, '$1');
+
+const foldHinglish = (value: string): string =>
+  collapseRuns(
+    value
+      .replace(/aa+/g, 'a')
+      .replace(/ee+/g, 'i')
+      .replace(/oo+/g, 'u')
+      .replace(/ph/g, 'f')
+      .replace(/a[wv]/g, 'au')
+      .replace(/ou/g, 'au')
+      .replace(/v/g, 'w')
+  );
+
+// Hinglish whole words checked after foldHinglish. Short stems live here (not in compact)
+// so cross-word English titles like "Cloud Atlas", "Reload All", "Hello Dude", and "Open Chorus"
+// stay allowed.
+const HINGLISH_WHOLE_WORDS = new Set(
+  [
+    'bhadwa',
+    'bhadwe',
+    'bhadwi',
+    'bube',
+    'bubes',
+    'bobe',
+    'bobes',
+    'bubbe',
+    'bubbes',
+    'chinal',
+    'chod',
+    'choda',
+    'chodi',
+    'chodu',
+    'chucha',
+    'chuche',
+    'chuchey',
+    'chuchi',
+    'chucho',
+    'chuchon',
+    'chud',
+    'chudai',
+    'chut',
+    'gand',
+    'gandu',
+    'gasti',
+    'gashti',
+    'hawasi',
+    'hijda',
+    'hijra',
+    'jhant',
+    'jhatu',
+    'jhantu',
+    'kamina',
+    'kamine',
+    'kamini',
+    'kutiya',
+    'kuttiya',
+    'lauda',
+    'laude',
+    'laudi',
+    'laudu',
+    'loda',
+    'lode',
+    'lodi',
+    'lodu',
+    'lulli',
+    'lund',
+    'nanga',
+    'nangi',
+    'napunsak',
+    'paincho',
+    'pencho',
+    'randi',
+    'randwa',
+    'tharki',
+  ].map(foldHinglish)
+);
+
+// High-signal unambiguous Hinglish slurs checked against compact foldHinglish output (handles
+// spaces/dots and u↔oo, i↔ee, a↔aa, v↔w, aw/av↔au, e.g. "chooche", "Gulaabi chuche", "m4d4rch0d").
 const HINGLISH_COMPACT_TERMS = [
-  'bapchod',
-  'baapchod',
-  'behanchod',
-  'behenchod',
-  'behencho',
-  'behenkelode',
-  'behenkelaude',
-  'behenkelund',
-  'benchod',
-  'betichod',
-  'bhadwa',
-  'bhadwagiri',
-  'bhadwe',
-  'bhadwi',
-  'bhainchod',
-  'bhencho',
-  'bhenchod',
-  'bhenchoda',
-  'bhenkelode',
-  'bhenkelaude',
-  'bhenkelund',
-  'bhnchod',
-  'bhosad',
-  'bhosada',
-  'bhosadpappu',
-  'bhosda',
-  'bhosdi',
-  'bhosdike',
-  'bhosdiwala',
-  'bhosdiwale',
-  'bhosdiwali',
-  'bhsdk',
-  'bsdk',
-  'chinal',
-  'chodna',
-  'chodne',
-  'chodu',
-  'chuche',
-  'chuchey',
-  'chuchi',
-  'chuchia',
-  'chuchiya',
-  'chuchiyan',
-  'chuchiyo',
-  'chuchon',
-  'chudai',
-  'chudwa',
-  'chudwana',
-  'chudwaya',
-  'chutad',
-  'chutiy',
-  'chutiya',
-  'chutiyagiri',
-  'chutiyapanti',
-  'chutiyapa',
-  'chutiye',
-  'chutiyon',
-  'chutmar',
-  'chutmarani',
-  'chutmarike',
-  'chutya',
-  'gandfad',
-  'gandfadu',
-  'gandfat',
-  'gandmara',
-  'gandmarwa',
-  'gandmasti',
-  'gandu',
-  'gandwa',
-  'haramkhor',
-  'haramzada',
-  'haramzadi',
-  'jhant',
-  'jhantu',
-  'jhatu',
-  'lauda',
-  'laudu',
-  'laudachoo',
-  'loda',
-  'lodu',
-  'lulli',
-  'lundchoos',
-  'lundchus',
-  'madarchod',
-  'madarchoda',
-  'madarchodh',
-  'maderchod',
-  'madrchod',
-  'makichut',
-  'makelode',
-  'mkchut',
-  'mdrchod',
-  'muthal',
-  'mutthal',
-  'muthbaz',
-  'muthmar',
-  'muthiya',
-  'nangapan',
-  'paincho',
-  'painchod',
-  'panchod',
-  'panchoda',
-  'pencho',
-  'penchod',
-  'randibaz',
-  'randikhana',
-  'randirona',
-  'randwa',
-  'teribhenki',
-  'teribahenki',
-  'terimaaki',
+  ...new Set(
+    [
+      'bapchod',
+      'baapchod',
+      'behanchod',
+      'behenchod',
+      'behencho',
+      'behenkelode',
+      'behenkelaude',
+      'behenkelund',
+      'benchod',
+      'betichod',
+      'bhadwa',
+      'bhadwagiri',
+      'bhadwe',
+      'bhadwi',
+      'bhainchod',
+      'bhencho',
+      'bhenchod',
+      'bhenchoda',
+      'bhenkelode',
+      'bhenkelaude',
+      'bhenkelund',
+      'bhnchod',
+      'bhosad',
+      'bhosada',
+      'bhosadpappu',
+      'bhosda',
+      'bhosdi',
+      'bhosdike',
+      'bhosdiwala',
+      'bhosdiwale',
+      'bhosdiwali',
+      'bhsdk',
+      'bsdk',
+      'chinal',
+      'chodna',
+      'chodne',
+      'chuchia',
+      'chuchiya',
+      'chuchiyan',
+      'chuchiyo',
+      'chudwa',
+      'chudwana',
+      'chudwaya',
+      'chutad',
+      'chutiy',
+      'chutiya',
+      'chutiyagiri',
+      'chutiyapanti',
+      'chutiyapa',
+      'chutiye',
+      'chutiyon',
+      'chutmar',
+      'chutmarani',
+      'chutmarike',
+      'chutya',
+      'gandfad',
+      'gandfadu',
+      'gandfat',
+      'gandmara',
+      'gandmarwa',
+      'gandmasti',
+      'gandwa',
+      'haramkhor',
+      'haramzada',
+      'haramzadi',
+      'laudachoo',
+      'lundchoos',
+      'lundchus',
+      'madarchod',
+      'madarchoda',
+      'madarchodh',
+      'maderchod',
+      'madrchod',
+      'makichut',
+      'makelode',
+      'mkchut',
+      'mdrchod',
+      'muthal',
+      'mutthal',
+      'muthbaz',
+      'muthmar',
+      'muthiya',
+      'nangapan',
+      'painchod',
+      'panchod',
+      'panchoda',
+      'penchod',
+      'randibaz',
+      'randikhana',
+      'randirona',
+      'teribhenki',
+      'teribahenki',
+      'terimaaki',
+    ].map(foldHinglish)
+  ),
 ];
 
 // Checked directly on NFKC + zero-width-stripped text so Devanagari vowel signs (matras) stay intact.
-const DEVANAGARI_TERMS = [
+// Short stems require Devanagari script-token boundaries so benign words like "मुट्ठी भर सपने" stay
+// allowed while slurs glued to Latin letters (e.g. "चूतTV", "रंडीx") are still caught.
+const DEVANAGARI_WHOLE_WORDS = new Set([
+  'चूत',
+  'चोद',
+  'चोदू',
+  'गांड',
+  'लंड',
+  'हरामी',
+  'कुतिया',
+  'झांट',
+  'मुट्ठ',
+  'थर्की',
+  'टट्टी',
+  'बलात्कार',
+  'नंगी',
+]);
+
+// Unmistakable Devanagari slurs and compounds safe to match even inside longer tokens.
+const DEVANAGARI_SUBSTRINGS = [
+  'चूचा',
   'चूचे',
+  'चूचो',
+  'चूचों',
   'चूची',
   'चूचियां',
-  'चूत',
   'चूतिया',
   'चूतिये',
   'चूतड़',
-  'चोद',
-  'चोदू',
+  'चूतमार',
   'चुदाई',
   'मादरचोद',
   'बहनचोद',
   'भोसड़ी',
   'भोसड़ीके',
   'भोसड़ा',
-  'गांड',
+  'गांडमार',
   'गांडू',
-  'लंड',
+  'लंडचूस',
   'लौड़ा',
   'लौड़े',
   'रंडी',
+  'रंडीबाज',
   'रंडीखाना',
-  'हरामी',
   'हरामखोर',
   'हरामजादा',
   'हरामजादी',
   'भड़वा',
   'भड़वे',
   'छिनाल',
-  'कुतिया',
-  'झांट',
   'झांटू',
   'फुद्दी',
-  'मुट्ठ',
   'मुट्ठल',
-  'थर्की',
-  'टट्टी',
-  'बलात्कार',
-  'नंगी',
 ];
 
 // Benign words stripped before compact matching so embedded strings don't false-positive.
@@ -463,9 +496,6 @@ const THRESHOLDS: Record<ModerationMode, Record<string, number>> = {
   },
 };
 
-const ZERO_WIDTH_AND_BIDI = /[\u200B-\u200F\u202A-\u202E\u2060\uFEFF]/g;
-const COMBINING_MARKS = /\p{M}/gu;
-
 const LEET_MAP: Record<string, string> = {
   '0': 'o',
   '1': 'i',
@@ -497,9 +527,6 @@ const normalizeForRules = (raw: string): string =>
       .replace(COMBINING_MARKS, '')
       .toLowerCase()
   );
-
-/** Collapses 3+ repeated letters (e.g. "fuuuuck" -> "fuck"). */
-const collapseRuns = (value: string): string => value.replace(/([a-z])\1{2,}/g, '$1');
 
 const cacheKeyFor = (mode: ModerationMode, canonical: string): string => {
   const hash = crypto.createHash('sha256').update(`${mode}:${canonical}`).digest('hex');
@@ -560,23 +587,15 @@ const isReservedUsername = (canonical: string): boolean => {
   return RESERVED_USERNAME_SUBSTRINGS.some((sub) => compact.includes(sub));
 };
 
-/** Hinglish phonetic folding (checked only against HINGLISH_* sets). */
-const foldHinglish = (value: string): string =>
-  collapseRuns(
-    value
-      .replace(/aa+/g, 'a')
-      .replace(/ee+/g, 'i')
-      .replace(/oo+/g, 'u')
-      .replace(/ph/g, 'f')
-      .replace(/a[wv]/g, 'au')
-      .replace(/ou/g, 'au')
-      .replace(/v/g, 'w')
-  );
-
 const containsProfanity = (raw: string): boolean => {
   // Check Devanagari before stripping combining marks, which would remove Hindi matras.
   const devanagariClean = raw.normalize('NFKC').replace(ZERO_WIDTH_AND_BIDI, '');
-  if (DEVANAGARI_TERMS.some((term) => devanagariClean.includes(term))) {
+  if (DEVANAGARI_SUBSTRINGS.some((term) => devanagariClean.includes(term))) {
+    return true;
+  }
+  const devanagariWords =
+    devanagariClean.match(/(?:(?!\p{N})[\p{Script=Devanagari}\p{M}])+/gu) ?? [];
+  if (devanagariWords.some((word) => DEVANAGARI_WHOLE_WORDS.has(word))) {
     return true;
   }
 
@@ -590,6 +609,33 @@ const containsProfanity = (raw: string): boolean => {
     const hinglish = foldHinglish(word);
     if (HINGLISH_WHOLE_WORDS.has(hinglish)) {
       return true;
+    }
+  }
+
+  // Catch separator-split slurs (e.g. "l.a.u.d.a", "la uda", "g.a.n.d.u", "c.h.u.c.h.a")
+  // using exact word-window matches so cross-word titles like "Cloud Atlas" and
+  // "Pikachu Channel" stay allowed. For English WHOLE_WORD_SET, require every token in
+  // the window to be a single letter so sentences like "My pen is blue." stay allowed.
+  const MAX_SPLIT_TOKENS = 8;
+  for (let i = 0; i < words.length; i++) {
+    let joined = words[i]!;
+    let allSingleChars = joined.length === 1;
+    const maxEnd = Math.min(words.length, i + MAX_SPLIT_TOKENS);
+    for (let j = i + 1; j < maxEnd; j++) {
+      const part = words[j]!;
+      joined += part;
+      allSingleChars = allSingleChars && part.length === 1;
+      if (joined.length < 4) continue;
+      if (joined.length > 24) break;
+      if (allSingleChars) {
+        const collapsed = collapseRuns(joined);
+        if (WHOLE_WORD_SET.has(joined) || WHOLE_WORD_SET.has(collapsed)) {
+          return true;
+        }
+      }
+      if (HINGLISH_WHOLE_WORDS.has(foldHinglish(joined))) {
+        return true;
+      }
     }
   }
 
