@@ -77,6 +77,64 @@ describe('moderation local rules', () => {
     assert.equal(isValidUsernameFormat('x'.repeat(51)), false);
   });
 
+  it('catches Hindi/Hinglish slang, spelling variants, and Devanagari script', () => {
+    const samples = [
+      { field: 'name' as const, value: 'Gulabi chuche' },
+      { field: 'name' as const, value: 'chooche' },
+      { field: 'name' as const, value: 'choochiyan' },
+      { field: 'name' as const, value: 'gaandu' },
+      { field: 'name' as const, value: 'maderchod' },
+      { field: 'name' as const, value: 'behen ke lode' },
+      { field: 'name' as const, value: 'bhosdiwala' },
+      { field: 'username' as const, value: 'lawda_king' },
+      { field: 'username' as const, value: 'bhadva_99' },
+      { field: 'room name' as const, value: 'phuddi gang' },
+      { field: 'playlist name' as const, value: 'चूचे' },
+      { field: 'name' as const, value: 'मादरचोद' },
+      { field: 'bio' as const, value: 'chootiya vibes' },
+      { field: 'name' as const, value: 'jhaantu' },
+      { field: 'name' as const, value: 'chinal' },
+      { field: 'name' as const, value: 'randi' },
+      { field: 'name' as const, value: 'bhsdk' },
+      { field: 'name' as const, value: 'chutad' },
+      { field: 'name' as const, value: 'penchod' },
+    ];
+    for (const sample of samples) {
+      const result = checkTextLocally(sample);
+      assert.equal(result.allowed, false, sample.value);
+      assert.equal(result.reason, 'profanity', sample.value);
+    }
+  });
+
+  it('keeps benign Indian names and English words allowed', () => {
+    const allowed = [
+      { field: 'name' as const, value: 'Rahul Gandhi' },
+      { field: 'name' as const, value: 'Mint Chutney' },
+      { field: 'name' as const, value: 'Foodie Lover' },
+      { field: 'name' as const, value: 'Andrew Tate' },
+      { field: 'name' as const, value: 'Brandi Clark' },
+      { field: 'name' as const, value: 'Randhir Kapoor' },
+      { field: 'name' as const, value: 'MC Stan Mix' },
+      { field: 'name' as const, value: 'Chudail Vibes' },
+      { field: 'name' as const, value: 'Jhatka Beats' },
+      { field: 'name' as const, value: 'ChuChu Kids' },
+      { field: 'name' as const, value: 'Muthu Krishnan' },
+      { field: 'name' as const, value: 'Bundi Palace' },
+      { field: 'name' as const, value: 'Launde Lapate' },
+      { field: 'name' as const, value: 'Chakka Jam' },
+      { field: 'name' as const, value: 'Pani Puri' },
+      { field: 'name' as const, value: 'Duniya Hila De' },
+      { field: 'name' as const, value: 'Harshad Dalal' },
+      { field: 'name' as const, value: 'Madhuri Dixit' },
+      { field: 'name' as const, value: 'Claude' },
+      { field: 'name' as const, value: 'Claudia' },
+      { field: 'playlist name' as const, value: 'Melodic Beats' },
+    ];
+    for (const sample of allowed) {
+      assert.equal(checkTextLocally(sample).allowed, true, sample.value);
+    }
+  });
+
   it('catches obfuscated profanity, leetspeak, zero-width chars, and repeated letters', () => {
     const samples = [
       { field: 'name' as const, value: 'f.u.c.k you' },
