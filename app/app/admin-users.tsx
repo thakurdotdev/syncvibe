@@ -58,9 +58,11 @@ export default function AdminUsersScreen() {
 }
 export function UserDirectory({
   embedded = false,
+  bottomClearance,
   initial = 'all',
 }: {
   embedded?: boolean;
+  bottomClearance?: number;
   initial?: UserFilter;
 }) {
   const insets = useSafeAreaInsets();
@@ -241,7 +243,7 @@ export function UserDirectory({
             <ActivityIndicator color={colors.primary} style={styles.loader} />
           ) : null
         }
-        contentContainerStyle={{ paddingBottom: embedded ? 16 : insets.bottom + 16 }}
+        contentContainerStyle={{ paddingBottom: bottomClearance ?? insets.bottom + 16 }}
       />
     </View>
   );

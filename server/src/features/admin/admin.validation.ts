@@ -92,3 +92,43 @@ export const parseBeforeId = (value: unknown): number | null => {
   const id = Number(value);
   return Number.isSafeInteger(id) && id > 0 ? id : null;
 };
+
+export function parseFeedback(body: unknown) {
+  if (!body || typeof body !== 'object') throw new AdminError('Missing feedback');
+  const { kind, message, appVersion } = body as Record<string, unknown>;
+  if (kind !== 'idea' && kind !== 'bug') throw new AdminError('Choose a feedback type');
+  if (
+    typeof message !== 'string' ||
+    !message.trim() ||
+    message.length > 2000 ||
+    message.includes('\0')
+  )
+    throw new AdminError('Write a message of up to 2,000 characters');
+  if (
+    typeof appVersion !== 'string' ||
+    appVersion.length > 32 ||
+    !/^\d+\.\d+\.\d+$/.test(appVersion)
+  )
+    throw new AdminError('Invalid app version');
+  const base = { kind, message: message.trim(), appVersion };
+  const { details } = body as Record<string, unknown>;
+  if (kind === 'idea' || details == null) return base;
+  if (typeof details !== 'object' || Array.isArray(details))
+    throw new AdminError('Invalid bug details');
+  const fields = details as Record<string, unknown>;
+  const clean: Record<string, string> = {};
+  for (const [name, limit] of Object.entries({
+    recent: 100,
+    playback: 100,
+    display: 100,
+    device: 200,
+    network: 32,
+  })) {
+    const value = fields[name];
+    if (value === undefined) continue;
+    if (typeof value !== 'string' || value.length > limit || value.includes('\0'))
+      throw new AdminError('Invalid bug details');
+    if (value.trim()) clean[name] = value.trim();
+  }
+  return Object.keys(clean).length ? { ...base, details: clean } : base;
+}

@@ -19,6 +19,7 @@ export const PERMISSIONS = [
   /** Filling and rebuilding the song catalog, which changes what everyone hears. */
   'music.manage',
   'assistant.manage',
+  'feedback.manage',
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];

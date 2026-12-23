@@ -8,6 +8,7 @@ export const PILL_HEIGHT = 58;
 export const ORB_ART = 44;
 /** The deck's distance from the screen's sides. */
 export const DECK_SIDE = 12;
+export const deckBottom = (inset: number) => Math.max(6, inset) + 4;
 
 /** A committed skip carries the song out, quickly. */
 export const SKIP_OUT_TIMING = {

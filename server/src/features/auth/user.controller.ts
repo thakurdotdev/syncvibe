@@ -2,7 +2,6 @@ import type { Request, Response } from 'express';
 import { setGroupedMessagePushes } from '@/socket/notification';
 import * as Yup from 'yup';
 import { AuthError } from './auth.errors';
-import { permissionsOf } from '@/features/admin/admin.permissions';
 import {
   getUserDetailsService,
   updateProfilePicService,
@@ -239,9 +238,7 @@ export const updatePushToken = async (req: Request, res: Response): Promise<void
 export const getUserProfile = async (req: Request, res: Response): Promise<void> => {
   try {
     const user = await getUserProfileService(req.user!.userid);
-    res.status(200).json({
-      user: { ...user, adminPermissions: permissionsOf(user) },
-    });
+    res.status(200).json({ user });
   } catch (error) {
     if (error instanceof AuthError) {
       res.status(error.statusCode).json({ message: error.message });

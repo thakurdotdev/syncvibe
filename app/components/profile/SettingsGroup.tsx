@@ -61,6 +61,7 @@ export const SettingsRow = memo(function SettingsRow({
   icon,
   label,
   detail,
+  detailLines = 1,
   value,
   onPress,
   trailing,
@@ -69,6 +70,7 @@ export const SettingsRow = memo(function SettingsRow({
   icon: keyof typeof Feather.glyphMap;
   label: string;
   detail?: string;
+  detailLines?: number;
   /** What it's set to, kept short: "Mono · System". */
   value?: string;
   onPress?: () => void;
@@ -86,7 +88,10 @@ export const SettingsRow = memo(function SettingsRow({
       <View style={styles.text}>
         <Text style={[styles.label, { color: tint }]}>{label}</Text>
         {detail ? (
-          <Text style={[styles.detail, { color: colors.mutedForeground }]} numberOfLines={1}>
+          <Text
+            style={[styles.detail, { color: colors.mutedForeground }]}
+            numberOfLines={detailLines}
+          >
             {detail}
           </Text>
         ) : null}

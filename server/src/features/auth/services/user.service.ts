@@ -6,6 +6,7 @@ import { isOnline } from '@/socket/presence';
 import { otpForDeleteMailSender, accountDeletedMailSender } from '@/utils/resend';
 import sequelize from '@/utils/sequelize';
 import { authDatabase } from '../database';
+import { permissionsOf } from '@/features/admin/admin.permissions';
 import { AuthError } from '../auth.errors';
 import { sameUsername } from '../username';
 import { updateSocketProfile } from '@/utils/socket-emitter';
@@ -59,10 +60,7 @@ export interface UpdateUserDetailsInput {
 }
 
 export const updateUserDetailsService = async (userid: number, data: UpdateUserDetailsInput) => {
-  const user = await User.findByPk(userid);
-  if (!user) {
-    throw new AuthError('User not found', 404);
-  }
+  const { user, hasPassword } = await loadProfile(userid);
 
   // The address is how an account is recognised (sign-in, linking Google, the admin check), so
   // it can't be changed by naming a new one: that would need the new address verified.
@@ -110,7 +108,7 @@ export const updateUserDetailsService = async (userid: number, data: UpdateUserD
     throw error;
   }
   updateSocketProfile(userid, { name: user.name });
-  return user;
+  return profileResponse(user, hasPassword);
 };
 
 export const getOtpForAccountDeleteService = async (userid: number): Promise<void> => {
@@ -303,7 +301,8 @@ const hasPasswordAccount = async (userId: number): Promise<boolean> => {
   return (rowCount ?? 0) > 0;
 };
 
-export const getUserProfileService = async (userId: number) => {
+// Both clients replace their cached profile with the result of a save.
+const loadProfile = async (userId: number) => {
   const [user, hasPassword] = await Promise.all([
     User.findByPk(userId, {
       attributes: [
@@ -323,7 +322,18 @@ export const getUserProfileService = async (userId: number) => {
   if (!user) {
     throw new AuthError('User not found', 404);
   }
-  return { ...user.get({ plain: true }), hasPassword };
+  return { user, hasPassword };
+};
+
+const profileResponse = (user: User, hasPassword: boolean) => ({
+  ...user.get({ plain: true }),
+  hasPassword,
+  adminPermissions: permissionsOf(user),
+});
+
+export const getUserProfileService = async (userId: number) => {
+  const { user, hasPassword } = await loadProfile(userId);
+  return profileResponse(user, hasPassword);
 };
 
 export const getPushTokenService = async (userid: number): Promise<string | null> => {

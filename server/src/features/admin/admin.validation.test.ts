@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   parseBefore,
+  parseFeedback,
   parseBeforeId,
   parseProfileFields,
   parseReason,
@@ -125,5 +126,59 @@ describe('cursors', () => {
     assert.equal(parseBeforeId('15'), 15);
     assert.equal(parseBeforeId('0'), null);
     assert.equal(parseBeforeId('x'), null);
+  });
+});
+
+describe('feedback', () => {
+  const valid = { kind: 'bug', message: 'Player froze', appVersion: '1.43.15' };
+  it('only stores the submission and version', () => {
+    assert.deepEqual(
+      parseFeedback({ ...valid, message: ' Player froze ', userId: 1, reviewed: true }),
+      valid
+    );
+    assert.equal(
+      parseFeedback({ ...valid, kind: 'idea', message: 'x'.repeat(2000) }).message.length,
+      2000
+    );
+  });
+  it('keeps only supported reproduction details on bug reports', () => {
+    const details = {
+      recent: 'Player → Queue → Background → Resumed',
+      display: '390 × 780 dp · 100% text · dark · mono',
+      network: 'WIFI',
+      playback: 'Playing',
+      device: 'Pixel 8 · Android 15',
+    };
+    const input = {
+      ...valid,
+      details: { ...details, playback: ' Playing ', logs: 'private', accountId: 42 },
+    };
+    assert.deepEqual(parseFeedback(input), { ...valid, details });
+    assert.deepEqual(parseFeedback({ ...input, kind: 'idea' }), { ...valid, kind: 'idea' });
+    assert.deepEqual(parseFeedback({ ...valid, details: { recent: '  ' } }), valid);
+  });
+  it('bounds and checks each optional field', () => {
+    for (const details of [
+      [],
+      true,
+      { network: 'x'.repeat(33) },
+      { device: { id: 1 } },
+      { recent: 'x'.repeat(101) },
+      { display: 'x'.repeat(101) },
+      { playback: 'x'.repeat(101) },
+      { device: 'x'.repeat(201) },
+      { network: '\0' },
+    ])
+      assert.throws(() => parseFeedback({ ...valid, details }));
+  });
+  it('rejects malformed submissions', () => {
+    for (const invalid of [
+      null,
+      {},
+      ...['  ', 'x'.repeat(2001), 'a\0b', 1].map((message) => ({ ...valid, message })),
+      { ...valid, kind: 'other' },
+      { ...valid, appVersion: 'bad' },
+    ])
+      assert.throws(() => parseFeedback(invalid));
   });
 });

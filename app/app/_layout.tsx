@@ -24,7 +24,8 @@ import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client
 import * as Notifications from 'expo-notifications';
 import { NotificationBehavior } from 'expo-notifications';
 import * as SystemUI from 'expo-system-ui';
-import { Stack } from 'expo-router';
+import { Stack, useSegments } from 'expo-router';
+import { bugContext } from '@/lib/bugContext';
 import { ObserveRoot, useObserve } from 'expo-observe';
 import * as SplashScreen from 'expo-splash-screen';
 import { useEffect, useState } from 'react';
@@ -135,6 +136,15 @@ function RootLayout() {
   );
 }
 
+function ReportScreenContext() {
+  const segments: readonly string[] = useSegments();
+  const screen = segments[0] === '(tabs)' ? segments[1] : segments[0];
+  useEffect(() => {
+    if (screen) bugContext.screen(screen);
+  }, [screen]);
+  return null;
+}
+
 function RootLayoutNav() {
   const { colors, theme, isLoading: themeLoading } = useTheme();
   const { markInteractive } = useObserve();
@@ -144,11 +154,21 @@ function RootLayoutNav() {
   const { restored: userRestored, user } = useUser();
   const signedIn = Boolean(user?.userid);
   useEffect(() => {
+    let background = false;
     const sub = AppState.addEventListener('change', (state) => {
+      if (user?.userid && state === 'background') {
+        background = true;
+        bugContext.event('Background');
+      }
+      if (background && state === 'active') {
+        background = false;
+        bugContext.event('Resumed');
+      }
       if (state === 'background') recentSelection.clear();
     });
     return () => {
       sub.remove();
+      bugContext.clear();
       recentSelection.clear();
     };
   }, [user?.userid]);
@@ -191,6 +211,7 @@ function RootLayoutNav() {
 
   return (
     <>
+      {signedIn && <ReportScreenContext key={user?.userid} />}
       <StatusBar
         barStyle={theme === 'dark' ? 'light-content' : 'dark-content'}
         backgroundColor={colors.background}
@@ -252,6 +273,8 @@ function RootLayoutNav() {
               headerShown: false,
             }}
           />
+          <Stack.Screen name='feedback' options={{ headerShown: false }} />
+          <Stack.Screen name='admin-feedback' options={{ headerShown: false }} />
           <Stack.Screen name='assistant' options={{ headerShown: false }} />
           <Stack.Screen
             name='search'

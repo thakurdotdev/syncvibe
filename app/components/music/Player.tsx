@@ -1,3 +1,4 @@
+import { bugContext } from '@/lib/bugContext';
 import { blurredArt } from '@/lib/artwork';
 import {
   CLOSED_PLAYER,
@@ -106,6 +107,10 @@ export default function Player() {
   const { index: queueIndex, prev: prevSong, next: nextSong } = useQueueNeighbors();
   const motion = useSharedValue(CLOSED_PLAYER);
   const [screen, setScreen] = useState(CLOSED_PLAYER);
+  useEffect(() => {
+    if (screen.target === 'player') bugContext.event('Player');
+    if (screen.target === 'queue') bugContext.event('Queue');
+  }, [screen.target]);
   const activeTab = screen.tab;
   const isOpen = screen.target !== 'closed';
   const insets = useSafeAreaInsets();

@@ -14,8 +14,6 @@ import { useUser } from '@/context/UserContext';
 import { hasStoredSession } from '@/lib/auth-client';
 import { LANGUAGES } from '@/lib/languages';
 import { BUTTON_PRESS_SCALE } from '@/lib/motion';
-import Toggle from '@/components/ui/Toggle';
-import { useAssistantAccess, useAssistantMode } from '@/lib/assistant/access';
 import { useTaste } from '@/queries/usePersonal';
 import { CURRENT_APP_VERSION, useAppUpdateStore } from '@/stores/appUpdateStore';
 import type { ThemeChoice } from '@/theme/color';
@@ -26,33 +24,6 @@ import { router, type Href } from 'expo-router';
 import { memo, useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
-
-function AssistantSetting() {
-  const access = useAssistantAccess();
-  const mode = useAssistantMode(access.data?.ownerMode);
-  if (!access.data?.allowed || !access.data.agentAvailable) return null;
-  return (
-    <SettingsGroup card>
-      <SettingsRow
-        icon='mic'
-        label='AI assistant actions'
-        detail={
-          access.data.ownerMode
-            ? 'Owner only · Share requests with Groq and allow direct voice messages to recent chats'
-            : 'Send full requests to Groq'
-        }
-        trailing={
-          <Toggle
-            accessibilityLabel='Send full assistant requests to Groq'
-            disabled={mode.loading}
-            value={mode.enabled}
-            onValueChange={mode.setEnabled}
-          />
-        }
-      />
-    </SettingsGroup>
-  );
-}
 
 const THEME_NAMES: Record<ThemeChoice, string> = {
   mono: 'Mono',
@@ -155,7 +126,7 @@ export default function ProfileScreen() {
       title='Profile'
       scrollY={scrollY}
       onTitlePress={scrollToTop}
-      action={{ icon: 'create-outline', label: 'Edit profile', onPress: openEdit }}
+      action={{ icon: 'pencil', label: 'Edit profile', onPress: openEdit }}
     />
   );
 
@@ -225,7 +196,6 @@ export default function ProfileScreen() {
                   onPress={() => router.push('/security')}
                 />
               </SettingsGroup>
-              <AssistantSetting />
               {user.adminPermissions?.length ? (
                 <SettingsGroup card>
                   <SettingsRow
@@ -237,6 +207,13 @@ export default function ProfileScreen() {
                 </SettingsGroup>
               ) : null}
               <SettingsGroup card>
+                <SettingsRow
+                  icon='message-square'
+                  label='Send feedback'
+                  detailLines={2}
+                  detail='Suggest an improvement or report a problem'
+                  onPress={() => router.push('/feedback')}
+                />
                 <SettingsRow
                   icon='code'
                   label='Meet the developer'
