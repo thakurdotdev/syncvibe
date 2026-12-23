@@ -117,6 +117,15 @@ describe('moderation local rules', () => {
       { field: 'name' as const, value: 'गांडमार' },
       { field: 'name' as const, value: 'लंडचूस' },
       { field: 'name' as const, value: 'चुदाईकर' },
+      { field: 'name' as const, value: 'la uda' },
+      { field: 'username' as const, value: 'l.a.u.d.a' },
+      { field: 'username' as const, value: 'g.a.n.d.u' },
+      { field: 'name' as const, value: 'cho du' },
+      { field: 'name' as const, value: 'ch odu' },
+      { field: 'name' as const, value: 'rand wa' },
+      { field: 'name' as const, value: 'lul li' },
+      { field: 'username' as const, value: 'c.h.u.c.h.a' },
+      { field: 'name' as const, value: 'i am g.a.n.d.u' },
     ];
     for (const sample of samples) {
       const result = checkTextLocally(sample);

@@ -612,6 +612,27 @@ const containsProfanity = (raw: string): boolean => {
     }
   }
 
+  // Catch separator-split slurs (e.g. "l.a.u.d.a", "la uda", "g.a.n.d.u", "c.h.u.c.h.a")
+  // using exact word-window matches so cross-word titles like "Cloud Atlas" and
+  // "Pikachu Channel" stay allowed.
+  const MAX_SPLIT_TOKENS = 8;
+  for (let i = 0; i < words.length; i++) {
+    let joined = words[i]!;
+    const maxEnd = Math.min(words.length, i + MAX_SPLIT_TOKENS);
+    for (let j = i + 1; j < maxEnd; j++) {
+      joined += words[j]!;
+      if (joined.length < 4) continue;
+      if (joined.length > 24) break;
+      const collapsed = collapseRuns(joined);
+      if (WHOLE_WORD_SET.has(joined) || WHOLE_WORD_SET.has(collapsed)) {
+        return true;
+      }
+      if (HINGLISH_WHOLE_WORDS.has(foldHinglish(joined))) {
+        return true;
+      }
+    }
+  }
+
   let compact = collapseRuns(normalized.replace(/[^a-z]/g, ''));
   for (const allowed of COMPACT_ALLOWLIST) {
     if (compact.includes(allowed)) compact = compact.replaceAll(allowed, '');
