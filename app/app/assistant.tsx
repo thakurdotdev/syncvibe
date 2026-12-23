@@ -10,6 +10,7 @@ import { MessagePreview, MusicPreview } from '@/components/assistant/Preview';
 import { VoiceAura, useVoiceLevel } from '@/components/assistant/VoiceAura';
 import { usePlayerStore } from '@/stores/playerStore';
 import { VoicePanel, useVoiceMode } from '@/components/assistant/VoicePanel';
+import Toggle from '@/components/ui/Toggle';
 import { Button } from '@/components/ui/button';
 import { useTheme } from '@/context/ThemeContext';
 import { useUser } from '@/context/UserContext';
@@ -41,6 +42,7 @@ export default function AssistantScreen() {
   const preference = useAssistantMode(access.data?.ownerMode);
   const [info, setInfo] = useState(false);
   const available = allowed && !!access.data?.agentAvailable;
+  const managesAssistant = user?.adminPermissions?.includes('assistant.manage');
   const agent = available && preference.enabled;
   const ready = allowed && (!available || !preference.loading);
   const privacy = (
@@ -53,7 +55,7 @@ export default function AssistantScreen() {
   );
   const assistant = useAssistant(
     user?.userid,
-    ready,
+    { allowed, ready },
     !!access.data?.aiAvailable,
     agent,
     agent && access.data?.ownerMode === true,
@@ -249,6 +251,8 @@ export default function AssistantScreen() {
       )}
       <SwipeableModal
         isVisible={assistant.visible && allowed && info}
+        scrollable
+        useScrollView
         onClose={() => setInfo(false)}
         maxHeight='85%'
       >
@@ -267,11 +271,29 @@ export default function AssistantScreen() {
               : access.data?.aiAvailable
                 ? 'Basic mode shares music keywords, masked references and public catalog details with Groq.'
                 : null,
-            available ? 'Change AI assistant actions in Profile → Settings.' : null,
+            available && managesAssistant
+              ? 'Change AI assistant actions in Profile → Admin → System.'
+              : null,
           ]
             .filter(Boolean)
             .join('\n\n')}
         >
+          {available && !managesAssistant && (
+            <SettingsRow
+              icon='zap'
+              label='AI assistant actions'
+              detailLines={0}
+              detail='Send full requests to Groq on this phone'
+              trailing={
+                <Toggle
+                  accessibilityLabel='Send full assistant requests to Groq'
+                  disabled={preference.loading}
+                  value={preference.enabled}
+                  onValueChange={preference.setEnabled}
+                />
+              }
+            />
+          )}
           <Button title='Done' onPress={() => setInfo(false)} />
         </SheetLayout>
       </SwipeableModal>

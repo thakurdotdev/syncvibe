@@ -136,7 +136,7 @@ type Task = (active: Active) => Promise<void>;
 
 export function useAssistant(
   userId: number | string | undefined,
-  allowed: boolean,
+  { allowed, ready: canRequest }: { allowed: boolean; ready: boolean },
   aiAvailable: boolean,
   agentEnabled: boolean,
   ownerMode: boolean,
@@ -206,6 +206,7 @@ export function useAssistant(
     recording.current = undefined;
     setPhase('idle');
   }, []);
+  // A mode save pauses requests without triggering focus cleanup, which erases the draft.
   const focusGeneration = useRef(0);
   useFocusEffect(
     useCallback(() => {
@@ -258,7 +259,7 @@ export function useAssistant(
     progress: 'starting' | 'saving' | 'sending' | 'playback' = 'starting',
     verifyAccess = true
   ) {
-    if (pending.current || !userId || !allowed || !focused || AppState.currentState !== 'active')
+    if (pending.current || !userId || !canRequest || !focused || AppState.currentState !== 'active')
       return;
     setSuccess(false);
     Keyboard.dismiss();
@@ -1232,7 +1233,7 @@ export function useAssistant(
     }
   }
   function speak(fromHeader = false) {
-    if (pending.current || !userId || !allowed || !focused || AppState.currentState !== 'active')
+    if (pending.current || !userId || !canRequest || !focused || AppState.currentState !== 'active')
       return;
     const entry = consumeVoiceRequest(userId);
     if (fromHeader && !entry) return;
@@ -1365,7 +1366,7 @@ export function useAssistant(
     if (!focused || !foreground) return;
     // Defer consumption until after mount, including React's development effect replay.
     const frame = requestAnimationFrame(() => {
-      if (!allowed || !userId) return;
+      if (!canRequest || !userId) return;
       if (pending.current) {
         discardVoiceRequest();
         return;
@@ -1373,7 +1374,7 @@ export function useAssistant(
       if (pendingVoiceRequest()) onVoiceEntry(true);
     });
     return () => cancelAnimationFrame(frame);
-  }, [allowed, focused, foreground, userId]);
+  }, [canRequest, focused, foreground, userId]);
 
   const finishListening = useCallback(() => {
     const request = pending.current;

@@ -20,6 +20,7 @@ export type AdminPermission =
   | 'audit.view'
   | 'app.crashes'
   | 'app.releases'
+  | 'feedback.manage'
   | 'assistant.manage'
   | 'music.manage';
 
@@ -289,7 +290,32 @@ export interface LiveRoom {
   playing: boolean;
   track: string | null;
 }
+export type BugDetails = {
+  recent?: string;
+  playback?: string;
+  display?: string;
+  network?: string;
+  device?: string;
+};
+export type FeedbackItem = {
+  details?: BugDetails | null;
+  id: number;
+  kind: 'idea' | 'bug';
+  message: string;
+  appVersion: string;
+  createdAt: string;
+  reviewed: boolean;
+};
 export const adminApi = {
+  feedback: (api: AxiosInstance, reviewed: boolean, before: number | null) =>
+    run(
+      api.get<{ items: FeedbackItem[]; nextBefore: number | null }>('/api/admin/feedback', {
+        params: { reviewed, before },
+      }),
+      'Couldn’t load feedback'
+    ),
+  reviewFeedback: (api: AxiosInstance, id: number, reviewed: boolean) =>
+    run(api.patch('/api/admin/feedback/' + id, { reviewed }), 'Couldn’t update feedback'),
   live: (api: AxiosInstance) =>
     run(
       api.get<{ people: LivePerson[]; rooms: LiveRoom[] }>('/api/admin/live'),
@@ -368,6 +394,7 @@ export const adminApi = {
 
 /** Query keys, so a change can refresh what it affects. */
 export const adminKeys = {
+  feedback: ['admin', 'feedback'] as const,
   all: ['admin'] as const,
   dashboard: (days: AnalyticsRange) => ['admin', 'dashboard', days] as const,
   users: (q: string, filter: UserFilter, platform: ActivityPlatform | null) =>

@@ -19,24 +19,33 @@ import {
   useAdminAccess,
   type AnalyticsRange,
   type DayCount,
-  type FeatherIcon,
 } from '@/lib/admin';
 import useApi from '@/utils/hooks/useApi';
-import Feather from '@expo/vector-icons/Feather';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { DeckTabs, type DeckTab } from '@/components/music/deck/DeckTabs';
+import { deckBottom, DECK_SIDE, PILL_HEIGHT } from '@/components/music/deck/constants';
+import { BlurTargetView } from 'expo-blur';
+import { useKeyboardVisible } from '@/hooks/useKeyboardVisible';
 import { useQuery } from '@tanstack/react-query';
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
-import {
-  ActivityIndicator,
-  Pressable,
-  RefreshControl,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { useRef, useState } from 'react';
+import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { UserDirectory } from './admin-users';
+
+type Glyph = keyof typeof Ionicons.glyphMap;
+function tabIcon(outline: Glyph, solid: Glyph): DeckTab['Icon'] {
+  return function AdminIcon({ color, filled }) {
+    return <Ionicons name={filled ? solid : outline} size={23} color={color} />;
+  };
+}
+const icons = {
+  Overview: tabIcon('grid-outline', 'grid'),
+  Live: tabIcon('radio-outline', 'radio'),
+  Users: tabIcon('people-outline', 'people'),
+  Analytics: tabIcon('bar-chart-outline', 'bar-chart'),
+  System: tabIcon('settings-outline', 'settings'),
+};
 
 const filters = [
   { id: 'Live', label: 'All' },
@@ -62,20 +71,26 @@ export default function AdminScreen() {
     users = can('users.view'),
     liveAllowed = dashboard && users,
     crashes = can('app.crashes');
-  const tabs: [string, FeatherIcon, boolean][] = [
-    ['Overview', 'grid', dashboard],
-    ['Live', 'radio', liveAllowed],
-    ['Users', 'users', users],
-    ['Analytics', 'bar-chart-2', dashboard],
-    ['System', 'settings', crashes || can('audit.view') || can('assistant.manage')],
-  ];
-  const available = tabs.filter((t) => t[2]);
+  const blurTarget = useRef<View>(null);
+  const keyboardVisible = useKeyboardVisible(!panel);
+  const showBar = !panel && !keyboardVisible;
+  const offset = deckBottom(bottom);
+  const clearance = showBar ? offset + PILL_HEIGHT + 16 : bottom + 16;
+  const permissions = {
+    Overview: dashboard,
+    Live: liveAllowed,
+    Users: users,
+    Analytics: dashboard,
+    System: crashes || can('feedback.manage') || can('audit.view') || can('assistant.manage'),
+  };
+  const available = (Object.keys(icons) as (keyof typeof icons)[]).filter(
+    (name) => permissions[name]
+  );
   const [selected, setSelected] = useState('');
   const [filter, setFilter] = useState('Live');
   const [refreshing, setRefreshing] = useState(false);
   const [range, setRange] = useState<AnalyticsRange>(7);
-  const current =
-    panel ?? available.find((t) => t[0] === selected)?.[0] ?? available[0]?.[0] ?? 'System';
+  const current = panel ?? available.find((name) => name === selected) ?? available[0] ?? 'System';
   const isLive = ['Live', 'Listening', 'Live rooms', 'Shared rooms', 'Room'].includes(current);
   const overview = current === 'Overview';
   const showLive = liveAllowed && (overview || isLive);
@@ -113,258 +128,262 @@ export default function AdminScreen() {
   return (
     <View style={[styles.root, { backgroundColor: colors.background }]}>
       <StackHeader title={current} />
-      {current === 'Users' && users ? (
-        <UserDirectory embedded />
-      ) : (
-        <ScrollView
-          key={current}
-          contentContainerStyle={[styles.body, { paddingBottom: panel ? bottom + 24 : 24 }]}
-          refreshControl={
-            showLive || showStats ? (
-              <RefreshControl
-                refreshing={refreshing}
-                onRefresh={async () => {
-                  setRefreshing(true);
-                  try {
-                    await Promise.all([showStats && stats.refetch(), showLive && live.refetch()]);
-                  } finally {
-                    setRefreshing(false);
-                  }
-                }}
-                colors={[colors.primary]}
-                tintColor={colors.primary}
+      <BlurTargetView ref={blurTarget} style={styles.root}>
+        {current === 'Users' && users ? (
+          <UserDirectory embedded bottomClearance={clearance} />
+        ) : (
+          <ScrollView
+            key={current}
+            contentContainerStyle={[styles.body, { paddingBottom: clearance + 8 }]}
+            refreshControl={
+              showLive || showStats ? (
+                <RefreshControl
+                  refreshing={refreshing}
+                  onRefresh={async () => {
+                    setRefreshing(true);
+                    try {
+                      await Promise.all([showStats && stats.refetch(), showLive && live.refetch()]);
+                    } finally {
+                      setRefreshing(false);
+                    }
+                  }}
+                  colors={[colors.primary]}
+                  tintColor={colors.primary}
+                />
+              ) : undefined
+            }
+          >
+            {showLive && current === 'Live' && (
+              <Tabs
+                tabs={filters}
+                activeTab={filter}
+                onTabChange={setFilter}
+                variant='segmented'
+                size='sm'
               />
-            ) : undefined
-          }
-        >
-          {showLive && current === 'Live' && (
-            <Tabs
-              tabs={filters}
-              activeTab={filter}
-              onTabChange={setFilter}
-              variant='segmented'
-              size='sm'
-            />
-          )}
-          {showLive && (
-            <LivePanel
-              query={live}
-              panel={current === 'Live' ? filter : current}
-              roomId={Number(room)}
-            />
-          )}
-          {showStats && (
-            <>
-              {ranged && <RangePicker range={range} onChange={setRange} />}
-              {stats.isPending ? (
-                <ActivityIndicator color={colors.primary} />
-              ) : stats.isError ? (
-                <Note>{stats.error.message}. Pull down to retry.</Note>
-              ) : null}
-              {data && overview && (
-                <>
-                  <Heading
-                    title='Today · UTC'
-                    link='Analytics'
-                    onPress={() => openPanel('Analytics')}
-                  />
-                  <MetricGrid
-                    metrics={[
-                      {
-                        label: 'Total users',
-                        value: data.users.total,
-                        detail: data.users.newThisWeek + ' joined in 7 days',
-                        onPress: users ? () => router.push('/admin-users') : undefined,
-                      },
-                      {
-                        label: 'New users',
-                        value: data.signupsByDay.at(-1)?.count ?? 0,
-                        detail: comparison(data.signupsByDay),
-                        onPress: users
-                          ? () =>
-                              router.push({ pathname: '/admin-users', params: { filter: 'today' } })
-                          : undefined,
-                      },
-                      ...playMetrics,
-                    ]}
-                  />
-                  {!liveAllowed && <Note>{data.onlineNow} online</Note>}
-                  {liveAllowed && live.data && !live.isError && (
-                    <>
-                      <Heading
-                        title='Online now'
-                        link={'View all ' + live.data.people.length}
-                        onPress={() => openPanel('Live')}
-                      />
-                      <People people={live.data.people.slice(0, 3)} />
-                    </>
-                  )}
-                  {crashes && (
-                    <SettingsGroup title='App health' card>
-                      <SettingsRow
-                        icon='alert-circle'
-                        label='Crash reports'
-                        detail='Last 7 days'
-                        value={String(data.crashesThisWeek)}
-                        onPress={() => {
-                          const end = Date.now();
-                          router.push({
-                            pathname: '/admin-crashes',
-                            params: {
-                              start: new Date(end - 604800000).toISOString(),
-                              end: new Date(end).toISOString(),
-                            },
-                          });
-                        }}
-                      />
-                    </SettingsGroup>
-                  )}
-                </>
-              )}
-              {data && !overview && !a && <Note>Analytics unavailable. Pull down to refresh.</Note>}
-              {data && a && current === 'Analytics' && (
-                <>
-                  <ListenerChart days={data.listenersByDay} />
-                  <Heading title='Today · UTC' />
-                  <MetricGrid metrics={playMetrics} />
-                  <SettingsGroup card>
-                    <SettingsRow
-                      icon='user-plus'
-                      label='Activation'
-                      detail='Sign-ups, first listens and returns'
-                      onPress={() => openPanel('Activation')}
+            )}
+            {showLive && (
+              <LivePanel
+                query={live}
+                panel={current === 'Live' ? filter : current}
+                roomId={Number(room)}
+              />
+            )}
+            {showStats && (
+              <>
+                {ranged && <RangePicker range={range} onChange={setRange} />}
+                {stats.isPending ? (
+                  <ActivityIndicator color={colors.primary} />
+                ) : stats.isError ? (
+                  <Note>{stats.error.message}. Pull down to retry.</Note>
+                ) : null}
+                {data && overview && (
+                  <>
+                    <Heading
+                      title='Today · UTC'
+                      link='Analytics'
+                      onPress={() => openPanel('Analytics')}
                     />
-                    <SettingsRow
-                      icon='radio'
-                      label='Room usage'
-                      detail='Shared playback and returning groups'
-                      onPress={() => openPanel('Room usage')}
+                    <MetricGrid
+                      metrics={[
+                        {
+                          label: 'Total users',
+                          value: data.users.total,
+                          detail: data.users.newThisWeek + ' joined in 7 days',
+                          onPress: users ? () => router.push('/admin-users') : undefined,
+                        },
+                        {
+                          label: 'New users',
+                          value: data.signupsByDay.at(-1)?.count ?? 0,
+                          detail: comparison(data.signupsByDay),
+                          onPress: users
+                            ? () =>
+                                router.push({
+                                  pathname: '/admin-users',
+                                  params: { filter: 'today' },
+                                })
+                            : undefined,
+                        },
+                        ...playMetrics,
+                      ]}
                     />
+                    {!liveAllowed && <Note>{data.onlineNow} online</Note>}
+                    {liveAllowed && live.data && !live.isError && (
+                      <>
+                        <Heading
+                          title='Online now'
+                          link={'View all ' + live.data.people.length}
+                          onPress={() => openPanel('Live')}
+                        />
+                        <People people={live.data.people.slice(0, 3)} />
+                      </>
+                    )}
                     {crashes && (
+                      <SettingsGroup title='App health' card>
+                        <SettingsRow
+                          icon='alert-circle'
+                          label='Crash reports'
+                          detail='Last 7 days'
+                          value={String(data.crashesThisWeek)}
+                          onPress={() => {
+                            const end = Date.now();
+                            router.push({
+                              pathname: '/admin-crashes',
+                              params: {
+                                start: new Date(end - 604800000).toISOString(),
+                                end: new Date(end).toISOString(),
+                              },
+                            });
+                          }}
+                        />
+                      </SettingsGroup>
+                    )}
+                  </>
+                )}
+                {data && !overview && !a && (
+                  <Note>Analytics unavailable. Pull down to refresh.</Note>
+                )}
+                {data && a && current === 'Analytics' && (
+                  <>
+                    <ListenerChart days={data.listenersByDay} />
+                    <Heading title='Today · UTC' />
+                    <MetricGrid metrics={playMetrics} />
+                    <SettingsGroup card>
+                      <SettingsRow
+                        icon='user-plus'
+                        label='Activation'
+                        detail='Sign-ups, first listens and returns'
+                        onPress={() => openPanel('Activation')}
+                      />
+                      <SettingsRow
+                        icon='radio'
+                        label='Room usage'
+                        detail='Shared playback and returning groups'
+                        onPress={() => openPanel('Room usage')}
+                      />
+                      {crashes && (
+                        <SettingsRow
+                          icon='package'
+                          label='Release health'
+                          onPress={() => openPanel('Releases')}
+                        />
+                      )}
+                    </SettingsGroup>
+                  </>
+                )}
+                {data && a && current === 'Activation' && (
+                  <>
+                    <ListenerChart days={data.signupsByDay} unit='sign-ups' />
+                    <AnalyticsSummary data={a} />
+                  </>
+                )}
+                {a && current === 'Plays' && (
+                  <>
+                    {a.playsByDay && <ListenerChart days={a.playsByDay} unit='plays' />}
+                    {a.completed !== undefined && (
+                      <Note>
+                        {a.completed} of {total} plays completed over {range} days
+                        {total ? ' · ' + Math.round((100 * a.completed) / total) + '%' : ''}
+                      </Note>
+                    )}
+                    <ListeningQuality items={a.listeningQuality} />
+                    {!!a.topTracks?.length && (
+                      <SettingsGroup title='Top tracks' card>
+                        {a.topTracks.map((song, index) => (
+                          <SettingsRow
+                            key={index}
+                            icon='music'
+                            label={song.name || 'Unknown track'}
+                            detail={song.artist}
+                            value={String(song.plays)}
+                          />
+                        ))}
+                      </SettingsGroup>
+                    )}
+                  </>
+                )}
+                {a && current === 'Messages' && (
+                  <>
+                    {a.messagesByDay ? (
+                      <ListenerChart days={a.messagesByDay} unit='messages' />
+                    ) : (
+                      <Note>Message trends unavailable.</Note>
+                    )}
+                    {a.messagesByPlatform?.length ? (
+                      <SettingsGroup title='Today · UTC' card>
+                        {a.messagesByPlatform.map((item) => (
+                          <SettingsRow
+                            key={String(item.platform)}
+                            icon={item.platform === 'app' ? 'smartphone' : 'monitor'}
+                            label={platformName(item.platform)}
+                            value={String(item.count)}
+                          />
+                        ))}
+                      </SettingsGroup>
+                    ) : (
+                      <Note>No platform counts for today.</Note>
+                    )}
+                  </>
+                )}
+                {a && current === 'Room usage' && <RoomActivity rooms={a.rooms} />}
+                {a && current === 'Releases' && crashes && <Releases releases={a.releases ?? []} />}
+              </>
+            )}
+            {current === 'System' && (
+              <>
+                {crashes && (
+                  <SettingsGroup title='Reliability' card>
+                    <SettingsRow icon='alert-circle' label='Crash reports' onPress={reports} />
+                    {dashboard && (
                       <SettingsRow
                         icon='package'
-                        label='Release health'
+                        label='Releases'
                         onPress={() => openPanel('Releases')}
                       />
                     )}
                   </SettingsGroup>
-                </>
-              )}
-              {data && a && current === 'Activation' && (
-                <>
-                  <ListenerChart days={data.signupsByDay} unit='sign-ups' />
-                  <AnalyticsSummary data={a} />
-                </>
-              )}
-              {a && current === 'Plays' && (
-                <>
-                  {a.playsByDay && <ListenerChart days={a.playsByDay} unit='plays' />}
-                  {a.completed !== undefined && (
-                    <Note>
-                      {a.completed} of {total} plays completed over {range} days
-                      {total ? ' · ' + Math.round((100 * a.completed) / total) + '%' : ''}
-                    </Note>
-                  )}
-                  <ListeningQuality items={a.listeningQuality} />
-                  {!!a.topTracks?.length && (
-                    <SettingsGroup title='Top tracks' card>
-                      {a.topTracks.map((song, index) => (
-                        <SettingsRow
-                          key={index}
-                          icon='music'
-                          label={song.name || 'Unknown track'}
-                          detail={song.artist}
-                          value={String(song.plays)}
-                        />
-                      ))}
-                    </SettingsGroup>
-                  )}
-                </>
-              )}
-              {a && current === 'Messages' && (
-                <>
-                  {a.messagesByDay ? (
-                    <ListenerChart days={a.messagesByDay} unit='messages' />
-                  ) : (
-                    <Note>Message trends unavailable.</Note>
-                  )}
-                  {a.messagesByPlatform?.length ? (
-                    <SettingsGroup title='Today · UTC' card>
-                      {a.messagesByPlatform.map((item) => (
-                        <SettingsRow
-                          key={String(item.platform)}
-                          icon={item.platform === 'app' ? 'smartphone' : 'monitor'}
-                          label={platformName(item.platform)}
-                          value={String(item.count)}
-                        />
-                      ))}
-                    </SettingsGroup>
-                  ) : (
-                    <Note>No platform counts for today.</Note>
-                  )}
-                </>
-              )}
-              {a && current === 'Room usage' && <RoomActivity rooms={a.rooms} />}
-              {a && current === 'Releases' && crashes && <Releases releases={a.releases ?? []} />}
-            </>
-          )}
-          {current === 'System' && (
-            <>
-              {crashes && (
-                <SettingsGroup title='Reliability' card>
-                  <SettingsRow icon='alert-circle' label='Crash reports' onPress={reports} />
-                  {dashboard && (
-                    <SettingsRow
-                      icon='package'
-                      label='Releases'
-                      onPress={() => openPanel('Releases')}
-                    />
-                  )}
-                </SettingsGroup>
-              )}
-              {can('audit.view') && (
-                <SettingsGroup title='Administration' card>
-                  <SettingsRow
-                    icon='list'
-                    label='Audit log'
-                    detail='Account and moderation changes'
-                    onPress={() => router.push('/admin-audit')}
-                  />
-                </SettingsGroup>
-              )}
-              {can('assistant.manage') && <AssistantAccess />}
-            </>
-          )}
-        </ScrollView>
-      )}
-      {!panel && (
-        <View
-          style={[
-            styles.nav,
-            { backgroundColor: colors.card, borderColor: colors.hairline, paddingBottom: bottom },
-          ]}
-        >
-          {available.map(([name, icon]) => {
-            const active = name === current;
-            const color = active ? colors.foreground : colors.mutedForeground;
-            return (
-              <Pressable
-                key={name}
-                accessibilityRole='tab'
-                accessibilityState={{ selected: active }}
-                onPress={() => {
-                  setSelected(name);
-                  setFilter('Live');
-                }}
-                style={[styles.item, { borderTopColor: active ? colors.foreground : colors.card }]}
-              >
-                <Feather name={icon} size={19} color={color} />
-                <Text style={{ fontSize: 11, fontWeight: active ? '700' : '500', color }}>
-                  {name}
-                </Text>
-              </Pressable>
-            );
-          })}
+                )}
+                {(can('audit.view') || can('feedback.manage')) && (
+                  <SettingsGroup title='Administration' card>
+                    {can('feedback.manage') && (
+                      <SettingsRow
+                        icon='inbox'
+                        label='Feedback inbox'
+                        detail='Suggestions and problem reports'
+                        onPress={() => router.push('/admin-feedback')}
+                      />
+                    )}
+                    {can('audit.view') && (
+                      <SettingsRow
+                        icon='list'
+                        label='Audit log'
+                        detail='Account and moderation changes'
+                        onPress={() => router.push('/admin-audit')}
+                      />
+                    )}
+                  </SettingsGroup>
+                )}
+                {can('assistant.manage') && <AssistantAccess />}
+              </>
+            )}
+          </ScrollView>
+        )}
+      </BlurTargetView>
+      {showBar && (
+        <View style={[styles.nav, { bottom: offset }]}>
+          <DeckTabs
+            activeSegment={current}
+            blurTarget={blurTarget}
+            items={available.map((name) => ({
+              name,
+              label: name,
+              Icon: icons[name],
+              onPress: () => {
+                setSelected(name);
+                setFilter('Live');
+              },
+            }))}
+          />
         </View>
       )}
     </View>
@@ -373,6 +392,5 @@ export default function AdminScreen() {
 const styles = StyleSheet.create({
   root: { flex: 1 },
   body: { paddingTop: 12, gap: 14 },
-  nav: { flexDirection: 'row', borderTopWidth: StyleSheet.hairlineWidth },
-  item: { flex: 1, alignItems: 'center', paddingVertical: 10, gap: 5, borderTopWidth: 2 },
+  nav: { position: 'absolute', left: DECK_SIDE, right: DECK_SIDE, height: PILL_HEIGHT },
 });

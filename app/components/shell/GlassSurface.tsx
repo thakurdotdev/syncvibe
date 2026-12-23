@@ -26,6 +26,8 @@ function withAlpha(hex: string, alpha: number) {
 
 type GlassSurfaceProps = {
   children?: ReactNode;
+  /** A bar inside the stack must blur a sibling, never its own ancestor. */
+  blurTarget?: typeof deckBlurTarget;
   radius: number;
   style?: StyleProp<ViewStyle>;
   /** Style for the clipped inner layer (padding, flex direction). */
@@ -37,7 +39,13 @@ type GlassSurfaceProps = {
  * art, a faint sheen on the upper half and a hairline edge. Nothing here animates: callers fade or
  * move the whole surface, never the blur itself.
  */
-function GlassSurface({ children, radius, style, contentStyle }: GlassSurfaceProps) {
+function GlassSurface({
+  children,
+  radius,
+  style,
+  contentStyle,
+  blurTarget = deckBlurTarget,
+}: GlassSurfaceProps) {
   const { colors, theme } = useTheme();
   const glassOn = useDeckStore((s) => s.glass);
   const glass = GLASS_SUPPORTED && glassOn;
@@ -60,7 +68,7 @@ function GlassSurface({ children, radius, style, contentStyle }: GlassSurfacePro
         {glass ? (
           <>
             <BlurView
-              blurTarget={deckBlurTarget}
+              blurTarget={blurTarget}
               blurMethod='dimezisBlurViewSdk31Plus'
               intensity={50}
               tint={dark ? 'dark' : 'light'}

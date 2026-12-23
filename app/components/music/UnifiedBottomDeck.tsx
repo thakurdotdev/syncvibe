@@ -7,12 +7,14 @@ import {
   PlayIcon,
   RoomsIcon,
 } from '@/components/icons/NavIcons';
+import { DeckTabs } from '@/components/music/deck/DeckTabs';
 import GlassSurface from '@/components/shell/GlassSurface';
 import { Orb, type OrbBadge, type OrbKind } from '@/components/music/deck/Orb';
 import { useAppActive } from '@/hooks/useAppActive';
 import {
   CAPSULE_CLOSE,
   DECK_SIDE,
+  deckBottom,
   ORB_ART,
   PILL_HEIGHT,
   SKIP_OUT_TIMING,
@@ -20,14 +22,8 @@ import {
 } from '@/components/music/deck/constants';
 import GlowSweep from '@/components/shell/GlowSweep';
 import PressableScale from '@/components/ui/PressableScale';
-import { useTheme } from '@/context/ThemeContext';
-import {
-  BUTTON_PRESS_SCALE,
-  EASE_IN_OUT,
-  EASE_OUT,
-  ROW_PRESS_SCALE,
-  SPRING_PRESS,
-} from '@/lib/motion';
+import type { useTheme } from '@/context/ThemeContext';
+import { BUTTON_PRESS_SCALE, EASE_OUT, ROW_PRESS_SCALE, SPRING_PRESS } from '@/lib/motion';
 import { artAt, measureRect, openOrigin, orbOrigin } from '@/lib/playerMorph';
 import { EDGE_GUARD, isSkipSwipe, SWIPE_ACTIVATE, SWIPE_DIRECTION_DECIDED } from '@/lib/swipe';
 import { selectUnreadTotal, useChatStore } from '@/stores/chatStore';
@@ -51,7 +47,6 @@ import { StyleSheet, Text, useWindowDimensions, View, type LayoutChangeEvent } f
 import { CachedImage } from '@/components/ui/CachedImage';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
-  cubicBezier,
   Easing,
   FadeInLeft,
   FadeInRight,
@@ -77,30 +72,30 @@ const CARD_ART = 40;
 const CARD_ART_RADIUS = 11;
 const CARD_ART_INSET = 8;
 const CARD_RADIUS = 20;
-/** Space between the pill and the bottom inset. */
-const DECK_BOTTOM_GAP = 4;
 
-type TabIcon = typeof HomeIcon;
-
-const TAB_ITEMS: { name: string; label: string; Icon: TabIcon }[] = [
-  { name: 'home', label: 'Home', Icon: HomeIcon },
-  { name: 'group-music', label: 'Rooms', Icon: RoomsIcon },
-  { name: 'playlist', label: 'Library', Icon: LibraryIcon },
-  { name: 'chat', label: 'Messages', Icon: MessagesIcon },
+const TAB_ITEMS = [
+  { name: 'home', label: 'Home', Icon: HomeIcon, onPress: () => router.navigate('/(tabs)/home') },
+  {
+    name: 'group-music',
+    label: 'Rooms',
+    Icon: RoomsIcon,
+    onPress: () => router.navigate('/(tabs)/group-music'),
+  },
+  {
+    name: 'playlist',
+    label: 'Library',
+    Icon: LibraryIcon,
+    onPress: () => router.navigate('/(tabs)/playlist'),
+  },
+  {
+    name: 'chat',
+    label: 'Messages',
+    Icon: MessagesIcon,
+    onPress: () => router.navigate('/(tabs)/chat'),
+  },
 ];
 
 type Colors = ReturnType<typeof useTheme>['colors'];
-
-/** Blends two `#RRGGBB` colours: `amount` 0 is `from`, 1 is `to`. */
-const mixHex = (from: string, to: string, amount: number) => {
-  const a = parseInt(from.slice(1, 7), 16);
-  const b = parseInt(to.slice(1, 7), 16);
-  const channel = (shift: number) =>
-    Math.round(((a >> shift) & 255) * (1 - amount) + ((b >> shift) & 255) * amount);
-  return `#${((channel(16) << 16) | (channel(8) << 8) | channel(0)).toString(16).padStart(6, '0')}`;
-};
-/** How much of the accent tints the selected tab: a touch more on dark, where it reads softer. */
-const TAB_TINT = { light: 0.14, dark: 0.22 };
 
 /** Thin line along the card's bottom edge. Glides between the 1s ticks (transform only). */
 const MiniProgressBar = memo(function MiniProgressBar({
@@ -392,19 +387,6 @@ const easeOutCubic = (t: number) => {
 };
 const TABS_HIDE = { duration: 150, easing: EASE_OUT, reduceMotion: ReduceMotion.System } as const;
 /**
- * Switching tabs: Emil Kowalski's segmented-indicator recipe. Every tab is the same width; only the
- * pill moves (translateX, 220ms ease-in-out, because it travels across the bar), and each icon
- * cross-fades between its outline and filled form on the same clock, so it's never dark on glass
- * mid-way. A fast second tap retargets from where the pill is. Reduce Motion makes it a jump.
- */
-const TAB_MOVE = { duration: 220, easing: EASE_IN_OUT, reduceMotion: ReduceMotion.System } as const;
-const TAB_ICON_FADE = {
-  transitionProperty: 'opacity',
-  transitionDuration: 220,
-  transitionTimingFunction: cubicBezier(0.77, 0, 0.175, 1),
-} as const;
-
-/**
  * Opening the app, the deck rises into place: the tab pill (and the card) first, the orb a beat
  * later. Once per launch, even when the keyboard or another screen hides the deck.
  */
@@ -420,70 +402,6 @@ const PILL_RISE_DELAY_MS = 60;
 const ORB_RISE_DELAY_MS = 140;
 /** The ember orb catches its sweep of light once it has risen. */
 const LAUNCH_SWEEP_MS = 460;
-
-type TabButtonProps = {
-  name: string;
-  isFocused: boolean;
-  onPress: () => void;
-  label: string;
-  Icon: TabIcon;
-  colors: Colors;
-  /** The selected tab's pill: the bar's colour tinted with the accent. */
-  pillColor: string;
-  live?: boolean;
-  /** Unread count shown as a pill on the icon. */
-  badge?: number;
-  onTabLayout: (name: string, x: number, width: number) => void;
-};
-
-const TabButton = memo(function TabButton({
-  name,
-  isFocused,
-  onPress,
-  label,
-  Icon,
-  colors,
-  pillColor,
-  live,
-  badge = 0,
-  onTabLayout,
-}: TabButtonProps) {
-  return (
-    // Same width selected or not, so nothing re-lays-out when you switch: the bar's pill moves.
-    <View
-      style={styles.tab}
-      onLayout={(e: LayoutChangeEvent) =>
-        onTabLayout(name, e.nativeEvent.layout.x, e.nativeEvent.layout.width)
-      }
-    >
-      <PressableScale
-        onPress={onPress}
-        scaleTo={BUTTON_PRESS_SCALE}
-        style={styles.tabPress}
-        accessibilityRole='tab'
-        accessibilityLabel={badge > 0 ? `${label}, ${badge} unread` : label}
-        accessibilityState={{ selected: isFocused }}
-      >
-        <View style={styles.tabIcon}>
-          <Animated.View style={[TAB_ICON_FADE, { opacity: isFocused ? 0 : 1 }]}>
-            <Icon color={colors.mutedForeground} />
-          </Animated.View>
-          <Animated.View style={[styles.tabIconOn, TAB_ICON_FADE, { opacity: isFocused ? 1 : 0 }]}>
-            <Icon color={colors.primary} filled knock={pillColor} />
-          </Animated.View>
-          {live && <View style={[styles.liveDot, { backgroundColor: colors.live }]} />}
-          {badge > 0 ? (
-            <View style={[styles.badge, { backgroundColor: colors.primary }]}>
-              <Text style={[styles.badgeText, { color: colors.primaryForeground }]}>
-                {badge > 99 ? '99+' : badge}
-              </Text>
-            </View>
-          ) : null}
-        </View>
-      </PressableScale>
-    </View>
-  );
-});
 
 /** The room you're in, when you're on another tab. Tap to go back to it. */
 const RoomCardRow = memo(function RoomCardRow({ colors }: { colors: Colors }) {
@@ -761,21 +679,6 @@ export const UnifiedBottomDeck = memo(function UnifiedBottomDeck({
   // Songs that change while the app is in the background change quietly: nothing pops out, so
   // reopening the app doesn't play a queued animation.
   const appActive = useAppActive();
-  const { theme } = useTheme();
-  const tabPillColor = useMemo(
-    () => mixHex(colors.card, colors.primary, TAB_TINT[theme === 'dark' ? 'dark' : 'light']),
-    [colors.card, colors.primary, theme]
-  );
-
-  const goHome = useCallback(() => router.navigate('/(tabs)/home'), []);
-  const goGroup = useCallback(() => router.navigate('/(tabs)/group-music'), []);
-  const goPlaylist = useCallback(() => router.navigate('/(tabs)/playlist'), []);
-  const goChat = useCallback(() => router.navigate('/(tabs)/chat'), []);
-  const handlers = useMemo(
-    () => [goHome, goGroup, goPlaylist, goChat],
-    [goHome, goGroup, goPlaylist, goChat]
-  );
-
   // Catching up with your other devices shows on the orb: its ring circles, then a badge.
   const { status: syncStatus, remote } = useSyncStatus();
   useAnnounceSync(syncStatus, remote?.name);
@@ -955,46 +858,6 @@ export const UnifiedBottomDeck = memo(function UnifiedBottomDeck({
     [measureOrb]
   );
 
-  // The selected-tab pill: measured from each tab's onLayout (once, not per frame), then slid with
-  // translateX. Width follows too (absolute, no children, so it's safe) for a resize or rotation.
-  const tabLayouts = useRef<Record<string, { x: number; width: number }>>({});
-  const pillX = useSharedValue(0);
-  const pillW = useSharedValue(0);
-  const placed = useRef(false);
-  const movePill = useCallback(
-    (x: number, width: number) => {
-      if (!placed.current) {
-        pillX.set(x);
-        pillW.set(width);
-        placed.current = true;
-        return;
-      }
-      pillX.set(withTiming(x, TAB_MOVE));
-      pillW.set(withTiming(width, TAB_MOVE));
-    },
-    [pillX, pillW]
-  );
-  const activeRef = useRef(activeSegment);
-  useLayoutEffect(() => {
-    activeRef.current = activeSegment;
-  }, [activeSegment]);
-  const onTabLayout = useCallback(
-    (name: string, x: number, width: number) => {
-      tabLayouts.current[name] = { x, width };
-      if (name === activeRef.current) movePill(x, width);
-    },
-    [movePill]
-  );
-  useEffect(() => {
-    const l = tabLayouts.current[activeSegment];
-    if (l) movePill(l.x, l.width);
-  }, [activeSegment, movePill]);
-  const pillStyle = useAnimatedStyle(() => ({
-    opacity: pillW.get() > 0 ? 1 : 0,
-    transform: [{ translateX: pillX.get() }],
-    width: pillW.get(),
-  }));
-
   // Opening the app (not the deck coming back after the keyboard): it rises into place.
   const [entering] = useState(() => !deckHasEntered);
   const pillIn = useSharedValue(entering ? 0 : 1);
@@ -1042,10 +905,7 @@ export const UnifiedBottomDeck = memo(function UnifiedBottomDeck({
   }));
 
   return (
-    <View
-      pointerEvents='box-none'
-      style={[styles.deck, { bottom: Math.max(6, insets.bottom) + DECK_BOTTOM_GAP }]}
-    >
+    <View pointerEvents='box-none' style={[styles.deck, { bottom: deckBottom(insets.bottom) }]}>
       {cardKind && (
         <View ref={cardRef} collapsable={false}>
           <Animated.View style={cardRiseStyle}>
@@ -1097,31 +957,12 @@ export const UnifiedBottomDeck = memo(function UnifiedBottomDeck({
           </Animated.View>
         </View>
         <Animated.View style={[styles.pill, tabsStyle]} pointerEvents={expanded ? 'none' : 'auto'}>
-          <GlassSurface
-            radius={PILL_HEIGHT / 2}
-            style={styles.fill}
-            contentStyle={styles.pillInner}
-          >
-            <Animated.View
-              pointerEvents='none'
-              style={[styles.tabPill, { backgroundColor: tabPillColor }, pillStyle]}
-            />
-            {TAB_ITEMS.map((tab, index) => (
-              <TabButton
-                key={tab.name}
-                name={tab.name}
-                onTabLayout={onTabLayout}
-                onPress={handlers[index]}
-                label={tab.label}
-                Icon={tab.Icon}
-                isFocused={activeSegment === tab.name}
-                colors={colors}
-                pillColor={tabPillColor}
-                live={tab.name === 'group-music' && inRoom}
-                badge={tab.name === 'chat' ? unread : 0}
-              />
-            ))}
-          </GlassSurface>
+          <DeckTabs
+            activeSegment={activeSegment}
+            items={TAB_ITEMS}
+            liveTab={inRoom ? 'group-music' : undefined}
+            badges={{ chat: unread }}
+          />
         </Animated.View>
         {showSong && (
           <Capsule
@@ -1149,8 +990,8 @@ export const UnifiedBottomDeck = memo(function UnifiedBottomDeck({
 const styles = StyleSheet.create({
   deck: {
     position: 'absolute',
-    left: 12,
-    right: 12,
+    left: DECK_SIDE,
+    right: DECK_SIDE,
     gap: 8,
     zIndex: 1000,
   },
@@ -1180,31 +1021,6 @@ const styles = StyleSheet.create({
   capsuleControls: { flexDirection: 'row', alignItems: 'center' },
 
   pill: { flex: 1, height: PILL_HEIGHT, zIndex: 1 },
-  pillInner: { flexDirection: 'row', alignItems: 'center', padding: 5, gap: 2 },
-  tab: { flex: 1, height: '100%' },
-  tabIcon: { width: 26, height: 26, alignItems: 'center', justifyContent: 'center' },
-  tabIconOn: { position: 'absolute' },
-  tabPill: { position: 'absolute', left: 0, top: 5, bottom: 5, borderRadius: 999 },
-  tabPress: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  badge: {
-    position: 'absolute',
-    top: -6,
-    left: 14,
-    minWidth: 17,
-    height: 17,
-    borderRadius: 9,
-    paddingHorizontal: 4,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  badgeText: { fontSize: 10.5, fontWeight: '700', fontVariant: ['tabular-nums'] },
-  liveDot: { position: 'absolute', top: -1, right: -2, width: 7, height: 7, borderRadius: 4 },
 
   orb: { width: PILL_HEIGHT, height: PILL_HEIGHT },
   orbInner: { alignItems: 'center', justifyContent: 'center' },
