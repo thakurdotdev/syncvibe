@@ -1,3 +1,4 @@
+import { listFeedback, submitFeedback, reviewFeedback } from './services/feedback.service';
 import { getLive } from './services/live.service';
 import type { Request, Response } from 'express';
 import { getClientIp } from '@/utils/helpers';
@@ -5,6 +6,7 @@ import { AdminError } from './admin.errors';
 import { hasPermission, permissionsOf, roleOf } from './admin.permissions';
 import {
   parseBefore,
+  parseFeedback,
   parseBeforeId,
   parseProfileFields,
   parseReason,
@@ -174,4 +176,27 @@ export const getCrashDetail = handle('Couldn’t load this crash report', async 
 
 export const getLiveStats = handle('Couldn’t load live activity', async (req, res) => {
   res.json(await getLive(req.user!.userid));
+});
+
+export const postFeedback: Handler = async (req, res) => {
+  try {
+    await submitFeedback(parseFeedback(req.body));
+    res.sendStatus(201);
+  } catch (error) {
+    // Database exceptions can include the submitted text.
+    if (error instanceof AdminError) res.status(400).json({ message: error.message });
+    else res.status(500).json({ message: 'Couldn’t send feedback' });
+  }
+};
+
+export const getFeedback = handle('Couldn’t load feedback', async (req, res) => {
+  res.json(await listFeedback(req.query.reviewed === 'true', parseBeforeId(req.query.before)));
+});
+
+export const patchFeedback = handle('Couldn’t update feedback', async (req, res) => {
+  const id = parseBeforeId(req.params.id);
+  if (!id || typeof req.body?.reviewed !== 'boolean')
+    throw new AdminError('Invalid feedback update');
+  await reviewFeedback(id, req.body.reviewed);
+  res.sendStatus(204);
 });

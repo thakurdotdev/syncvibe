@@ -1,8 +1,12 @@
+import { rateLimit } from 'express-rate-limit';
 import { Router } from 'express';
 import { authMiddleware } from '@/middleware/auth.middleware';
 import { requirePermission } from '@/middleware/admin.middleware';
 import {
   deleteSession,
+  getFeedback,
+  postFeedback,
+  patchFeedback,
   deleteSessions,
   deleteUser,
   getActivity,
@@ -98,4 +102,28 @@ adminRouter.get(
   authMiddleware,
   requirePermission('app.crashes'),
   getCrashDetail
+);
+
+adminRouter.post(
+  '/app/feedback',
+  authMiddleware,
+  rateLimit({
+    windowMs: 600000,
+    limit: 5,
+    keyGenerator: (req) => String(req.user!.userid),
+    message: { message: 'Please wait before sending more feedback.' },
+  }),
+  postFeedback
+);
+adminRouter.get(
+  '/admin/feedback',
+  authMiddleware,
+  requirePermission('feedback.manage'),
+  getFeedback
+);
+adminRouter.patch(
+  '/admin/feedback/:id',
+  authMiddleware,
+  requirePermission('feedback.manage'),
+  patchFeedback
 );
