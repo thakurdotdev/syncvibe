@@ -1,4 +1,5 @@
 import { closeSpelling } from './spelling.logic';
+import { LANGUAGES } from '../../music/services/taste.logic';
 import { MOODS } from '../../music/services/moods';
 import {
   themeSelection,
@@ -120,6 +121,9 @@ export async function tryAlbum<T>(
   if (songs.length) return { filters: album, songs };
 }
 
+const leadingLanguage = new RegExp('^(' + LANGUAGES.join('|') + ') ', 'i');
+const inLanguage = new RegExp(' in (' + LANGUAGES.join('|') + ')(?= by | from |$)', 'i');
+
 // A short standalone name is only a candidate. The catalog must confirm it before playback.
 // Keep references, commands and compound requests with the conversational planner.
 export function trackRequest(text: string) {
@@ -148,10 +152,13 @@ export function trackRequest(text: string) {
     )
   )
     return null;
-  const source = query.match(/^(.+?) from (?:(?:the )?(?:movie|film|album|soundtrack) )?(.+)$/i);
-  const credit = query.match(/^(.+?) by (.+)$/i);
-  const possessive = query.match(/^(.+?) (?:ka|ki|wala|वाला|का|की) (.+)$/iu);
-  let title = query,
+  // Only peel qualifiers off named tracks. Leave language-only and mood requests to the planner.
+  const suffix = query.match(inLanguage);
+  const named = suffix ? query.replace(inLanguage, '') : query;
+  const source = named.match(/^(.+?) from (?:(?:the )?(?:movie|film|album|soundtrack) )?(.+)$/i);
+  const credit = named.match(/^(.+?) by (.+)$/i);
+  const possessive = named.match(/^(.+?) (?:ka|ki|wala|वाला|का|की) (.+)$/iu);
+  let title = named,
     album: string | undefined,
     artist: string | undefined;
   if (source) {
@@ -172,6 +179,11 @@ export function trackRequest(text: string) {
       if (!artist) album = possessive[1];
     }
   }
+  const prefix = title.match(leadingLanguage);
+  if (prefix && suffix && prefix[1]!.toLowerCase() !== suffix[1]!.toLowerCase()) return null;
+  const language = (prefix ?? suffix)?.[1]?.toLowerCase();
+  if (prefix) title = title.slice(prefix[0].length);
+  if (language && /^(?:mein|me|में|only|please)$/iu.test(title)) return null;
   if (
     /\b(?:from|by|album|movie|soundtrack|film)\b/i.test(title) ||
     /^(?:a|the|some|song|track|gaana|gana)$/i.test(title)
@@ -188,6 +200,7 @@ export function trackRequest(text: string) {
     return null;
   const filters = validateSelection({
     title,
+    language,
     album,
     artists: artist ? [artistName(artist)] : [],
     limit: 1,
@@ -197,7 +210,8 @@ export function trackRequest(text: string) {
     possessive && !artist && !album
       ? validateSelection({
           title: possessive[2],
-          album: possessive[1],
+          album: possessive[1]!.replace(leadingLanguage, ''),
+          language,
           artists: [],
           limit: 1,
         })
@@ -226,7 +240,14 @@ export async function resolveMusic<T>(
 ) {
   if (text.length > 300 || privateRequest(text)) return null;
   const track = trackRequest(text);
-  if (track && (track.bare || track.filters.album || track.albumHint || !readRequest(text)))
+  if (
+    track &&
+    (track.bare ||
+      track.filters.language ||
+      track.filters.album ||
+      track.albumHint ||
+      !readRequest(text))
+  )
     return resolveTrack(track, select);
   const themed = themeSelection(text);
   if (themed) {

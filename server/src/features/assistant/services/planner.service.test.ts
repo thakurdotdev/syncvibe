@@ -1,6 +1,7 @@
 import { it, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { planMusic } from './planner.service';
+import { resolveMusic, trackRequest } from './resolve.logic';
 
 function provider(t: TestContext, ...plans: unknown[]) {
   const previous = process.env.GROQ_API_KEY;
@@ -170,4 +171,39 @@ it('uses the same title and soundtrack constraints in music-only mode without a 
     assert.deepEqual(result?.songs, ['recording']);
   }
   assert.equal(requests.length, 0);
+});
+
+it('keeps language separate from track titles, credits and albums across local routes', async (t) => {
+  const calls = provider(t);
+  for (const route of [planMusic, resolveMusic]) {
+    for (const [text, language, artist, album] of [
+      ['Play Echo in Tamil', 'tamil', false, false],
+      ['Play Tamil Echo', 'tamil', false, false],
+      ['Echo in Tamil', 'tamil', false, false],
+      ['Play Hindi Echo from the album North', 'hindi', false, true],
+      ['Play Echo by Alice in Tamil', 'tamil', true, false],
+      ['Echo in English by Alice from North', 'english', true, true],
+      ['Play हिंदी Echo from North by Alice', 'hindi', true, true],
+      ['Play Echo by Alice from North in Punjabi', 'punjabi', true, true],
+    ] as const) {
+      const result = await route(text, async (filters) => {
+        assert.equal(filters.title, 'Echo');
+        assert.equal(filters.language, language);
+        assert.deepEqual(filters.artists, artist ? ['Alice'] : []);
+        assert.equal(filters.album, album ? 'North' : undefined);
+        return ['match'];
+      });
+      assert.deepEqual(result?.songs, ['match']);
+    }
+  }
+  assert.equal(calls.length, 0);
+});
+
+it('leaves language collections and conflicting qualifiers out of the named-track shortcut', () => {
+  assert.equal(trackRequest('Play Hindi songs by Alice'), null);
+  assert.equal(trackRequest('Play romantic in Hindi'), null);
+  assert.equal(trackRequest('Play Tamil'), null);
+  assert.equal(trackRequest('Play Hindi Echo in Tamil'), null);
+  assert.equal(trackRequest('Play Hindi Echo by Alice in Tamil'), null);
+  assert.equal(trackRequest('Play Echo from Hindi Medium')?.filters.album, 'Hindi Medium');
 });

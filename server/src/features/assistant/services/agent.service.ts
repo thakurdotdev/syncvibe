@@ -340,7 +340,11 @@ export async function assistantPlan(
   const track = !constraints && interactive ? trackRequest(text) : null;
   // Resolve unambiguous track requests before a model can broaden them into collections.
   if (track) {
-    const qualified = track.albumHint || track.filters.album || track.filters.artists.length;
+    const qualified =
+      track.albumHint ||
+      track.filters.language ||
+      track.filters.album ||
+      track.filters.artists.length;
     const { filters, songs } = await resolveTrack(
       track,
       qualified || track.bare ? select : fallbackSelect
