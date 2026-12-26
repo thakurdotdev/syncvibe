@@ -8,7 +8,7 @@ import useApi from '@/utils/hooks/useApi';
 import { useQuery } from '@tanstack/react-query';
 import { router, useIsFocused } from 'expo-router';
 import { useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 export function useLive(enabled = true) {
   const { user } = useUser();
@@ -127,7 +127,7 @@ export function LivePanel({
 }) {
   const { colors } = useTheme();
   if (query.isError) return <Note>{query.error.message}. Pull down to retry.</Note>;
-  if (!query.data) return <ActivityIndicator color={colors.primary} />;
+  if (!query.data) return null;
   const { people } = query.data;
   const rooms =
     panel === 'Shared rooms'

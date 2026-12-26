@@ -2,6 +2,10 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   artistWeights,
+  discoveryScore,
+  homeListens,
+  homeDiscovery,
+  routineSongs,
   dropKnownTitles,
   engagement,
   fuseRelated,
@@ -236,5 +240,124 @@ describe('artistWeights', () => {
     assert.equal(weights.get('arijit singh'), 1);
     assert.ok((weights.get('kk') ?? 0) < 1);
     assert.equal(weights.has('skipped'), false);
+  });
+});
+
+describe('Picked for you', () => {
+  it('ignores starts, brief samples and frequent skips but keeps likes and substantial listens', () => {
+    const signals = [
+      { ...listen({ songId: 'opened' }), totalPlayTime: 0 },
+      { ...listen({ songId: 'sample', playedCount: 5 }), totalPlayTime: 8 },
+      { ...listen({ songId: 'skipped', playedCount: 5, skipCount: 3 }), totalPlayTime: 120 },
+      { ...listen({ songId: 'liked', liked: true, playedCount: 0 }), totalPlayTime: 0 },
+      { ...listen({ songId: 'short', completionRate: 92 }), totalPlayTime: 23 },
+      { ...listen({ songId: 'replayed', playedCount: 10 }), totalPlayTime: 88 },
+      { ...listen({ songId: 'legacy', playedCount: 4 }), totalPlayTime: null },
+    ];
+    assert.deepEqual(
+      homeListens(signals).map((x) => [x.songId, x.playedCount]),
+      [
+        ['liked', 0],
+        ['short', 1],
+        ['replayed', 2],
+        ['legacy', 4],
+      ]
+    );
+  });
+
+  it('requires another signal for distant neighbours and rewards familiar artists', () => {
+    const items = fuseRelated(
+      [
+        { songId: 'one', weight: 1 },
+        { songId: 'two', weight: 1 },
+      ],
+      new Map([
+        ['one', ['a', 'b', 'c', 'd', 'd', 'shared']],
+        ['two', ['e', 'f', 'g', 'shared']],
+      ]),
+      new Set()
+    );
+    const distant = items.find((x) => x.songId === 'd')!;
+    const shared = items.find((x) => x.songId === 'shared')!;
+    assert.equal(discoveryScore(distant, 0, false), 0);
+    assert.ok(discoveryScore(shared, 0, false) > 0);
+    assert.ok(discoveryScore(distant, 1, false) > distant.score);
+    assert.ok(discoveryScore(distant, 0, true) > distant.score);
+  });
+
+  it('keeps a single seed from filling three of the five visible slots', () => {
+    const fromOne = Array.from({ length: 10 }, (_, i) => pick('a' + i, { source: 'one' }));
+    const others = ['two', 'three', 'four', 'five'].map((source) =>
+      pick(source, { source, score: 0.8 })
+    );
+    for (let day = 0; day < 30; day++) {
+      const visible = pickForDay([...fromOne, ...others], 12, String(day)).slice(0, 5);
+      assert.equal(new Set(visible.map((x) => x.source)).size, 5);
+      assert.equal(pickForDay(fromOne, 12, String(day)).length, 2);
+    }
+  });
+
+  it('keeps a strong result ahead of a noticeably weaker one across daily rotation', () => {
+    for (let day = 0; day < 60; day++)
+      assert.equal(
+        pickForDay([pick('strong'), pick('weaker', { score: 0.8 })], 5, String(day))[0]?.songId,
+        'strong'
+      );
+  });
+});
+
+describe('home discovery', () => {
+  it('recognizes repeated clock windows across midnight, not a binge or scattered days', () => {
+    const events = (songId: string, hours: number[]) =>
+      hours.map((hour, i) => ({ songId, startedAt: new Date(Date.UTC(2026, 9, 1 + i, hour)) }));
+    assert.deepEqual(
+      [
+        ...routineSongs([
+          ...events('regular', [23, 24, 23, 24, 12]),
+          ...events('varied', [1, 5, 9, 13, 17]),
+          ...events('sparse', [7, 7, 7]),
+          ...Array(20).fill({ songId: 'loop', startedAt: NOW }),
+        ]),
+      ],
+      ['regular']
+    );
+  });
+  it('keeps routine plays for favourites while reducing discovery influence, except for likes', () => {
+    const repeated = listen({ playedCount: 80, completionRate: 100, lastPlayedAt: daysAgo(15) });
+    const other = listen({
+      songId: 'b',
+      name: 'Other',
+      completionRate: 100,
+      lastPlayedAt: daysAgo(15),
+    });
+    const rank = (a: Listen) => homeDiscovery([a, other], NOW, new Map(), new Set(['a'])).seeds;
+    assert.equal(rank(repeated)[0]?.songId, 'b');
+    assert.equal(rank({ ...repeated, liked: true })[0]?.songId, 'a');
+    assert.equal(pickFavourites([repeated, other], NOW)[0]?.songId, 'a');
+  });
+  it('rewards distinct songs across artists in a mood over unlimited repeats of one song', () => {
+    const loop = listen({ playedCount: 1000, completionRate: 100 });
+    const tracks = Array.from({ length: 20 }, (_, i) =>
+      listen({
+        songId: String(i),
+        name: 'Title ' + i,
+        artist: 'Artist ' + i,
+        completionRate: 100,
+        playedCount: 2,
+      })
+    );
+    const moods = new Map(tracks.map((t) => [t.songId, 'shared']));
+    const { seeds, weights } = homeDiscovery([loop, ...tracks], NOW, moods, new Set());
+    assert.ok(!seeds.some((s) => s.songId === 'a'));
+    assert.equal(weights.size, 0);
+  });
+  it('requires different titles for artist affinity and ignores routine-only evidence', () => {
+    const a = listen({ playedCount: 100 });
+    const b = listen({ songId: 'b', name: 'Second' });
+    const affinity = (tracks: Listen[], routine: string[] = []) =>
+      homeDiscovery(tracks, NOW, new Map(), new Set(routine)).weights.size;
+    assert.equal(affinity([a, { ...a, songId: 'copy' }]), 0);
+    assert.equal(affinity([a, b], ['a']), 0);
+    assert.equal(affinity([a, b]), 1);
   });
 });

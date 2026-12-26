@@ -146,7 +146,7 @@ const hindiWords: Record<string, string> = {
   पार्टी: 'party',
 };
 
-function normalize(text: string) {
+export function normalizeMusicText(text: string) {
   return text
     .normalize('NFKC')
     .replace(/[०-९]/g, (d) => String(d.charCodeAt(0) - 0x966))
@@ -160,7 +160,7 @@ function normalize(text: string) {
 
 // Interpret actions and hard constraints before any provider call. Playlist names and history windows stay local.
 export function readRequest(command: string, planning = false): RequestDetails | null {
-  let text = normalize(command)
+  let text = normalizeMusicText(command)
     .replace(/^(?:please |can you |could you )+/i, '')
     .replace(/ please$/i, '');
   if (

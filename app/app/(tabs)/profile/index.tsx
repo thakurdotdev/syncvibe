@@ -19,6 +19,7 @@ import { CURRENT_APP_VERSION, useAppUpdateStore } from '@/stores/appUpdateStore'
 import type { ThemeChoice } from '@/theme/color';
 import Feather from '@expo/vector-icons/Feather';
 import Ionicons from '@expo/vector-icons/Ionicons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, type Href } from 'expo-router';
 import { memo, useCallback, useEffect, useState } from 'react';
@@ -126,7 +127,11 @@ export default function ProfileScreen() {
       title='Profile'
       scrollY={scrollY}
       onTitlePress={scrollToTop}
-      action={{ icon: 'pencil', label: 'Edit profile', onPress: openEdit }}
+      action={{
+        icon: <MaterialCommunityIcons name='account-edit' size={22} color={colors.foreground} />,
+        label: 'Edit profile',
+        onPress: openEdit,
+      }}
     />
   );
 

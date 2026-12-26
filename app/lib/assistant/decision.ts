@@ -92,11 +92,11 @@ export function decide(input: InputQuality, action: Action): Decision {
   }
   if (action.kind === 'draft' && (input === 'weak' || input === 'conflict'))
     return { mode: 'review', reason: 'unverified-speech' };
-  if (
-    (input === 'weak' || input === 'conflict') &&
-    !(action.kind === 'music' && action.playbackOnly)
-  )
+  if (input === 'weak' || input === 'conflict') {
+    if (action.kind === 'music' && action.playbackOnly)
+      return { mode: 'review', reason: 'unverified-speech' };
     return { mode: 'clarify', reason: input };
+  }
   switch (action.kind) {
     case 'quickMessage':
       if (input !== 'strong') return { mode: 'review', reason: 'unverified-speech' };

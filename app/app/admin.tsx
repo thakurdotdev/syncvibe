@@ -107,6 +107,11 @@ export default function AdminScreen() {
   if (!any) return <Redirect href='/(tabs)/profile' />;
   const data = stats.data,
     a = data?.analytics;
+  const waitingForContent =
+    !refreshing &&
+    !(showLive && live.data) &&
+    !(showStats && data) &&
+    ((showLive && live.isPending) || (showStats && stats.isPending));
   const playMetrics = data
     ? [
         {
@@ -162,6 +167,7 @@ export default function AdminScreen() {
                 size='sm'
               />
             )}
+            {waitingForContent && <ActivityIndicator color={colors.primary} />}
             {showLive && (
               <LivePanel
                 query={live}
@@ -172,11 +178,7 @@ export default function AdminScreen() {
             {showStats && (
               <>
                 {ranged && <RangePicker range={range} onChange={setRange} />}
-                {stats.isPending ? (
-                  <ActivityIndicator color={colors.primary} />
-                ) : stats.isError ? (
-                  <Note>{stats.error.message}. Pull down to retry.</Note>
-                ) : null}
+                {stats.isError ? <Note>{stats.error.message}. Pull down to retry.</Note> : null}
                 {data && overview && (
                   <>
                     <Heading

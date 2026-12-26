@@ -35,3 +35,23 @@ it('excludes weak recognitions, changed artists, other commands and private deta
   ])
     assert.deepEqual(titleAlternatives([{ text }, second]), []);
 });
+
+it('keeps spelling evidence for implicit and soundtrack titles without sending changed sources', () => {
+  for (const prefix of ['', 'Play ']) {
+    const first = { text: prefix + 'Fase One from Transit' };
+    assert.deepEqual(titleAlternatives([first, { text: prefix + 'Phase One from Transit' }]), [
+      'phase one',
+    ]);
+    assert.deepEqual(titleAlternatives([first, { text: prefix + 'Phase One from Transit 2' }]), []);
+  }
+  assert.deepEqual(titleAlternatives([{ text: 'Chana Meriya' }, { text: 'Channa Mereya' }]), [
+    'channa mereya',
+  ]);
+});
+
+it('keeps different titles with matching initials in conflict', () => {
+  assert.deepEqual(
+    titleAlternatives([{ text: 'Play Blue Rain' }, { text: 'Play Black Road' }]),
+    []
+  );
+});

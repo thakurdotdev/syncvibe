@@ -1,5 +1,6 @@
 import type { Request, Response } from 'express';
 import { Op, QueryTypes } from 'sequelize';
+import { queueUserForRecalc } from './services/recommendation.service';
 import { Song } from '@/models/index';
 import sequelize from '@/utils/sequelize';
 import {
@@ -106,6 +107,8 @@ export const recordPlayEvents = async (req: Request, res: Response): Promise<voi
       if (await saveEvent(userId, song.id, durationMs, event)) saved += 1;
     }
 
+    // Starts are recorded separately. Recalculate once completion and skip evidence arrives.
+    if (saved) queueUserForRecalc(userId);
     res.json({ success: true, data: { received: rawEvents.length, saved } });
   } catch (error) {
     console.error('Error recording play events:', error);

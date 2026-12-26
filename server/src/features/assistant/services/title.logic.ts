@@ -43,13 +43,12 @@ export function rankTitles<T>(
     if (full === wanted) return [{ song, rank: 0 }];
     if (base === wanted) return [{ song, rank: 1 }];
     if (!near(wanted, base)) {
-      // Wider spelling candidates require positive AI selection. They never
+      // Wider spellings need corroboration from speech or the ranker. They never
       // qualify for the offline fallback on edit distance alone.
       if (
         includeAmbiguous &&
-        wanted.length >= 8 &&
-        wanted[0] === base[0] &&
-        closeSpelling(wanted, base)
+        ((wanted.length >= 8 && wanted[0] === base[0] && closeSpelling(wanted, base)) ||
+          (wanted.length >= 6 && wanted.replace(/\bph/g, 'f') === base.replace(/\bph/g, 'f')))
       )
         return [{ song, rank: 4 }];
       return [];

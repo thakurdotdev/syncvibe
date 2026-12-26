@@ -1,5 +1,9 @@
+import { AmbiguousTrack, type MusicMatch } from './resolve.logic';
+import { rankTitles, words } from './title.logic';
 import { measure } from './timing';
-import { QueryTypes, type Transaction } from 'sequelize';
+import Song from '@/models/music/song.model';
+import { numberedAlbum, primaryCredits, soundtrackAlias } from './recording.logic';
+import { Op, QueryTypes, type Transaction } from 'sequelize';
 import sequelize from '@/utils/sequelize';
 import { currentThemes } from '../../music/services/themes.service';
 import { getDislikes } from '../../music/services/dislike.service';
@@ -67,7 +71,7 @@ export function musicSelector(
   };
   return async (
     filters: CatalogSelection,
-    match?: 'exactArtist',
+    match?: MusicMatch,
     hints: string[] = [],
     requireEveryArtist = false
   ) => {
@@ -137,7 +141,8 @@ export async function selectRoutine(userId: number, input: unknown) {
 async function readCatalog(
   userId: number | null,
   filters: CatalogSelection,
-  match?: 'exactArtist'
+  match?: MusicMatch,
+  alternatives: readonly string[] = []
 ) {
   const mood = filters.mood && moodByKey(filters.mood);
   // Apply catalog constraints before the popularity cutoff.
@@ -170,7 +175,14 @@ async function readCatalog(
       ) a WHERE a->>'name' ILIKE ANY(ARRAY[:artists])
     ))`);
   }
-  if (filters.album) conditions.push('lower(s."albumName") = lower(:album)');
+  // Keep full soundtrack requests exact. For a track, allow a release subtitle
+  // only at a word boundary, then compare the normalized album names below.
+  if (filters.album)
+    conditions.push(
+      filters.title
+        ? `starts_with(lower(s."albumName"), lower(:album))`
+        : 'lower(s."albumName") = lower(:album)'
+    );
   if (filters.likedOnly)
     conditions.push(
       'EXISTS (SELECT 1 FROM song_likes l WHERE l.song_ref_id = s.id AND l.user_id = :userId)'
@@ -181,15 +193,20 @@ async function readCatalog(
     if (filters.excludeThemes) conditions.push('NOT (m.themes && ARRAY[:excluded]::text[])');
   }
   const title = filters.title && catalogMatch('title');
-  if (title) conditions.push(title.predicate);
+  if (title)
+    conditions.push(
+      alternatives.length
+        ? `(${title.predicate} OR s.name % ANY(ARRAY[:alternatives]))`
+        : title.predicate
+    );
   if (mood) conditions.push(mood.key === 'devotional' ? devotionalMatch : editorialMatch);
   const themeScore = filters.themes
     ? '(SELECT count(*)::int FROM unnest(m.themes) AS t(key) WHERE t.key IN (:themes))'
     : '0';
   const read = (transaction?: Transaction) =>
-    sequelize.query<{ songData: SongData; relevance: number }>(
+    sequelize.query<{ songData: SongData; relevance: number; albumName: string | null }>(
       `
-      SELECT s."songData", ${themeScore} AS relevance FROM songs s ${filters.themes ? currentThemes : ''} WHERE ${conditions.join(' AND ')}
+      SELECT s."songData", s."albumName", ${themeScore} AS relevance FROM songs s ${filters.themes ? currentThemes : ''} WHERE ${conditions.join(' AND ')}
       ORDER BY relevance DESC, ${title ? title.score + ' DESC,' : ''}
       CASE WHEN s."songData"->>'play_count' ~ '^[0-9]+$' THEN (s."songData"->>'play_count')::bigint ELSE 0 END DESC, s.id
       LIMIT 300`,
@@ -207,9 +224,13 @@ async function readCatalog(
               ? filters.artists
               : filters.artists.map((name) => '%' + name + '%'),
           userId,
-          album: filters.album,
+          album:
+            filters.title && filters.album
+              ? (numberedAlbum(filters.album)?.base ?? filters.album)
+              : filters.album,
           language: filters.language,
           title: filters.title,
+          alternatives,
           pattern: mood ? mood.pattern : null,
           devotionalTitle,
         },
@@ -248,7 +269,7 @@ export async function roomCatalog() {
 export async function selectMusic(
   userId: number,
   filters: CatalogSelection,
-  match?: 'exactArtist',
+  match?: MusicMatch,
   getProfile = () => loadProfile(userId),
   rank?: Rank,
   alternatives: readonly string[] = []
@@ -281,7 +302,10 @@ export async function selectMusic(
     const moods = await songMoods(songs.map((song) => String(song.id)));
     return listeningMix(songs, moods, weights, filters.limit, !!filters.mostPlayed);
   }
-  const [rows, profile] = await Promise.all([readCatalog(userId, filters, match), getProfile()]);
+  const [rows, profile] = await Promise.all([
+    readCatalog(userId, filters, match, alternatives),
+    getProfile(),
+  ]);
   const cutoff = Date.now() - (filters.excludeRecentDays ?? 3) * 86400000;
   const recent = new Set(
     profile.listens
@@ -347,6 +371,85 @@ export async function selectMusic(
     return true;
   });
   if (filters.title) {
+    const name = (song: SongData) => String(song.name ?? song.title ?? '');
+    let title = filters.title;
+    let source = filters.album;
+    // A recognizer can omit "from". Require both halves to occur together on a
+    // catalog row, and never split a title that already matches in full.
+    if (
+      !source &&
+      !filters.artists.length &&
+      (match === 'exactTitle' || match === 'namedTrack') &&
+      !rankTitles(title, eligible, name).length
+    ) {
+      const phrase = words(title);
+      const allowed = new Set(eligible);
+      const splits = new Map<string, string>();
+      for (const row of rows) {
+        if (!allowed.has(row.songData)) continue;
+        const prefix = words(name(row.songData));
+        if (!phrase.startsWith(prefix + ' ')) continue;
+        const suffix = phrase.slice(prefix.length + 1);
+        const release = words(row.albumName ?? '');
+        if (suffix.length >= 3 && (release === suffix || release.startsWith(suffix + ' ')))
+          splits.set(prefix, suffix);
+      }
+      if (splits.size === 1) [title, source] = [...splits][0]!;
+    }
+    let candidates = eligible;
+    if (source) {
+      const album = words(source);
+      const releases = new Map(rows.map((row) => [row.songData, words(row.albumName ?? '')]));
+      const part = numberedAlbum(source);
+      const related = eligible.filter((song) => releases.get(song)?.startsWith(album + ' '));
+      const exact = eligible.filter((song) => releases.get(song) === album);
+      if (
+        part &&
+        ![...releases.values()].some((value) => value === album || value.startsWith(album + ' '))
+      ) {
+        const base = words(part.base);
+        const possible = eligible.filter((song) => releases.get(song)?.startsWith(base + ' '));
+        const numbered = possible.filter((song) => {
+          const release = numberedAlbum(releases.get(song)!);
+          return release && words(release.base) === base && release.number === part.number;
+        });
+        if (numbered.length) related.push(...numbered);
+        else if (rankTitles(title, possible, name).some((item) => item.rank <= 1)) {
+          const family = await Song.findAll({
+            attributes: [
+              'albumName',
+              'name',
+              [sequelize.literal(`"songData"->>'release_date'`), 'date'],
+            ],
+            where: { albumName: { [Op.iLike]: part.base + '%' } },
+            limit: 501,
+            raw: true,
+          });
+          const alias =
+            family.length <= 500 &&
+            soundtrackAlias(
+              part,
+              family.map((row) => ({
+                albumName: row.albumName,
+                name: row.name,
+                date: 'date' in row && typeof row.date === 'string' ? row.date : null,
+              }))
+            );
+          if (alias) related.push(...possible.filter((song) => releases.get(song) === alias));
+        }
+      }
+      candidates = rankTitles(title, exact, name).some((item) => item.rank <= 1)
+        ? exact
+        : related.concat(exact);
+    }
+    if (match === 'exactTitle') {
+      candidates = rankTitles(title, candidates, name, true)
+        .filter(
+          (item) =>
+            item.rank <= 1 || alternatives.some((alt) => words(alt) === words(name(item.song)))
+        )
+        .map((item) => item.song);
+    }
     const preference = new Map(
       profile.listens
         .filter(
@@ -354,16 +457,31 @@ export async function selectMusic(
         )
         .map((item) => [item.songId, engagement(item)])
     );
-    return (
-      await chooseTitle(
-        filters.title,
-        eligible,
-        rank,
-        preference,
-        filters.artists.length > 0,
-        alternatives
-      )
-    ).slice(0, filters.limit);
+    const weights = artistWeights(profile.listens, new Date());
+    const favorites = new Set(profile.taste?.artists.map((a) => String(a.id)));
+    const chosen = await chooseTitle(
+      title,
+      candidates,
+      rank,
+      preference,
+      filters.artists.length > 0,
+      alternatives,
+      (song) =>
+        Math.max(
+          0,
+          ...primaryCredits(song).map((artist) =>
+            favorites.has(String(artist.id)) ? 1 : (weights.get(normalize(artist.name)) ?? 0)
+          )
+        )
+    );
+    // A tie must end a direct title lookup, even if the planner could guess another intent.
+    if (
+      !chosen.length &&
+      (match === 'exactTitle' || match === 'namedTrack') &&
+      rankTitles(title, candidates, name, true).length > 1
+    )
+      throw new AmbiguousTrack();
+    return chosen.slice(0, filters.limit);
   }
   return eligible.slice(0, filters.limit);
 }

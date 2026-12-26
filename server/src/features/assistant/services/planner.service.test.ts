@@ -152,3 +152,22 @@ it('keeps the artist separate from the album in either order and rejects swapped
   assert.equal(result?.filters.title, 'Tum Hi Ho');
   assert.equal(await planMusic(text, async () => assert.fail()), null);
 });
+
+it('uses the same title and soundtrack constraints in music-only mode without a provider', async (t) => {
+  const requests = provider(t);
+  for (const text of [
+    'Paper Planes',
+    'Play Paper Planes from the film Night Sky',
+    'Night Sky ka Paper Planes',
+  ]) {
+    const result = await planMusic(text, async (filters, match) => {
+      if (filters.title === 'Night Sky ka Paper Planes') return [];
+      assert.equal(filters.title, 'Paper Planes');
+      if (text === 'Paper Planes') assert.equal(match, 'exactTitle');
+      else assert.equal(filters.album, 'Night Sky');
+      return ['recording'];
+    });
+    assert.deepEqual(result?.songs, ['recording']);
+  }
+  assert.equal(requests.length, 0);
+});

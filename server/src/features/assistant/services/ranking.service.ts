@@ -1,3 +1,4 @@
+import { preferredRecording } from './recording.logic';
 import { interleave } from './mix.logic';
 import { factsOf } from '../../music/services/lyrics.logic';
 import { cleanTitle } from '../../music/services/play-next.scoring';
@@ -120,7 +121,8 @@ export async function chooseTitle(
   rank?: Rank,
   preference?: ReadonlyMap<string, number>,
   performerVerified = false,
-  alternatives: readonly string[] = []
+  alternatives: readonly string[] = [],
+  affinity: (song: Song) => number = () => 0
 ) {
   const matches = rankTitles(title, songs, nameOf, true);
   const exact = matches.filter((match) => match.rank === 0);
@@ -140,9 +142,15 @@ export async function chooseTitle(
     tied.sort((a, b) => score(b) - score(a));
     if (tied.length > 1 && score(tied[0]!) > score(tied[1]!)) return [tied[0]!.song];
   }
-  // Multiple releases may share the verified singer and exact title. Keep catalog
-  // order when the listener has no preference, even if the ranker would abstain.
-  if (performerVerified && exact.length) return [exact[0]!.song];
+  const best = matches.filter((item) => item.rank === matches[0]?.rank);
+  if (best.length > 1 && best[0]!.rank <= 1) {
+    const preferred = preferredRecording(
+      best.map((item) => item.song),
+      affinity
+    );
+    if (preferred) return [preferred];
+    return performerVerified && exact.length ? [exact[0]!.song] : [];
+  }
   const pool = (exact.length ? exact : matches).map((match) => match.song);
   if (rank && pool.length) {
     const chosen = await rank(pool, { title });

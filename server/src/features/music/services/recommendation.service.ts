@@ -1,9 +1,10 @@
 import { Op } from 'sequelize';
-import { HistorySong, Song } from '@/models/index';
+import { HistorySong, PlayEvent, Song } from '@/models/index';
+import { songMoods } from './mood.service';
 import { cache } from '@/utils/redis';
 import { withoutBlockedArtists } from './artist-block.logic';
 import { getRelatedSongIds } from './play-next.service';
-import { cleanTitle } from './play-next.scoring';
+import { cleanTitle, normalize } from './play-next.scoring';
 import {
   artistOf,
   languagesOf,
@@ -13,11 +14,14 @@ import {
   type ListenerProfile,
 } from './listener.service';
 import {
+  homeDiscovery,
+  routineSongs,
+  discoveryScore,
+  homeListens,
   dropKnownTitles,
   fuseRelated,
   pickFavourites,
   pickForDay,
-  pickSeeds,
   toUnitScores,
   type Fused,
   type Pick,
@@ -30,6 +34,8 @@ const CACHE_TTL_SECONDS = 6 * 60 * 60;
 /** Fetched before other versions of heard songs are dropped, so it is larger than the pool. */
 const NEW_SONGS_FETCHED = 150;
 const NEW_SONGS_IN_POOL = 60;
+/** A hand-picked artist starts just above a single top related result (1/15). */
+const CHOSEN_ARTIST_SCORE = 0.08;
 const FAVOURITES_IN_POOL = 20;
 /** Below this many songs, the artists someone picked say more than their plays do. */
 const FEW_LISTENS = 8;
@@ -39,7 +45,7 @@ const pendingUsers = new Set<number>();
 const building = new Map<number, Promise<Pick<SongData>[]>>();
 const invalidationHooks = new Set<(userId: number) => Promise<void>>();
 
-const poolKey = (userId: number): string => `recs:${userId}:mix2`;
+const poolKey = (userId: number): string => `recs:${userId}:mix4`;
 
 type WithSinger<T> = T & { singer: string | null };
 
@@ -71,13 +77,7 @@ export const loadPicks = async (
 };
 
 /** What led to a recommendation, in the words shown under it. */
-export const reasonFor = (
-  seedId: string,
-  profile: ListenerProfile,
-  artistSeeds: Map<string, string>
-): string | undefined => {
-  const artist = artistSeeds.get(seedId);
-  if (artist) return `Because you like ${artist}`;
+export const reasonFor = (seedId: string, profile: ListenerProfile): string | undefined => {
   const listen = profile.listens.find((item) => item.songId === seedId);
   if (!listen?.name) return undefined;
   return listen.liked ? `Because you liked ${listen.name}` : `Because you played ${listen.name}`;
@@ -86,8 +86,7 @@ export const reasonFor = (
 /** The seeds' related songs, fused, with the listener's unheard songs only and reasons attached. */
 export const relatedTo = async (
   seeds: Seed[],
-  profile: ListenerProfile,
-  artistSeeds = new Map<string, string>()
+  profile: ListenerProfile
 ): Promise<Array<Fused & { reason?: string }>> => {
   const relatedBySeed = new Map<string, string[]>();
   // One at a time: a seed that isn't cached yet costs several catalog searches.
@@ -96,36 +95,8 @@ export const relatedTo = async (
   }
   return fuseRelated(seeds, relatedBySeed, profile.known).map((item) => ({
     ...item,
-    reason: reasonFor(item.seedId, profile, artistSeeds),
+    reason: reasonFor(item.seedId, profile),
   }));
-};
-
-/** Seeds from the artists someone picked, for a listener with little history of their own. */
-const artistSeedsOf = async (
-  profile: ListenerProfile
-): Promise<{ seeds: Seed[]; names: Map<string, string> }> => {
-  const artists = profile.taste.artists.slice(0, 6);
-  if (artists.length === 0 || profile.listens.length >= FEW_LISTENS) {
-    return { seeds: [], names: new Map() };
-  }
-  const songIds = await songsOfArtists(artists, 2);
-  const facts = await Song.findAll({
-    where: { songId: { [Op.in]: songIds } },
-    attributes: ['songId', [...SINGER]],
-    raw: true,
-  });
-  const names = new Map(
-    (facts as unknown as Array<{ songId: string; singer: string | null }>).map((row) => [
-      row.songId,
-      row.singer || 'this artist',
-    ])
-  );
-  return {
-    seeds: songIds
-      .filter((id) => !profile.known.has(id))
-      .map((songId) => ({ songId, weight: 0.6 })),
-    names,
-  };
 };
 
 /** Moves songs outside the listener's chosen languages down, without hiding them. */
@@ -140,24 +111,88 @@ const preferLanguages = (picks: Pick<SongData>[], languages: string[]): Pick<Son
   });
 };
 
+async function recentRoutines(userId: number, now: Date) {
+  const events = (await PlayEvent.findAll({
+    where: {
+      userId,
+      startedAt: { [Op.between]: [new Date(now.getTime() - 60 * 86400000), now] },
+      playedMs: { [Op.gte]: 30000 },
+    },
+    attributes: ['startedAt'],
+    include: [{ model: Song, as: 'song', attributes: ['songId'], required: true }],
+    order: [['startedAt', 'DESC']],
+    limit: 3000,
+    raw: true,
+    nest: true,
+  })) as unknown as { startedAt: Date; song: { songId: string } }[];
+  return routineSongs(events.map((e) => ({ startedAt: e.startedAt, songId: e.song.songId })));
+}
+
 /**
  * Everything worth showing this listener: new songs related to what they play most now, and
  * favourites they haven't played for a while. Each day's list is drawn from it.
  */
 const computePool = async (userId: number): Promise<Pick<SongData>[]> => {
   const profile = await loadProfile(userId);
-  const { listens } = profile;
-  const fromArtists = await artistSeedsOf(profile);
-  if (listens.length === 0 && fromArtists.seeds.length === 0) return [];
-
+  const listens = homeListens(
+    profile.listens.filter(
+      (item) => !item.artistId || !profile.dislikes.artistIds.has(item.artistId)
+    )
+  );
+  const artists = profile.taste.artists.filter((a) => !profile.dislikes.artistIds.has(a.id));
   const now = new Date();
-  const seeds = [...pickSeeds(listens, now), ...fromArtists.seeds];
-  const fused = (await relatedTo(seeds, profile, fromArtists.names)).slice(0, NEW_SONGS_FETCHED);
+  const [moods, routines] = await Promise.all([
+    songMoods(listens.map((l) => l.songId)),
+    listens.length ? recentRoutines(userId, now) : Promise.resolve(new Set<string>()),
+  ]);
+  const { seeds, weights } = homeDiscovery(listens, now, moods, routines);
+  const selected = new Map(artists.map((a) => [a.id, a.name]));
+  // A chosen artist is direct evidence. Don't substitute a neighbour of a song the user never heard.
+  const direct = listens.length < FEW_LISTENS ? await songsOfArtists(artists.slice(0, 6), 3) : [];
+  const fused = await relatedTo(seeds, profile);
+  const matches = new Map(fused.map((item) => [item.songId, item]));
+  const ids = new Set([...direct, ...fused.slice(0, NEW_SONGS_FETCHED).map((item) => item.songId)]);
+  const candidates = await loadPicks(
+    [...ids].filter((id) => !profile.known.has(id)).map((songId) => ({ songId, score: 0 })),
+    'new'
+  );
+  const ranked = candidates.flatMap((pick) => {
+    if (
+      profile.dislikes.titles.has(cleanTitle(pick.name)) ||
+      !withoutBlockedArtists([pick.song], profile.dislikes.artistIds).length
+    )
+      return [];
+    const credits =
+      (pick.song.artist_map as { primary_artists?: { id?: string; name?: string }[] })
+        ?.primary_artists ?? [];
+    const chosen = credits.find((a) => selected.has(String(a.id)));
+    const affinity = Math.max(
+      weights.get(normalize(pick.artist)) ?? 0,
+      ...credits.map((a) => weights.get(normalize(a.name)) ?? 0)
+    );
+    const match = matches.get(pick.songId);
+    const score = match ? discoveryScore(match, affinity, !!chosen) : 0;
+    if (chosen && direct.includes(pick.songId)) {
+      return [
+        {
+          ...pick,
+          score: Math.max(score, CHOSEN_ARTIST_SCORE),
+          source: 'artist:' + chosen.id,
+          reason: 'Because you like ' + selected.get(String(chosen.id)),
+        },
+      ];
+    }
+    if (!match || !score) return [];
+    return [{ ...pick, score, source: match.seedId, reason: match.reason }];
+  });
+  const languages =
+    profile.taste.languages.length > 0 ||
+    listens.some((item) => item.language && item.language !== 'unknown')
+      ? languagesOf({ ...profile, listens })
+      : [];
   const fresh = dropKnownTitles(
-    (await loadPicks(fused, 'new')).filter(
-      (pick) => !profile.dislikes.titles.has(cleanTitle(pick.name))
-    ),
-    listens.map((listen) => listen.name)
+    preferLanguages(ranked, languages).sort((a, b) => b.score - a.score),
+    profile.listens.map((item) => item.name)
   ).slice(0, NEW_SONGS_IN_POOL);
 
   const favourites = await loadPicks(
@@ -167,8 +202,7 @@ const computePool = async (userId: number): Promise<Pick<SongData>[]> => {
     'favourite'
   );
 
-  const languages = profile.taste.languages.length > 0 ? languagesOf(profile) : [];
-  return [...toUnitScores(preferLanguages(fresh, languages)), ...toUnitScores(favourites)];
+  return [...toUnitScores(fresh), ...toUnitScores(dropKnownTitles(favourites, []))];
 };
 
 const buildPool = (userId: number): Promise<Pick<SongData>[]> => {
@@ -194,10 +228,14 @@ export const getRecommendationsForUser = async (
   const pool = cached && cached.length > 0 ? cached : await buildPool(userId);
 
   const day = new Date().toISOString().slice(0, 10);
-  const { dislikes } = await loadProfile(userId);
-  const allowed = dislikes.artistIds.size
-    ? pool.filter((pick) => withoutBlockedArtists([pick.song], dislikes.artistIds).length > 0)
-    : pool;
+  const { dislikes, listens, known } = await loadProfile(userId);
+  const heard = new Set(listens.map((item) => cleanTitle(item.name)));
+  const allowed = pool.filter((pick) => {
+    const title = cleanTitle(pick.name);
+    if (dislikes.songIds.has(pick.songId) || dislikes.titles.has(title)) return false;
+    if (pick.kind === 'new' && (known.has(pick.songId) || heard.has(title))) return false;
+    return withoutBlockedArtists([pick.song], dislikes.artistIds).length > 0;
+  });
   const picks = pickForDay(allowed, limit, `${userId}:${day}`);
   return {
     songs: picks.map((pick) => pick.song),
