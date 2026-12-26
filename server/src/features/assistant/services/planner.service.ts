@@ -3,7 +3,14 @@ import { MOODS } from '../../music/services/moods';
 import { runSearch } from './groq.service';
 import { themeSelection, readRequest, validateSelection, type Selection } from './music.logic';
 import { moodHints, privateRequest } from './privacy.logic';
-import { artistName, normalizeArtistFirst, resolveMusic, tryAlbum } from './resolve.logic';
+import {
+  artistName,
+  normalizeArtistFirst,
+  resolveMusic,
+  resolveTrack,
+  trackRequest,
+  tryAlbum,
+} from './resolve.logic';
 
 const connectors = new Set(
   'by from album movie film soundtrack songs tracks music gaane gane ke ki and aur for'.split(' ')
@@ -48,6 +55,12 @@ function outline(query: string, language?: string) {
 
 export async function planMusic<T>(text: string, select: Parameters<typeof resolveMusic<T>>[1]) {
   if (text.length > 300 || privateRequest(text)) return null;
+  const track = trackRequest(text);
+  if (
+    track &&
+    (track.bare || track.albumHint || (track.filters.album && !track.filters.artists.length))
+  )
+    return resolveTrack(track, select);
   if (themeSelection(text)) return resolveMusic(text, select);
   const request = readRequest(text, true);
   if (!request || request.personal) return resolveMusic(text, select);

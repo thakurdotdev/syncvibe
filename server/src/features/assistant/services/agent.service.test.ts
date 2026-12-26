@@ -916,3 +916,62 @@ it('routes habitual listening to the user’s play counts in one planner round',
   assert.ok(result?.kind === 'music' && !result.preview && result.filters.mostPlayed);
   assert.equal(requests.length, 1);
 });
+
+it('resolves a standalone catalog title and a named soundtrack track before planning', async (t) => {
+  const calls = provider(t, [call('search_music', { music: { album: 'Horizon' }, play: true })]);
+  for (const text of [
+    'Northern Lights',
+    'Play Northern Lights from Horizon',
+    'Horizon wala Northern Lights',
+    'Horizon ka Northern Lights',
+  ]) {
+    const plan = await runPlan(
+      text,
+      async (filters, match) => {
+        if (filters.title === 'Horizon ka Northern Lights') return [];
+        assert.equal(filters.title, 'Northern Lights');
+        assert.equal(filters.limit, 1);
+        if (text === 'Northern Lights') assert.equal(match, 'exactTitle');
+        else assert.equal(filters.album, 'Horizon');
+        return [{ id: 'track' }];
+      },
+      signal(),
+      async () => [],
+      noSearch,
+      true,
+      false,
+      undefined,
+      { hasSelection: true }
+    );
+    assert.ok(plan?.kind === 'music' && !plan.preview);
+    assert.deepEqual(plan.songs, [{ id: 'track' }]);
+  }
+  assert.equal(calls.length, 0);
+});
+
+it('never widens a missing soundtrack track to the album, including with a dropped connector', async (t) => {
+  const calls = provider(t, [call('search_music', { music: { album: 'Atlas' }, play: true })]);
+  for (const text of ['Play Satellites from Atlas', 'Play Satellites Atlas']) {
+    const plan = await runPlan(
+      text,
+      async (filters) => {
+        assert.equal(filters.title, 'Satellites');
+        assert.equal(filters.album, 'Atlas');
+        assert.equal(filters.limit, 1);
+        return [];
+      },
+      signal(),
+      async () => [],
+      async (filters) => {
+        assert.equal(filters.title, 'Satellites Atlas');
+        return [];
+      },
+      true,
+      false,
+      undefined,
+      { hasSelection: false }
+    );
+    assert.deepEqual(plan, { kind: 'failure', reason: 'no_matches' });
+  }
+  assert.equal(calls.length, 1);
+});

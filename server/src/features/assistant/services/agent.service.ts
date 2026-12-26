@@ -15,11 +15,18 @@ import { withTools } from './catalog.mcp';
 import { complete } from './groq.service';
 import { themeSelection, parseMusic, validateSelection, type Selection } from './music.logic';
 import { privateRequest } from './privacy.logic';
-import { artistName, resolveMusic, tryAlbum } from './resolve.logic';
+import {
+  artistName,
+  resolveMusic,
+  resolveTrack,
+  trackRequest,
+  tryAlbum,
+  type MusicMatch,
+} from './resolve.logic';
 
 type RoomSummary = { id: number; name: string; songCount: number };
 type Song = Record<string, unknown>;
-type Select = (filters: Selection, match?: 'exactArtist') => Promise<Song[]>;
+type Select = (filters: Selection, match?: MusicMatch) => Promise<Song[]>;
 const devices = ['here', 'other', 'there', 'otherPhone', 'mobile', 'computer'] as const;
 type DeviceTarget = (typeof devices)[number] | { name: string };
 type Plan =
@@ -330,6 +337,18 @@ export async function assistantPlan(
   const constraints = reply as
     | { play: boolean; filters?: Partial<Selection>; sleepMinutes?: number }
     | undefined;
+  const track = !constraints && interactive ? trackRequest(text) : null;
+  // Resolve unambiguous track requests before a model can broaden them into collections.
+  if (track) {
+    const qualified = track.albumHint || track.filters.album || track.filters.artists.length;
+    const { filters, songs } = await resolveTrack(
+      track,
+      qualified || track.bare ? select : fallbackSelect
+    );
+    if (signal.aborted) return { kind: 'failure', reason: 'unavailable' };
+    if (songs.length) return { kind: 'music', filters, songs, preview: false };
+    if (qualified) return { kind: 'failure', reason: 'no_matches' };
+  }
   const registryTools = constraints
     ? extendedTools.filter((t) => t.name === 'search_music')
     : interactive
@@ -519,6 +538,28 @@ export async function assistantPlan(
           break;
         }
         let query = args.music as Partial<Selection>;
+        if (
+          name === 'search_music' &&
+          track &&
+          !args.playlist &&
+          !query.personal &&
+          !query.mostPlayed &&
+          !query.mood &&
+          !query.themes
+        ) {
+          if (query.album && !query.title) {
+            const album = query.album.toLowerCase();
+            const subject = track.filters.title!;
+            const lower = subject.toLowerCase();
+            const title = lower.endsWith(' ' + album)
+              ? subject.slice(0, -album.length - 1)
+              : lower.startsWith(album + ' ')
+                ? subject.slice(album.length + 1).replace(/^(?:ka|ki|wala) /i, '')
+                : '';
+            if (title) query = { ...query, title, limit: 1 };
+            else if (lower !== album) return 'invalid';
+          } else if (query.title) query = { ...query, limit: 1 };
+        }
         // A broad mood from the model must not erase a clearly stated lyrical exclusion.
         const described = name === 'search_music' ? themeSelection(text) : null;
         if (described)

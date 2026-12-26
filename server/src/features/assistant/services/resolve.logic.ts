@@ -2,6 +2,8 @@ import { closeSpelling } from './spelling.logic';
 import { MOODS } from '../../music/services/moods';
 import {
   themeSelection,
+  validateSelection,
+  normalizeMusicText,
   localSelection,
   readRequest,
   selectionFor,
@@ -118,12 +120,114 @@ export async function tryAlbum<T>(
   if (songs.length) return { filters: album, songs };
 }
 
+// A short standalone name is only a candidate. The catalog must confirm it before playback.
+// Keep references, commands and compound requests with the conversational planner.
+export function trackRequest(text: string) {
+  if (text.length > 300 || privateRequest(text)) return null;
+  if (text.trim().endsWith('?')) return null;
+  const clean = normalizeMusicText(text);
+  const query = clean
+    .replace(/^(?:(?:please|can you|could you) )*(?:play(?: me)?|put on|listen to) /i, '')
+    .replace(/ please$/i, '')
+    .replace(/ (?:bajao|chalao|laga do|chala do|बजाओ|चलाओ|लगा दो|चला दो)$/iu, '')
+    .replace(/^(?:the )?(?:song|track) (?:called |named )?/i, '');
+  if (
+    !/^[\p{L}\p{M}\p{N} '’.-]+$/u.test(query) ||
+    query.split(' ').length > 16 ||
+    /\b(?:songs?|tracks?|gaana|gana|gaane|gane|music|mix|playlist|queue|shuffle|liked|favourites?|favorites?|room|timer|minutes?|seconds?|volume|device)\b/iu.test(
+      query
+    ) ||
+    /\b(?:play|recommend|suggest|find|search|preview|show|invite|share|send|save|create|make|delete|remove|add|move|transfer|stop|pause|resume|skip|next|previous|cancel|replay|repeat|instead|except|unless|without|not|never|don['’]?t|mat|nahi|then|please)\b|मत|नहीं|भेज/iu.test(
+      query
+    ) ||
+    /^(?:if|no|what|which|who|how|why|when|where|something|kuch|isko|thoda|this|that|these|those|them|it|my|again|yes|ok|start|set|read|tell|call|open)\b/i.test(
+      query
+    ) ||
+    /\b(?:on (?:my |this |the )?(?:phone|laptop|computer|tv)|sleep after|set a|by .+ (?:and|aur|or) )/i.test(
+      query
+    )
+  )
+    return null;
+  const source = query.match(/^(.+?) from (?:(?:the )?(?:movie|film|album|soundtrack) )?(.+)$/i);
+  const credit = query.match(/^(.+?) by (.+)$/i);
+  const possessive = query.match(/^(.+?) (?:ka|ki|wala|वाला|का|की) (.+)$/iu);
+  let title = query,
+    album: string | undefined,
+    artist: string | undefined;
+  if (source) {
+    const before = source[1]!.split(/ by /i);
+    const after = source[2]!.split(/ by /i);
+    if (before.length + after.length > 3) return null;
+    title = before[0]!;
+    album = after[0];
+    artist = before[1] ?? after[1];
+  } else if (credit) {
+    title = credit[1]!;
+    artist = credit[2];
+  } else if (possessive) {
+    artist = publicArtists.get(possessive[1]!.toLowerCase());
+    // A possessive can be part of the title itself. Only "wala" or a known credit is decisive.
+    if (artist || / (?:wala|वाला) /iu.test(query)) {
+      title = possessive[2]!;
+      if (!artist) album = possessive[1];
+    }
+  }
+  if (
+    /\b(?:from|by|album|movie|soundtrack|film)\b/i.test(title) ||
+    /^(?:a|the|some|song|track|gaana|gana)$/i.test(title)
+  )
+    return null;
+  const bare = clean === query && !album && !artist;
+  if (
+    !album &&
+    !artist &&
+    (publicArtists.has(title.toLowerCase()) ||
+      (title.split(' ').length === 1 && knownMood(moodHints(title))) ||
+      readRequest('play ' + title)?.language)
+  )
+    return null;
+  const filters = validateSelection({
+    title,
+    album,
+    artists: artist ? [artistName(artist)] : [],
+    limit: 1,
+  });
+  if (!filters) return null;
+  const albumHint =
+    possessive && !artist && !album
+      ? validateSelection({
+          title: possessive[2],
+          album: possessive[1],
+          artists: [],
+          limit: 1,
+        })
+      : null;
+  return { filters, bare, albumHint };
+}
+
+export type MusicMatch = 'exactArtist' | 'exactTitle' | 'namedTrack';
+export class AmbiguousTrack extends Error {}
+
+export async function resolveTrack<T>(
+  track: NonNullable<ReturnType<typeof trackRequest>>,
+  select: (filters: Selection, match?: MusicMatch) => Promise<T[]>
+) {
+  const { filters, bare, albumHint } = track;
+  const matches = await select(filters, bare ? 'exactTitle' : 'namedTrack');
+  if (!matches.length && albumHint)
+    return { filters: albumHint, songs: (await select(albumHint, 'namedTrack')).slice(0, 1) };
+  return { filters, songs: matches.slice(0, 1) };
+}
+
 export async function resolveMusic<T>(
   text: string,
-  select: (filters: Selection, match?: 'exactArtist', hints?: string[]) => Promise<T[]>,
+  select: (filters: Selection, match?: MusicMatch, hints?: string[]) => Promise<T[]>,
   searchWithAI?: CatalogSearch
 ) {
   if (text.length > 300 || privateRequest(text)) return null;
+  const track = trackRequest(text);
+  if (track && (track.bare || track.filters.album || track.albumHint || !readRequest(text)))
+    return resolveTrack(track, select);
   const themed = themeSelection(text);
   if (themed) {
     const filters = { ...themed, artists: themed.artists.map(artistName) };
@@ -180,7 +284,7 @@ export async function resolveMusic<T>(
     // A title can also appear in a different song's credits. Only a known
     // artist should take precedence over a matching track.
     if (!knownArtist) {
-      const songs = await select(local);
+      const songs = await select(local, track ? 'namedTrack' : undefined);
       if (songs.length) return { filters: local, songs };
     }
     const artist = selectionFor(request, { artists: [knownArtist ?? local.title] });

@@ -9,7 +9,7 @@ import { planMusic } from './services/planner.service';
 import { saveSelection } from './services/playlist.service';
 import { sequenceSelection } from './services/sequence.logic';
 import { refineSelection } from './services/refine.logic';
-import { resolveMusic } from './services/resolve.logic';
+import { AmbiguousTrack, resolveMusic } from './services/resolve.logic';
 import {
   searchAssistantCatalog,
   musicSelector,
@@ -52,7 +52,7 @@ function titleAlternatives(value: unknown): string[] {
   return value.filter(
     (title): title is string =>
       typeof title === 'string' &&
-      title.length >= 7 &&
+      title.length >= 6 &&
       title.length <= 80 &&
       /^[\p{L}\p{M} '’-]+$/u.test(title) &&
       !privateRequest(title)
@@ -81,7 +81,11 @@ export const music: RequestHandler = async (req, res) => {
       return;
     }
     res.json(result);
-  } catch {
+  } catch (error) {
+    if (error instanceof AmbiguousTrack) {
+      res.status(422).json({ reason: 'ambiguous_track', searched: true });
+      return;
+    }
     res.status(503).json({ message: 'Music search is unavailable. Try again shortly.' });
   }
 };
@@ -240,7 +244,11 @@ export const plan: RequestHandler = async (req, res) => {
       return;
     }
     res.json(result);
-  } catch {
+  } catch (error) {
+    if (error instanceof AmbiguousTrack) {
+      res.status(422).json({ reason: 'ambiguous_track', searched: true });
+      return;
+    }
     res.status(503).json({ message: 'Assistant unavailable.', ...(interactive && { searched }) });
   }
 };

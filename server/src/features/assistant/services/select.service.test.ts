@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
-import { resolveMusic } from './resolve.logic';
+import { AmbiguousTrack, resolveMusic } from './resolve.logic';
 
 // Exercise the real resolver and selection filters, replacing only database reads.
 it('plays Tinku Jia instead of Ye Dil Deewana even when Tinku Jiya appears in credits', async (t) => {
@@ -267,4 +267,52 @@ it('orders real plays ahead of likes and excludes blocked and disliked songs', a
     songs.map((song) => song.id),
     ['favorite', 'recent']
   );
+});
+
+it('checks soundtrack boundaries, exact release preference, ties and alternate spellings after exclusions', async (t) => {
+  const originalUrl = process.env.DATABASE_URL;
+  t.after(() => {
+    if (originalUrl === undefined) delete process.env.DATABASE_URL;
+    else process.env.DATABASE_URL = originalUrl;
+  });
+  process.env.DATABASE_URL = 'postgres://localhost/assistant_test';
+  const { default: db } = await import('@/utils/sequelize');
+  const { selectMusic } = await import('./select.service');
+  const profile = async () => ({
+    listens: [],
+    dislikes: { artistIds: new Set(), songIds: new Set(['blocked']), titles: new Set() },
+  });
+  const row = (id, albumName, name = 'Satellites') => ({ albumName, songData: { id, name } });
+  const sequel = row('sequel', 'Atlas: Beyond');
+  const original = row('original', 'Atlas');
+  const rows = [
+    row('unrelated', 'Atlasland'),
+    row('blocked', 'Atlas'),
+    row('wrong', 'Atlas', 'Horizons'),
+    sequel,
+  ];
+  t.mock.method(db, 'transaction', async (read) => read({}));
+  t.mock.method(db, 'query', async (sql) => (sql.startsWith('SET LOCAL') ? [] : rows));
+  const select = (filters, match) => selectMusic(1, filters, match, profile);
+  const play = async () => (await resolveMusic('play Satellites from Atlas', select))?.songs;
+  assert.deepEqual(await play(), [sequel.songData]);
+  assert.deepEqual((await resolveMusic('Play Satellites Atlas', select))?.songs, [sequel.songData]);
+  const literal = row('literal', 'Other', 'Satellites Atlas');
+  rows.push(literal);
+  assert.deepEqual((await resolveMusic('Satellites Atlas', select))?.songs, [literal.songData]);
+  rows.pop();
+  rows.push(original);
+  assert.deepEqual(await play(), [original.songData]);
+  rows.pop();
+  rows.push(row('alternate', 'Atlas 3'));
+  await assert.rejects(play, AmbiguousTrack);
+  await assert.rejects(resolveMusic('Satellites', select), AmbiguousTrack);
+  rows.splice(0, rows.length, row('near', 'Other', 'Satellites'));
+  assert.deepEqual(await play(), []);
+  assert.deepEqual((await resolveMusic('Satelites', select))?.songs, []);
+  rows.splice(0, rows.length, row('only', 'Other', 'Phase One'));
+  const filters = { artists: [], title: 'Fase One', limit: 1 };
+  assert.deepEqual(await selectMusic(1, filters, 'exactTitle', profile, undefined, ['Phase One']), [
+    rows[0].songData,
+  ]);
 });
