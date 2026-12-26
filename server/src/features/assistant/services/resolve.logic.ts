@@ -179,11 +179,11 @@ export function trackRequest(text: string) {
       if (!artist) album = possessive[1];
     }
   }
-  const prefix = album || artist ? title.match(leadingLanguage) : null;
-  if (suffix && !album && !artist) return null;
+  const prefix = title.match(leadingLanguage);
   if (prefix && suffix && prefix[1]!.toLowerCase() !== suffix[1]!.toLowerCase()) return null;
   const language = (prefix ?? suffix)?.[1]?.toLowerCase();
   if (prefix) title = title.slice(prefix[0].length);
+  if (language && /^(?:mein|me|में|only|please)$/iu.test(title)) return null;
   if (
     /\b(?:from|by|album|movie|soundtrack|film)\b/i.test(title) ||
     /^(?:a|the|some|song|track|gaana|gana)$/i.test(title)
@@ -210,7 +210,8 @@ export function trackRequest(text: string) {
     possessive && !artist && !album
       ? validateSelection({
           title: possessive[2],
-          album: possessive[1],
+          album: possessive[1]!.replace(leadingLanguage, ''),
+          language,
           artists: [],
           limit: 1,
         })

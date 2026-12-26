@@ -177,6 +177,9 @@ it('keeps language separate from track titles, credits and albums across local r
   const calls = provider(t);
   for (const route of [planMusic, resolveMusic]) {
     for (const [text, language, artist, album] of [
+      ['Play Echo in Tamil', 'tamil', false, false],
+      ['Play Tamil Echo', 'tamil', false, false],
+      ['Echo in Tamil', 'tamil', false, false],
       ['Play Hindi Echo from the album North', 'hindi', false, true],
       ['Play Echo by Alice in Tamil', 'tamil', true, false],
       ['Echo in English by Alice from North', 'english', true, true],
@@ -198,6 +201,9 @@ it('keeps language separate from track titles, credits and albums across local r
 
 it('leaves language collections and conflicting qualifiers out of the named-track shortcut', () => {
   assert.equal(trackRequest('Play Hindi songs by Alice'), null);
+  assert.equal(trackRequest('Play romantic in Hindi'), null);
+  assert.equal(trackRequest('Play Tamil'), null);
+  assert.equal(trackRequest('Play Hindi Echo in Tamil'), null);
   assert.equal(trackRequest('Play Hindi Echo by Alice in Tamil'), null);
   assert.equal(trackRequest('Play Echo from Hindi Medium')?.filters.album, 'Hindi Medium');
 });

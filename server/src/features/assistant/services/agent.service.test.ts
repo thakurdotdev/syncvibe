@@ -975,3 +975,24 @@ it('never widens a missing soundtrack track to the album, including with a dropp
   }
   assert.equal(calls.length, 1);
 });
+
+it('keeps a title-only language constraint when no recording matches', async (t) => {
+  const calls = provider(t);
+  const plan = await runPlan(
+    'Play Echo in Tamil',
+    async (filters) => {
+      assert.equal(filters.title, 'Echo');
+      assert.equal(filters.language, 'tamil');
+      return [];
+    },
+    signal(),
+    async () => [],
+    noSearch,
+    true,
+    false,
+    undefined,
+    { hasSelection: false }
+  );
+  assert.deepEqual(plan, { kind: 'failure', reason: 'no_matches' });
+  assert.equal(calls.length, 0);
+});
