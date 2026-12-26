@@ -59,6 +59,14 @@ export function localCommand(input: string, agentEnabled = false): LocalCommand 
     )
   )
     return { kind: 'invalid' };
+  // Music-only mode can submit a short standalone title for exact catalog verification.
+  if (
+    /^[\p{L}\p{M}\p{N} '’.-]{1,80}$/u.test(key) &&
+    !/\b(?:create|make|invite|start|room|host|queue|delete|remove|cancel|timer|stop|what|who|how|show|save|transfer|volume|don't|never|not|mat|nahi)\b|रूम|बनाओ|मत|नहीं/iu.test(
+      key
+    )
+  )
+    return null;
   if (
     !/^(?:(?:please|can you|could you) )*(?:play|(?:make|create) (?:a )?playlist|recommend|suggest|find|listen to|put on)\b|(?:^| )(?:gaane|gane|bajao|chalao|songs?|music|गाने|बजाओ|चलाओ)$/i.test(
       key
@@ -153,13 +161,13 @@ function spokenTitle(text: string) {
     .toLowerCase()
     .trim()
     .replace(/[.!?।]+$/u, '');
-  const match =
-    clean.match(/^((?:please )?play (?:the song )?)(.+?)( by .+)?$/u) ??
-    clean.match(/^()(.+?)( bajao| chalao| बजाओ| चलाओ)$/u);
+  const match = clean.match(
+    /^((?:please )?play (?:the song )?)?(.+?)((?: by | from ).+| bajao| chalao| laga do| बजाओ| चलाओ)?$/u
+  );
   if (!match) return;
   const title = match[2]!;
   if (
-    title.length < 7 ||
+    title.length < 6 ||
     title.length > 80 ||
     !/^[\p{L}\p{M} '’-]+$/u.test(title) ||
     /\b(?:and|or|not|never|then|timer|playlist|invite|room|songs|music|share|send|aur|mat|nahi|from|by|stop|pause|skip)\b|भेज|मत|और|नहीं/iu.test(
@@ -167,7 +175,21 @@ function spokenTitle(text: string) {
     )
   )
     return;
-  return { title, frame: match[1] + '#' + (match[3] ?? '') };
+  return { title, frame: (match[1] ?? '') + '#' + (match[3] ?? '') };
+}
+
+// Require a single spelling change per word. Matching initials alone can hide conflicting songs.
+function similarWord(left: string, right: string) {
+  const a = left.replace(/^ph/, 'f');
+  const b = right.replace(/^ph/, 'f');
+  if (a === b) return true;
+  if (a[0] !== b[0] || Math.abs(a.length - b.length) > 1 || Math.min(a.length, b.length) < 3)
+    return false;
+  let index = 0;
+  while (a[index] === b[index]) index++;
+  return (
+    a.slice(index + Number(a.length >= b.length)) === b.slice(index + Number(b.length >= a.length))
+  );
 }
 
 export function titleAlternatives(
@@ -185,12 +207,7 @@ export function titleAlternatives(
     const other = spokenTitle(candidate.text);
     if (!other || primary.frame !== other.frame || other.title === primary.title) continue;
     const words = other.title.split(' ');
-    if (
-      parts.length !== words.length ||
-      parts.some(
-        (word, i) => word[0] !== words[i]?.[0] || Math.abs(word.length - words[i]!.length) > 2
-      )
-    )
+    if (parts.length !== words.length || parts.some((word, i) => !similarWord(word, words[i]!)))
       continue;
     titles.add(other.title);
   }

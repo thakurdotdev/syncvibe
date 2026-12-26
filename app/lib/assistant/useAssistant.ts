@@ -87,8 +87,10 @@ import {
 
 // A backend or proxy error can contain the original input. Only display fixed messages.
 function requestError(status?: number, reason?: unknown) {
+  if (status === 422 && reason === 'ambiguous_track')
+    return 'Several recordings match. Say the title with the artist or full album name.';
   if (status === 422 && reason === 'no_matches')
-    return 'No songs matched. Try a different title or fewer filters.';
+    return 'I couldn’t identify a match. Try adding the artist or album.';
   if (status === 422 && reason === 'unsupported')
     return 'I couldn’t carry out that request. Try one supported action at a time.';
   if (status === 503) return 'The assistant is temporarily unavailable. Try again shortly.';
@@ -603,7 +605,7 @@ export function useAssistant(
       throw new Error('Check the text and tap send to continue.');
     }
     const input =
-      simpleMusic || agent?.kind === 'control' || agent?.kind === 'now_playing'
+      agent?.kind === 'now_playing'
         ? source === 'typed'
           ? 'typed'
           : 'ordinary'
@@ -1350,7 +1352,7 @@ export function useAssistant(
           transcript,
           input,
           active,
-          agentEnabled ? undefined : titleAlternatives(results),
+          titleAlternatives(results),
           choosing,
           false,
           recovered

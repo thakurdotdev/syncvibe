@@ -189,7 +189,7 @@ it('accepts only harmless variants of the same exact playback control', () => {
   assert.equal(assess('sleep timer 5 minutes', 'sleep timer 50 minutes'), 'conflict');
 });
 
-it('plays resolved music despite Android uncertainty without authorizing extra actions', () => {
+it('previews resolved music on Android uncertainty without authorizing extra actions', () => {
   const text = 'play Achi Lagti Ho';
   for (const results of [
     [{ text, confidence: 0.3 }],
@@ -199,7 +199,7 @@ it('plays resolved music despite Android uncertainty without authorizing extra a
     const input = assessSpeech(results, (a, b) => titleAlternatives([a, b]).length > 0, text);
     assert.ok(input === 'weak' || input === 'conflict');
     const play = { ...music, playbackOnly: true };
-    assert.equal(decide(input, play).mode, 'execute');
+    assert.equal(decide(input, play).mode, 'review');
     assert.equal(decide(input, { ...play, autoplay: false }).mode, 'review');
     assert.equal(decide(input, music).mode, 'clarify');
     assert.equal(decide(input, quick).mode, 'clarify');

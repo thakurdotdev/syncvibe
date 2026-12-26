@@ -28,3 +28,20 @@ export const takeResumePoint = (songId: string): number => {
   resumePoint = null;
   return point?.songId === songId ? point.position : 0;
 };
+
+// Android is silent during a load or seek, and ready can arrive before play() takes effect.
+// A transient sample must not become the shared player's next play/pause command.
+export function playbackForSync(
+  native: { songId: string | null; ready: boolean; playing: boolean },
+  currentId: string | undefined,
+  requested: boolean
+): boolean | null {
+  if (
+    !native.ready ||
+    !native.songId ||
+    native.songId !== currentId ||
+    native.playing !== requested
+  )
+    return null;
+  return native.playing;
+}

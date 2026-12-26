@@ -121,3 +121,17 @@ it('routes free-form requests through AI actions only when globally enabled', ()
   assert.deepEqual(localCommand('Send hi to Rahul', true), localCommand('Send hi to Rahul'));
   assert.equal(localCommand('Send hi to Rahul')?.kind, 'message');
 });
+
+it('allows a title without a verb while reserving controls and sensitive requests', () => {
+  for (const text of [
+    'Northern Lights',
+    '7 Rings',
+    'दिल से',
+    'Horizon ka Northern Lights',
+    'Northern Lights from Horizon',
+  ])
+    assert.equal(localCommand(text), null, text);
+  assert.equal(localCommand('Pause')?.kind, 'control');
+  assert.equal(localCommand('Invite a friend')?.kind, 'invalid');
+  assert.equal(localCommand('My private messages')?.kind, 'invalid');
+});

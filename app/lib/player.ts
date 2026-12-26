@@ -1,3 +1,4 @@
+import { playbackForSync } from '@/stores/trackPlayerState';
 import { addNetworkStateListener } from 'expo-network';
 import { AppState } from 'react-native';
 import type { Socket } from 'socket.io-client';
@@ -323,8 +324,10 @@ const ping = async () => {
  */
 const reportPosition = (force = true) => {
   const { playback } = session();
-  if (!isActive() || inRoom() || !playback) return;
+  if (!isActive() || inRoom() || !playback || holds > 0) return;
   const native = bridgeNativeState();
+  const playing = playbackForSync(native, player().currentSong?.id, player().isPlaying);
+  if (playing === null) return;
   const itemId = itemIdOf(native.songId);
   if (!itemId) return;
   const now = Date.now();
@@ -335,7 +338,7 @@ const reportPosition = (force = true) => {
     rev: playback.rev,
     itemId,
     positionMs: Math.round(native.positionSec * 1000),
-    playing: native.playing,
+    playing,
     // On a slow connection this arrives late; the server counts the position from now.
     at: Math.round(serverNow()),
   });
@@ -370,9 +373,10 @@ const settle = (reply: Reply) => {
   // The server agrees on the song this phone is already playing: don't seek to the spot it
   // worked out, which is off by however long the answer took. The report puts it right.
   if (reply?.ok && playback && isActive() && followed.active) {
-    if (songOf(playback)?.id === bridgeNativeState().songId) {
+    const native = bridgeNativeState();
+    if (songOf(playback)?.id === native.songId) {
       followed.jumps = playback.jumps;
-      reportPosition(true);
+      if (native.playing === playback.timeline.playing) reportPosition(true);
     }
   }
   follow();
@@ -382,7 +386,7 @@ const playingNow = () =>
   intent
     ? intent.playing
     : isActive()
-      ? bridgeNativeState().playing
+      ? player().isPlaying
       : Boolean(session().playback?.timeline.playing);
 
 const currentPositionMs = () => {
@@ -681,7 +685,7 @@ const resumeOf = () => {
     rev: playback.rev,
     songId: native.songId,
     positionMs: Math.round(native.positionSec * 1000),
-    playing: native.playing,
+    playing: native.songId === player().currentSong?.id ? player().isPlaying : native.playing,
   };
 };
 
@@ -747,7 +751,7 @@ const hello = async () => {
       const native = bridgeNativeState();
       await loadSongs(offline.playlist, index, {
         positionMs: native.songId === current.id ? Math.round(native.positionSec * 1000) : 0,
-        playing: native.playing,
+        playing: native.songId === player().currentSong?.id ? player().isPlaying : native.playing,
       });
       holds = Math.max(0, holds - 1);
       settle({ ok: true });

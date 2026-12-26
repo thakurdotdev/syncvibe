@@ -18,6 +18,7 @@ import {
   useRef,
   useMemo,
   useState,
+  type ReactElement,
   type ReactNode,
   type RefObject,
 } from 'react';
@@ -312,7 +313,7 @@ export const TabHeader = memo(function TabHeader({
   collapseAt?: number;
   onTitlePress?: () => void;
   /** One page action, at the end of the pill. */
-  action?: { icon: IconName; label: string; onPress: () => void };
+  action?: { icon: IconName | ReactElement; label: string; onPress: () => void };
   /** `link` opens Search; an object makes the pill a field for this page (Messages). */
   search?: 'link' | InlineSearch | false;
   searchPlaceholder?: string;
@@ -536,7 +537,11 @@ export const TabHeader = memo(function TabHeader({
               { backgroundColor: colors.raised, marginLeft: search === 'link' ? 6 : 0 },
             ]}
           >
-            <Ionicons name={action.icon} size={19} color={colors.foreground} />
+            {typeof action.icon === 'string' ? (
+              <Ionicons name={action.icon} size={19} color={colors.foreground} />
+            ) : (
+              action.icon
+            )}
           </PressableScale>
         ) : null}
       </Animated.View>

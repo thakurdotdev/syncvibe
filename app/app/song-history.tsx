@@ -34,6 +34,8 @@ type SortOption = {
   icon: React.ReactElement<{ color?: string }>;
 };
 
+type HistoryRequest = 'initial' | 'filter' | 'refresh' | 'more';
+
 type SortOrder = 'ASC' | 'DESC';
 
 const baseSortOptions: SortOption[] = [
@@ -75,26 +77,19 @@ const SongHistory = () => {
   const { user } = useUser();
   const { colors } = useTheme();
   const [songHistory, setSongHistory] = useState<Song[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [initialLoading, setInitialLoading] = useState(true); // New state for initial loading
-  const [refreshing, setRefreshing] = useState(false);
-  const [loadingMore, setLoadingMore] = useState(false);
+  const [pending, setPending] = useState<HistoryRequest | null>('initial');
   const [totalSongs, setTotalSongs] = useState(0);
-  const [hasMore, setHasMore] = useState(true);
+  const nextPage = useRef<number | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('');
   const [showSortModal, setShowSortModal] = useState(false);
   const [sortBy, setSortBy] = useState('lastPlayedAt');
   const [sortOrder, setSortOrder] = useState<SortOrder>('DESC');
-  const [isFiltering, setIsFiltering] = useState(false);
 
   const activeSortOptions = debouncedSearchQuery ? searchSortOptions : baseSortOptions;
 
-  const [currentDataPage, setCurrentDataPage] = useState(1);
-
   const searchInputRef = useRef<RNTextInput>(null);
   const debounceTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const requestIdRef = useRef(0);
   const abortControllerRef = useRef<AbortController | null>(null);
   const initialLoadingRef = useRef(true);
 
@@ -117,30 +112,20 @@ const SongHistory = () => {
   }, [searchQuery]);
 
   const getHistorySongs = useCallback(
-    async (pageNum = 1, append = false) => {
+    async (request: HistoryRequest) => {
       if (!user?.userid) return;
 
-      const requestId = ++requestIdRef.current;
+      // FlatList can reach the end before the first page has arrived.
+      const append = request === 'more';
+      const pageNum = append ? nextPage.current : 1;
+      if (pageNum === null || (append && abortControllerRef.current)) return;
+      if (!append) nextPage.current = null;
       abortControllerRef.current?.abort();
       const controller = new AbortController();
       abortControllerRef.current = controller;
+      setPending(request);
 
       try {
-        // Only set full loading state on initial load
-        if (pageNum === 1 && !append && initialLoadingRef.current) {
-          setLoading(true);
-        } else if (
-          !append &&
-          (debouncedSearchQuery || sortBy !== 'lastPlayedAt' || sortOrder !== 'DESC')
-        ) {
-          // Show the filtering indicator for search and sort operations
-          setIsFiltering(true);
-        }
-
-        if (append) {
-          setLoadingMore(true);
-        }
-
         const response = await api.get('/api/music/latestHistory', {
           params: {
             page: pageNum,
@@ -152,7 +137,7 @@ const SongHistory = () => {
           signal: controller.signal,
         });
 
-        if (response.status === 200 && requestId === requestIdRef.current) {
+        if (response.status === 200 && !controller.signal.aborted) {
           const { songs, count } = response.data.data;
 
           if (append) {
@@ -162,20 +147,17 @@ const SongHistory = () => {
           }
 
           setTotalSongs(count);
-          setHasMore(pageNum * ITEMS_PER_PAGE < count);
+          nextPage.current = pageNum * ITEMS_PER_PAGE < count ? pageNum + 1 : null;
         }
       } catch (error) {
         if (!controller.signal.aborted) {
           console.error('Error fetching song history:', error);
         }
       } finally {
-        if (requestId === requestIdRef.current) {
-          setLoading(false);
+        if (!controller.signal.aborted) {
+          abortControllerRef.current = null;
           initialLoadingRef.current = false;
-          setInitialLoading(false);
-          setIsFiltering(false);
-          setRefreshing(false);
-          setLoadingMore(false);
+          setPending(null);
         }
       }
     },
@@ -185,9 +167,8 @@ const SongHistory = () => {
   useEffect(() => {
     if (!user?.userid) return;
 
-    setCurrentDataPage(1);
-    void getHistorySongs(1, false);
-  }, [debouncedSearchQuery, sortBy, sortOrder, user?.userid, getHistorySongs]);
+    void getHistorySongs(initialLoadingRef.current ? 'initial' : 'filter');
+  }, [user?.userid, getHistorySongs]);
 
   useEffect(() => {
     return () => {
@@ -197,9 +178,7 @@ const SongHistory = () => {
   }, []);
 
   const handleRefresh = useCallback(() => {
-    setRefreshing(true);
-    setCurrentDataPage(1);
-    void getHistorySongs(1, false);
+    void getHistorySongs('refresh');
   }, [getHistorySongs]);
 
   const toggleSortOrder = useCallback(() => {
@@ -212,12 +191,8 @@ const SongHistory = () => {
   }, []);
 
   const loadMoreSongs = useCallback(() => {
-    if (loadingMore || !hasMore) return;
-    setLoadingMore(true);
-    const nextPage = currentDataPage + 1;
-    setCurrentDataPage(nextPage);
-    void getHistorySongs(nextPage, true);
-  }, [currentDataPage, getHistorySongs, hasMore, loadingMore]);
+    void getHistorySongs('more');
+  }, [getHistorySongs]);
 
   const renderHeader = () => {
     return (
@@ -231,7 +206,7 @@ const SongHistory = () => {
           }
         />
         <Text style={[styles.headerSubtitle, { color: colors.mutedForeground }]}>
-          {initialLoading ? ' ' : `${totalSongs} ${totalSongs === 1 ? 'track' : 'tracks'}`}
+          {pending === 'initial' ? ' ' : `${totalSongs} ${totalSongs === 1 ? 'track' : 'tracks'}`}
         </Text>
         <View style={styles.searchContainer}>
           <Input
@@ -299,7 +274,7 @@ const SongHistory = () => {
   };
 
   const renderFooter = () => {
-    if (!loadingMore) return null;
+    if (pending !== 'more') return null;
 
     return (
       <View style={styles.footerLoader}>
@@ -309,14 +284,14 @@ const SongHistory = () => {
   };
 
   const renderEmptyState = () => {
-    if (loading && initialLoading) {
+    if (pending === 'initial') {
       return (
         <View style={styles.emptyContainer}>
           <ActivityIndicator color={colors.mutedForeground} />
         </View>
       );
     }
-    if (loading) return null;
+    if (pending) return null;
 
     return (
       <View style={[styles.emptyContainer, { backgroundColor: colors.background }]}>
@@ -341,9 +316,7 @@ const SongHistory = () => {
       {renderHeader()}
       {renderSortIndicator()}
 
-      {/* Common loader for search and filtering */}
-      {/* The first load shows in the list itself, under the header, so back works straight away. */}
-      {(isFiltering || (loading && !initialLoading)) && (
+      {pending === 'filter' && (
         <View style={[styles.filteringIndicator, { backgroundColor: alpha(colors.primary, 0.8) }]}>
           <ActivityIndicator
             size='small'
@@ -368,7 +341,7 @@ const SongHistory = () => {
         ListEmptyComponent={renderEmptyState}
         refreshControl={
           <RefreshControl
-            refreshing={refreshing}
+            refreshing={pending === 'refresh'}
             onRefresh={handleRefresh}
             tintColor={colors.primary}
             colors={[colors.primary]}

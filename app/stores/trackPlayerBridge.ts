@@ -695,15 +695,16 @@ export const bridgeHandlePrevSong = (uid?: number, force = false) => {
 
 /** What the native player holds now, for telling the server where this phone is. */
 export const bridgeNativeState = () => {
-  if (!initialized) return { songId: null, positionSec: 0, playing: false };
+  if (!initialized) return { songId: null, positionSec: 0, playing: false, ready: false };
   try {
     return {
       songId: TrackPlayer.getActiveMediaItem()?.mediaId ?? null,
       positionSec: TrackPlayer.getProgress().position,
       playing: TrackPlayer.isPlaying(),
+      ready: TrackPlayer.getPlaybackState() === 'ready',
     };
   } catch {
-    return { songId: null, positionSec: 0, playing: false };
+    return { songId: null, positionSec: 0, playing: false, ready: false };
   }
 };
 
@@ -735,7 +736,7 @@ export const bridgeFollow = (
       TrackPlayer.seekTo(positionSec);
     }
     if (playing && !TrackPlayer.isPlaying()) TrackPlayer.play();
-    if (!playing && TrackPlayer.isPlaying()) TrackPlayer.pause();
+    if (!playing && (s.isPlaying || TrackPlayer.isPlaying())) TrackPlayer.pause();
     s.setPlaying(playing);
     syncNativeQueue();
     return;
@@ -780,6 +781,8 @@ export const bridgeSetPlaying = (playing: boolean) => {
   if (!s.currentSong || TrackPlayer.getActiveMediaItem()?.mediaId !== s.currentSong.id) {
     return false;
   }
+  restoreAttempt += 1;
+  restorePending = false;
   if (playing) {
     if (TrackPlayer.getPlaybackState() === 'idle') return false;
     resetErrors();
@@ -840,8 +843,8 @@ const syncStoreFromNative = () => {
     }
   }
 
-  // Sync playing state from native — this is the source of truth
-  s.setPlaying(TrackPlayer.isPlaying());
+  // Foregrounding while buffering must not discard the pending play request.
+  if (TrackPlayer.getPlaybackState() === 'ready') s.setPlaying(TrackPlayer.isPlaying());
 };
 
 // ─── Initialization ──────────────────────────────────
@@ -900,11 +903,21 @@ const waitForStoreHydration = () =>
   });
 
 const restoreLastPlayedSong = async () => {
+  const beforeRead = restoreAttempt;
   await waitForStoreHydration();
   const s = store();
   try {
     const lastPlayed = await playbackHistory.getLastPlayedSong();
-    if (!lastPlayed?.song) return;
+    // A user selection or shared playback may have won while storage was loading.
+    if (
+      !lastPlayed?.song ||
+      !initialized ||
+      beforeRead !== restoreAttempt ||
+      pendingPlay ||
+      store().activePlayerMode !== 'normal' ||
+      TrackPlayer.isPlaying()
+    )
+      return;
 
     const song = lastPlayed.song;
     const existingPlaylist = s.playlist.filter((item) => item?.id);
@@ -1007,6 +1020,34 @@ const setupAppStateListener = () => {
   });
 };
 
+// A notification pause and a track change can both emit isPlaying=false. Wait for
+// the same track to settle before treating silence as a pause on every device.
+function confirmNativePause() {
+  const songId = TrackPlayer.getActiveMediaItem()?.mediaId;
+  const attempt = restoreAttempt;
+  if (pauseCheckTimer) clearTimeout(pauseCheckTimer);
+  pauseCheckTimer = setTimeout(() => {
+    pauseCheckTimer = null;
+    const st = store();
+    if (
+      !initialized ||
+      !songId ||
+      attempt !== restoreAttempt ||
+      st.activePlayerMode !== 'normal' ||
+      st.currentSong?.id !== songId ||
+      !st.isPlaying ||
+      (sync && !sync.ownsAudio())
+    )
+      return;
+    const native = bridgeNativeState();
+    if (native.songId !== songId || !native.ready || native.playing) return;
+    cancelWait();
+    st.setPlaying(false);
+    saveNativeProgress(false);
+    sync?.changed();
+  }, PAUSE_CHECK_DELAY_MS);
+}
+
 export const dispatchTrackPlayerEvent = async (event: { type: string; [key: string]: unknown }) => {
   // In the background the library spreads the payload over the event, and this payload's own
   // `type` ('time') replaces the event's name.
@@ -1041,19 +1082,7 @@ export const dispatchTrackPlayerEvent = async (event: { type: string; [key: stri
         if (state === 'buffering') startWait();
         else if (state === 'ready' && TrackPlayer.isPlaying()) endWait();
         else if (state !== 'ready') cancelWait();
-        if (state === 'ready') {
-          // Buffering doesn't update the store (see IsPlayingChanged), so if a pause landed
-          // during it, catch up here once a pending play command has had time to arrive.
-          if (pauseCheckTimer) clearTimeout(pauseCheckTimer);
-          pauseCheckTimer = setTimeout(() => {
-            pauseCheckTimer = null;
-            const st = store();
-            if (st.activePlayerMode !== 'normal' || !st.isPlaying) return;
-            if (TrackPlayer.getPlaybackState() === 'ready' && !TrackPlayer.isPlaying()) {
-              st.setPlaying(false);
-            }
-          }, PAUSE_CHECK_DELAY_MS);
-        }
+        if (state === 'ready' && !TrackPlayer.isPlaying()) confirmNativePause();
         if (state === 'ended') {
           if (restorePending) {
             // The restored spot ran past the stream's real end: hold the song at the
@@ -1077,20 +1106,17 @@ export const dispatchTrackPlayerEvent = async (event: { type: string; [key: stri
       }
 
       case Event.IsPlayingChanged: {
-        const playing = !!event.playing;
-        if (playing) {
-          restorePending = false;
-          endWait();
+        if (!event.playing) {
+          if (TrackPlayer.getPlaybackState() === 'ready' && !TrackPlayer.isPlaying())
+            confirmNativePause();
+          break;
         }
-        // isPlaying also goes false while buffering (loading a song, seeking). That isn't a
-        // pause: only believe it when the player is ready and really silent. Real stops
-        // (end of queue, errors, stop) set the store themselves.
-        const reallyPaused =
-          !playing && TrackPlayer.getPlaybackState() === 'ready' && !TrackPlayer.isPlaying();
-        if (reallyPaused) cancelWait();
-        if (playing || reallyPaused) s.setPlaying(playing);
-        if (!restorePending) saveNativeProgress(playing);
-        if (playing || reallyPaused) sync?.changed();
+        if (!TrackPlayer.isPlaying()) break;
+        restorePending = false;
+        endWait();
+        s.setPlaying(true);
+        saveNativeProgress(true);
+        sync?.changed();
         break;
       }
 
