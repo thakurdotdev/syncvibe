@@ -8,16 +8,15 @@
     <meta name="apple-mobile-web-app-title" content="SyncVibe" />
     <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#0e0e10" media="(prefers-color-scheme: dark)" />
+    <!-- SEO_START -->
     <meta
       name="keywords"
-      content="SyncVibe, listen together, group music, synced music, music rooms, shared queue, listen with friends, SyncVibe app, syncvibe.thakur.dev"
+      content="SyncVibe, listen to music together online, synced music rooms, shared music queue, listen with friends, web and Android music app"
     />
-
-    <!-- SEO_START -->
     <title>SyncVibe — Listen to music together, in sync</title>
     <meta
       name="description"
-      content="SyncVibe is a synced music app for web and Android. Start a room, share a code or QR link, manage a shared queue, and hear the same song at the same second with friends."
+      content="Listen to music together online with SyncVibe. Start a free room, invite a friend by code or QR, and share a queue with synced playback on the web and Android."
     />
     <meta
       name="robots"
@@ -31,7 +30,7 @@
     <meta property="og:title" content="SyncVibe — Listen to music together, in sync" />
     <meta
       property="og:description"
-      content="SyncVibe is a synced music app for web and Android. Start a room, share a code or QR link, manage a shared queue, and hear the same song at the same second with friends."
+      content="Listen to music together online with SyncVibe. Start a free room, invite a friend by code or QR, and share a queue with synced playback on the web and Android."
     />
     <meta property="og:url" content="https://syncvibe.thakur.dev/" />
     <meta property="og:type" content="website" />
@@ -51,7 +50,7 @@
     <meta name="twitter:title" content="SyncVibe — Listen to music together, in sync" />
     <meta
       name="twitter:description"
-      content="SyncVibe is a synced music app for web and Android. Start a room, share a code or QR link, manage a shared queue, and hear the same song at the same second with friends."
+      content="Listen to music together online with SyncVibe. Start a free room, invite a friend by code or QR, and share a queue with synced playback on the web and Android."
     />
     <meta name="twitter:image" content="https://syncvibe.thakur.dev/landing/room-web-dark.webp" />
     <meta
@@ -94,7 +93,7 @@
             "name": "SyncVibe",
             "alternateName": ["SyncVibe Music", "SyncVibe Listen Together"],
             "url": "https://syncvibe.thakur.dev/",
-            "description": "SyncVibe is a synced music app for web and Android. Start a room, share a code or QR link, manage a shared queue, and hear the same song at the same second with friends.",
+            "description": "Listen to music together online with SyncVibe. Start a free room, invite a friend by code or QR, and share a queue with synced playback on the web and Android.",
             "inLanguage": "en",
             "publisher": { "@id": "https://syncvibe.thakur.dev/#organization" },
             "creator": { "@id": "https://thakur.dev/#person" }
@@ -111,8 +110,25 @@
     <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png" />
     <link rel="manifest" href="/site.webmanifest" />
     <link rel="alternate" type="text/plain" href="/llms.txt" title="SyncVibe LLM Summary" />
+    <link
+      rel="alternate"
+      type="text/plain"
+      href="/llms-full.txt"
+      title="SyncVibe product details"
+    />
   </head>
   <body>
+    <script>
+      const theme = localStorage.getItem('vite-ui-theme') || 'dark';
+      if (
+        theme === 'dark' ||
+        (theme === 'system' && matchMedia('(prefers-color-scheme: dark)').matches)
+      ) {
+        document.documentElement.classList.add('dark');
+      }
+      document.body.classList.add('booting');
+      setTimeout(() => document.body.classList.remove('booting'), 5000);
+    </script>
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>

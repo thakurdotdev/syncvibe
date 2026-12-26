@@ -1,10 +1,10 @@
+import { GUIDES } from './seo/guides';
 import { Loader2 } from 'lucide-react';
 import { lazy, Suspense, useContext } from 'react';
 import { Navigate, Outlet, useLocation, useParams } from 'react-router-dom';
 import { Context } from './Context/Context';
 import AuthLayout from './components/Auth/AuthLayout';
-import AppShell from './components/shell/AppShell';
-import GroupMusic from './Pages/GroupMusic/GroupMusic';
+
 import { paths } from './lib/paths';
 import Login from './components/Auth/Login';
 import Register from './components/Auth/Register';
@@ -12,6 +12,9 @@ import VerifyUser from './components/Auth/VerifyUser';
 import ForgotPassword from './components/Auth/ForgotPassword';
 import ResetPassword from './components/Auth/ResetPassword';
 
+const AppShell = lazy(() => import('./components/shell/AppShell'));
+const GroupMusic = lazy(() => import('./Pages/GroupMusic/GroupMusic'));
+const ListeningGuide = lazy(() => import('./components/LandingPage/ListeningGuide'));
 const Header = lazy(() => import('./components/LandingPage/Header'));
 const Footer = lazy(() => import('./components/LandingPage/Footer'));
 
@@ -100,6 +103,7 @@ export const privateRoutes = [
 ];
 
 export const publicRoutes = [
+  ...GUIDES.map((guide) => ({ path: guide.path, element: <ListeningGuide guide={guide} /> })),
   { path: '/', element: <Home /> },
   { path: '/download', element: <ReleasesPage /> },
   { path: '/releases', element: <ReleasesPage /> },
@@ -134,7 +138,11 @@ export const ProtectedRoutes = () => {
     return <Navigate to='/verify' state={{ email: user?.email }} replace />;
   }
 
-  return <AppShell />;
+  return (
+    <Suspense fallback={<Fallback />}>
+      <AppShell />
+    </Suspense>
+  );
 };
 
 export const PublicRoutes = () => {
@@ -153,12 +161,14 @@ export const PublicRoutes = () => {
   }
 
   return (
-    <main className='w-full'>
-      <Header />
-      <Suspense fallback={<Fallback />}>
-        <Outlet />
-      </Suspense>
-      <Footer />
-    </main>
+    <Suspense fallback={<Fallback />}>
+      <main className='w-full'>
+        <Header />
+        <Suspense fallback={<Fallback />}>
+          <Outlet />
+        </Suspense>
+        <Footer />
+      </main>
+    </Suspense>
   );
 };

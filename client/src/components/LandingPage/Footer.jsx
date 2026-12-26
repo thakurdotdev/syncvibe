@@ -1,3 +1,4 @@
+import { GUIDES } from '@/seo/guides';
 import { memo } from 'react';
 import { Link } from 'react-router-dom';
 import { LOGO_URL } from '@/components/shell/nav';
@@ -19,6 +20,10 @@ const COLUMNS = [
       ['Release notes', '/releases'],
       ['Plans', '/plans'],
     ],
+  },
+  {
+    title: 'Listening guides',
+    links: GUIDES.map((g) => [g.label, g.path]),
   },
   {
     title: 'Account',
@@ -56,7 +61,7 @@ const Footer = memo(() => (
   <footer className='overflow-hidden bg-background text-sm'>
     <div className='hairline-glow' />
     <div className='mx-auto max-w-7xl px-4 pt-14 sm:px-6 sm:pt-16'>
-      <div className='grid gap-10 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]'>
+      <div className='grid gap-10 lg:grid-cols-[minmax(0,3fr)_minmax(0,9fr)]'>
         <div>
           <Link
             to='/'
@@ -87,7 +92,7 @@ const Footer = memo(() => (
           </div>
         </div>
 
-        <nav aria-label='Footer' className='grid grid-cols-2 gap-8 sm:grid-cols-4'>
+        <nav aria-label='Footer' className='grid grid-cols-2 gap-8 sm:grid-cols-3 xl:grid-cols-5'>
           {COLUMNS.map(({ title, links }) => (
             <div key={title}>
               <p className='font-medium'>{title}</p>

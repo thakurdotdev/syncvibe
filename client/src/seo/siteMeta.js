@@ -1,9 +1,10 @@
+import { GUIDES } from './guides.js';
 export const SITE_URL = 'https://syncvibe.thakur.dev';
 export const SITE_NAME = 'SyncVibe';
 export const SITE_TAGLINE = 'Listen to music together, in sync';
 export const DEFAULT_TITLE = 'SyncVibe — Listen to music together, in sync';
 export const DEFAULT_DESCRIPTION =
-  'SyncVibe is a synced music app for web and Android. Start a room, share a code or QR link, manage a shared queue, and hear the same song at the same second with friends.';
+  'Listen to music together online with SyncVibe. Start a free room, invite a friend by code or QR, and share a queue with synced playback on the web and Android.';
 
 export const AUTHOR = {
   name: 'Pankaj Thakur',
@@ -95,9 +96,9 @@ export const FAQS = [
       'SyncVibe is a music listening app for the web and Android that lets friends listen to the same song at the same second in a shared room. It also includes solo music streaming, playlists, listening history, direct messages, and web video calls. Built by Pankaj Thakur, it is hosted at syncvibe.thakur.dev.',
   },
   {
-    question: 'How does listening together work?',
+    question: 'How can I listen to music together online with a friend?',
     answer:
-      'Everyone in a room follows the same player. When someone plays, pauses, skips, or moves through a song, every other device follows, and SyncVibe keeps correcting for each connection so nobody drifts.',
+      'Start a free SyncVibe room, choose a song and share the room code or QR code. Your friend can join from a browser or the Android app. Both devices follow the same playback position and shared queue.',
   },
   {
     question: 'Do my friends need the app or a Pro plan?',
@@ -121,6 +122,7 @@ export const FAQS = [
 ];
 
 export const PUBLIC_INDEXABLE_PATHS = [
+  ...GUIDES.map((g) => g.path),
   '/',
   '/plans',
   '/download',
@@ -131,16 +133,35 @@ export const PUBLIC_INDEXABLE_PATHS = [
 ];
 
 export const ROUTE_SEO = {
+  ...Object.fromEntries(
+    GUIDES.map((g) => [
+      g.path,
+      {
+        title: g.title + ' — SyncVibe',
+        description: g.description,
+        keywords: g.keywords,
+        robots: 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1',
+        canonical: SITE_URL + g.path,
+        ogType: 'article',
+        sitemap: { priority: '0.8', changefreq: 'monthly', lastmod: '2026-12-26' },
+        breadcrumb: g.label,
+      },
+    ])
+  ),
+
   '/': {
+    keywords:
+      'SyncVibe, listen to music together online, synced music rooms, shared music queue, listen with friends, web and Android music app',
     title: DEFAULT_TITLE,
     description: DEFAULT_DESCRIPTION,
     robots: 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1',
     canonical: `${SITE_URL}/`,
     ogType: 'website',
-    sitemap: { priority: '1.0', changefreq: 'weekly', lastmod: LAST_UPDATED },
+    sitemap: { priority: '1.0', changefreq: 'weekly', lastmod: '2026-12-26' },
     breadcrumb: null,
   },
   '/plans': {
+    keywords: 'SyncVibe pricing, free listening rooms, SyncVibe Pro, room limits',
     title: 'Plans & Pricing — SyncVibe Free vs Pro',
     description:
       'Compare SyncVibe Free (₹0 forever, 2 listeners, 3 queued songs) and SyncVibe Pro (₹299/year, up to 10 listeners, 50 queued songs, room chat, GIFs, and sound clips).',
@@ -151,6 +172,8 @@ export const ROUTE_SEO = {
     breadcrumb: 'Plans & Pricing',
   },
   '/download': {
+    keywords:
+      'SyncVibe Android APK, download SyncVibe, Android music sync app, background playback',
     title: 'Download SyncVibe for Android (APK) — Web & Mobile',
     description:
       'Download the signed universal SyncVibe Android APK (Android 8.0+) with background playback, notification controls, and invite alerts. On iPhone, listen in your browser.',
@@ -161,6 +184,7 @@ export const ROUTE_SEO = {
     breadcrumb: 'Download for Android',
   },
   '/releases': {
+    keywords: 'SyncVibe release notes, Android APK versions, APK checksums',
     title: 'Release Notes & APK History — SyncVibe',
     description:
       'Browse SyncVibe for Android release notes, past versions, file sizes, and SHA-256 checksums for every signed release APK.',
@@ -171,6 +195,7 @@ export const ROUTE_SEO = {
     breadcrumb: 'Releases',
   },
   '/privacy-policy': {
+    keywords: 'SyncVibe privacy policy, listening history, personal data',
     title: 'Privacy Policy — SyncVibe',
     description:
       'Learn how SyncVibe collects, uses, and protects your account information, listening usage data, and Razorpay payment details.',
@@ -181,6 +206,7 @@ export const ROUTE_SEO = {
     breadcrumb: 'Privacy Policy',
   },
   '/terms-of-services': {
+    keywords: 'SyncVibe terms of service, account terms',
     title: 'Terms of Service — SyncVibe',
     description:
       'Read the SyncVibe Terms of Service covering account responsibilities, acceptable use, PRO subscriptions, and governing law.',
@@ -191,6 +217,7 @@ export const ROUTE_SEO = {
     breadcrumb: 'Terms of Service',
   },
   '/refund-policy': {
+    keywords: 'SyncVibe refund policy, duplicate payments',
     title: 'Refund & Cancellation Policy — SyncVibe',
     description:
       'SyncVibe PRO is a one-time, non-refundable yearly purchase with no auto-renewal. Read how duplicate charges and failed transactions are handled.',
@@ -329,7 +356,6 @@ function buildOrganizationNode() {
       email: AUTHOR.email,
       url: `${SITE_URL}/privacy-policy`,
     },
-    sameAs: [AUTHOR.url, AUTHOR.xUrl, AUTHOR.githubUrl],
   };
 }
 
@@ -353,8 +379,9 @@ function buildSoftwareAppNode() {
     '@id': `${SITE_URL}/#app`,
     name: SITE_NAME,
     url: `${SITE_URL}/`,
-    downloadUrl: `${SITE_URL}/download`,
-    applicationCategory: 'MusicApplication',
+    identifier: ANDROID_PACKAGE,
+    installUrl: `${SITE_URL}/download`,
+    applicationCategory: 'MultimediaApplication',
     applicationSubCategory: 'Social Music Streaming',
     operatingSystem: `Web Browser, ${ANDROID_MIN_VERSION}`,
     description: DEFAULT_DESCRIPTION,
@@ -418,8 +445,12 @@ export function buildStructuredData(pathname) {
       url: seo.canonical,
       name: seo.title,
       description: seo.description,
+      keywords: seo.keywords,
       inLanguage: 'en',
       isPartOf: { '@id': `${SITE_URL}/#website` },
+      ...((normalized === '/' || normalized === '/download') && {
+        mainEntity: { '@id': `${SITE_URL}/#app` },
+      }),
       about: { '@id': `${SITE_URL}/#app` },
       ...(seo.breadcrumb ? { breadcrumb: { '@id': `${seo.canonical}#breadcrumb` } } : {}),
     },
@@ -429,7 +460,12 @@ export function buildStructuredData(pathname) {
     graph.push(buildBreadcrumbNode(normalized, seo.breadcrumb));
   }
 
-  if (normalized === '/' || normalized === '/plans' || normalized === '/download') {
+  if (
+    normalized === '/' ||
+    normalized === '/releases' ||
+    normalized === '/plans' ||
+    normalized === '/download'
+  ) {
     graph.push(buildSoftwareAppNode());
   }
 

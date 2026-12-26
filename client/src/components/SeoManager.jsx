@@ -44,6 +44,9 @@ export default function SeoManager() {
   useEffect(() => {
     const seo = getRouteSeo(pathname);
 
+    if (seo.keywords) upsertMeta('meta[name="keywords"]', { name: 'keywords' }, seo.keywords);
+    else document.head.querySelector('meta[name="keywords"]')?.remove();
+
     if (!seo.isPrivate) {
       document.title = seo.title;
     }
