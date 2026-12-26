@@ -778,3 +778,19 @@
     transition: none;
   }
 }
+
+/* Keep the static page usable if the application bundle never arrives. */
+.startup {
+  display: none;
+}
+
+.booting .startup {
+  display: grid;
+  min-height: 100svh;
+  place-items: center;
+  font: 700 1.5rem var(--font-display);
+}
+
+.booting .static-page {
+  display: none;
+}

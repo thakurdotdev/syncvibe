@@ -1,3 +1,4 @@
+import { GUIDES } from './src/seo/guides.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
@@ -51,6 +52,7 @@ function renderFooter() {
         <p class="mt-2 max-w-md">Listen to the same song at the same second with your friends, on the web and Android.</p>
         <nav aria-label="Footer" class="mt-6 flex flex-wrap gap-x-6 gap-y-2">
           <a href="/">Home</a>
+${GUIDES.map((g) => `<a href="${g.path}">${escapeHtml(g.label)}</a>`).join('')}
           <a href="/download">Android app</a>
           <a href="/releases">Release notes</a>
           <a href="/plans">Plans</a>
@@ -95,8 +97,8 @@ function renderHomeBody() {
     ${renderHeader()}
     <main class="mx-auto max-w-7xl space-y-16 px-4 py-16 sm:px-6">
       <section>
-        <h1 class="font-display text-5xl font-bold tracking-tight">Press play. Everyone hears it.</h1>
-        <p class="mt-4 max-w-2xl text-lg text-muted-foreground">Start a SyncVibe room and your friends hear the same song at the same second, on a phone or in a browser. Skip, add the next song, or react, and every screen follows.</p>
+        <h1 class="font-display text-5xl font-bold tracking-tight">Listen to music together with SyncVibe</h1>
+        <p class="mt-4 max-w-2xl text-lg text-muted-foreground">Start a free room on the web or Android and invite friends with a code or QR link. Everyone hears the same song in sync and can add songs to the shared queue.</p>
         <p class="mt-6 flex flex-wrap gap-4"><a href="/register">Create free account</a> · <a href="/download">Get the Android app</a></p>
       </section>
       <section id="how-it-works">
@@ -197,6 +199,15 @@ function renderLegalBody({ title, sections }) {
 }
 
 function renderFallbackBody(pathname) {
+  const guide = GUIDES.find((g) => g.path === pathname);
+  if (guide)
+    return `${renderHeader()}<main class="mx-auto max-w-4xl space-y-8 px-4 py-16">
+<h1>${escapeHtml(guide.title)}</h1><p>${escapeHtml(guide.description)}</p>
+<p><a href="/register">Create free account</a> · <a href="/download">Get the Android app</a></p>
+<h2>${escapeHtml(guide.heading)}</h2>
+<ol>${guide.steps.map(([title, body]) => `<li><h3>${escapeHtml(title)}</h3><p>${escapeHtml(body)}</p></li>`).join('')}</ol>
+<h2>${escapeHtml(guide.question)}</h2><p>${escapeHtml(guide.answer)}</p>
+</main>${renderFooter()}`;
   switch (pathname) {
     case '/':
       return renderHomeBody();
@@ -271,6 +282,7 @@ function renderFallbackBody(pathname) {
 function buildHeadTags(pathname, seo) {
   const jsonLd = buildStructuredData(pathname);
   const tags = [
+    ...(seo.keywords ? [`<meta name="keywords" content="${escapeHtml(seo.keywords)}" />`] : []),
     `<title>${escapeHtml(seo.title)}</title>`,
     `<meta name="description" content="${escapeHtml(seo.description)}" />`,
     `<meta name="robots" content="${escapeHtml(seo.robots)}" />`,
@@ -330,7 +342,7 @@ function applyRouteToTemplate(template, pathname, seo) {
   );
   return withHead.replace(
     '<div id="root"></div>',
-    `<div id="root">${renderFallbackBody(pathname)}</div>`
+    `<div id="root"><div class="startup" role="status">SyncVibe</div><div class="static-page">${renderFallbackBody(pathname)}</div></div>`
   );
 }
 

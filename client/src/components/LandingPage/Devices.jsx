@@ -11,6 +11,48 @@ const POINTS = [
 ];
 
 // Real screenshots of the same room: the web app leads, the phone straddles its right edge.
+export const RoomScreens = ({ loading }) => (
+  <div className='relative pr-[18%] lg:pr-[22%]'>
+    <div className='bezel'>
+      <div className='bezel-inner'>
+        <img
+          src='/landing/room-web-light.webp'
+          alt='A SyncVibe room on the web, with the song playing, the queue and the room chat side by side'
+          width={1913}
+          height={1015}
+          loading={loading}
+          className='h-auto w-full dark:hidden'
+        />
+        <img
+          src='/landing/room-web-dark.webp'
+          alt='A SyncVibe room on the web, with the song playing, the queue and the room chat side by side'
+          width={1913}
+          height={1015}
+          loading={loading}
+          className='hidden h-auto w-full dark:block'
+        />
+      </div>
+    </div>
+    <div className='absolute top-[14%] right-0 w-[30%] max-w-[18rem] lg:w-[26%]'>
+      <img
+        src='/landing/room-light.webp'
+        alt='The same room in the Android app'
+        width={720}
+        height={1508}
+        loading={loading}
+        className='h-auto w-full rounded-[1.6rem] border-[5px] border-foreground/10 bg-background shadow-2xl shadow-scrim/40 sm:rounded-[2.2rem] sm:border-[6px] dark:hidden'
+      />
+      <img
+        src='/landing/room-dark.webp'
+        alt='The same room in the Android app'
+        width={720}
+        height={1508}
+        loading={loading}
+        className='hidden h-auto w-full rounded-[1.6rem] border-[5px] border-foreground/10 bg-background shadow-2xl shadow-scrim/40 sm:rounded-[2.2rem] sm:border-[6px] dark:block'
+      />
+    </div>
+  </div>
+);
 const Devices = memo(() => (
   <section id='android' className='scroll-mt-24 py-16 sm:py-24'>
     <div className='mx-auto max-w-7xl px-4 sm:px-6'>
@@ -22,47 +64,9 @@ const Devices = memo(() => (
         </p>
       </div>
 
-      <div className='relative mt-10 pr-[18%] sm:mt-14 lg:pr-[22%]'>
-        <div className='bezel'>
-          <div className='bezel-inner'>
-            <img
-              src='/landing/room-web-light.webp'
-              alt='A SyncVibe room on the web, with the song playing, the queue and the room chat side by side'
-              width={1913}
-              height={1015}
-              loading='lazy'
-              className='h-auto w-full dark:hidden'
-            />
-            <img
-              src='/landing/room-web-dark.webp'
-              alt='A SyncVibe room on the web, with the song playing, the queue and the room chat side by side'
-              width={1913}
-              height={1015}
-              loading='lazy'
-              className='hidden h-auto w-full dark:block'
-            />
-          </div>
-        </div>
-        <div className='absolute top-[14%] right-0 w-[30%] max-w-[18rem] lg:w-[26%]'>
-          <img
-            src='/landing/room-light.webp'
-            alt='The same room in the Android app'
-            width={720}
-            height={1508}
-            loading='lazy'
-            className='h-auto w-full rounded-[1.6rem] border-[5px] border-foreground/10 bg-background shadow-2xl shadow-scrim/40 sm:rounded-[2.2rem] sm:border-[6px] dark:hidden'
-          />
-          <img
-            src='/landing/room-dark.webp'
-            alt='The same room in the Android app'
-            width={720}
-            height={1508}
-            loading='lazy'
-            className='hidden h-auto w-full rounded-[1.6rem] border-[5px] border-foreground/10 bg-background shadow-2xl shadow-scrim/40 sm:rounded-[2.2rem] sm:border-[6px] dark:block'
-          />
-        </div>
+      <div className='mt-10 sm:mt-14'>
+        <RoomScreens loading='lazy' />
       </div>
-
       <dl className='mt-24 grid gap-x-8 gap-y-6 border-t border-border pt-8 sm:mt-28 sm:grid-cols-2 lg:mt-36 lg:grid-cols-4'>
         {POINTS.map(([title, description]) => (
           <div key={title}>

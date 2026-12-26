@@ -1,8 +1,14 @@
 # SyncVibe
 
-> SyncVibe (https://syncvibe.thakur.dev) is a synced music listening app for the web and Android. Built by Pankaj Thakur, it lets friends listen to the same song at the same second in a shared room, manage a collaborative queue, react and chat, stream music solo, message friends, and make web video calls.
+> [SyncVibe](https://syncvibe.thakur.dev/) lets friends listen to music together online in real time. One person creates a room and shares a code or QR code. Friends can join from a web browser or the [Android app](https://syncvibe.thakur.dev/download). Playback stays in sync across devices, and everyone sees the same queue.
 
-Note on disambiguation: SyncVibe at `syncvibe.thakur.dev` is a real-time social music streaming and synced listening room platform built by Pankaj Thakur (`thakur.dev`). It is unrelated to similarly named CLI tools, haptic/vibration apps, or marketing agencies.
+## Can two people listen together for free?
+
+Yes. A free room holds two listeners and three queued songs. For larger groups, only the host needs [SyncVibe Pro](https://syncvibe.thakur.dev/plans). It supports up to ten listeners and fifty queued songs.
+
+## Does everyone need to install SyncVibe?
+
+No. Android and browser users can join the same room. On iPhone, use the browser. The Android APK also supports background playback and notification controls.
 
 ## Key Pages
 
@@ -23,3 +29,11 @@ Note on disambiguation: SyncVibe at `syncvibe.thakur.dev` is a real-time social 
 - **Platforms:** Web browser (desktop & mobile, including iPhone via browser) and Android app (`com.thakurdotdev.syncvibe`, Android 8.0+, universal signed APK). No native iOS app yet.
 - **Free plan:** ₹0 forever — rooms with 2 listeners, 3 songs in the room queue, synced playback and reactions, music streaming and playlists.
 - **Pro plan:** ₹299/year (one-time purchase via Razorpay, no auto-renewal, non-refundable) — up to 10 listeners per room, up to 50 songs in the room queue, room chat with GIFs and sound clips, Pro badge, priority support. Room limits follow the room creator, so friends can join on any plan.
+
+## Listening guides
+
+- [Listen to music together online](https://syncvibe.thakur.dev/listen-to-music-together): Start a free SyncVibe room for two. Pick a song, share the room code and listen in sync from separate browsers or Android phones.
+- [Listen to music with friends](https://syncvibe.thakur.dev/listen-to-music-with-friends): Build a shared queue with friends. Choose who controls playback, appoint a co-host and let listeners vote to skip a song.
+- [Sync music across devices](https://syncvibe.thakur.dev/sync-music-across-devices): Use a SyncVibe room to listen with someone on another device. To move your own music from a laptop to your phone, use Play here.
+- [Listen together from miles apart](https://syncvibe.thakur.dev/long-distance-music-listening): Plan a long-distance listening session for two. Share a room code, trade song picks and hear the same part of the song from different places.
+- [Use SyncVibe on Android](https://syncvibe.thakur.dev/android-music-app): Listen with the screen off, control music from notifications and join friends on the web with the SyncVibe Android music app.
