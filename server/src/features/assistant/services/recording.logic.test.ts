@@ -72,3 +72,15 @@ it('infers numbered soundtrack subtitles only with enough dated releases', () =>
   );
   assert.equal(numberedAlbum('Summer of 69'), undefined);
 });
+
+it('prefers the original to more popular editions across catalog album shapes', () => {
+  const first = { ...original, album: { name: 'North' } };
+  for (const copy of [
+    { ...deluxe, album: { name: deluxe.album } },
+    { ...deluxe, album: undefined, album_name: deluxe.album },
+    { ...deluxe, album: {}, album_name: deluxe.album },
+  ]) {
+    assert.equal(preferredRecording([copy, first], neutral), first);
+    assert.equal(preferredRecording([first, copy], neutral), first);
+  }
+});

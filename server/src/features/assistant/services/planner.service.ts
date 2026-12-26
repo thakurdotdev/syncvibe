@@ -58,7 +58,10 @@ export async function planMusic<T>(text: string, select: Parameters<typeof resol
   const track = trackRequest(text);
   if (
     track &&
-    (track.bare || track.albumHint || (track.filters.album && !track.filters.artists.length))
+    (track.bare ||
+      track.filters.language ||
+      track.albumHint ||
+      (track.filters.album && !track.filters.artists.length))
   )
     return resolveTrack(track, select);
   if (themeSelection(text)) return resolveMusic(text, select);

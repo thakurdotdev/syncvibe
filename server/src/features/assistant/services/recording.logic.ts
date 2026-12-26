@@ -26,7 +26,10 @@ function recordingKey(song: Song) {
 }
 
 function edition(song: Song) {
-  const album = typeof song.album === 'string' ? song.album : song.album_name;
+  const album =
+    typeof song.album === 'string'
+      ? song.album
+      : ((song.album as { name?: string } | null)?.name ?? song.album_name);
   return Number(/\b(deluxe|edition|collection|hits|best of|compilation)\b/i.test(String(album)));
 }
 
