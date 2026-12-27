@@ -29,13 +29,14 @@ it('plays Tinku Jia instead of Ye Dil Deewana even when Tinku Jiya appears in cr
   t.mock.method(db, 'transaction', async (read) => read({}));
   t.mock.method(db, 'query', async (_sql, { replacements }) => {
     if (_sql.startsWith('SET LOCAL')) return [];
-    if (replacements.title) assert.match(_sql, /s\.name % :title/);
-    if (replacements.album) {
+    if (replacements.candidateIds) assert.match(_sql, /s\."songId" IN \(:candidateIds\)/);
+    else if (replacements.title) assert.match(_sql, /s\.name % :title/);
+    if (replacements.album && !replacements.candidateIds) {
       assert.match(_sql, /lower\(s."albumName"\) = lower\(:album\)/);
       assert.match(_sql, /song_likes l WHERE l.song_ref_id = s.id AND l.user_id = :userId/);
     }
     queries.push(replacements);
-    return rows.map((songData) => ({ songData }));
+    return rows.map((songData) => ({ songData, albumName: songData.albumName }));
   });
   for (const text of ['play Tinku Jiya song', 'play Tinku Jia', 'play the song Tinku Jiya']) {
     const result = await resolveMusic(text, select);
@@ -104,6 +105,27 @@ it('plays Tinku Jia instead of Ye Dil Deewana even when Tinku Jiya appears in cr
   assert.deepEqual(await spoken(), []);
   rows.push(alternate);
   assert.deepEqual(await spoken(), [alternate]);
+  const second = { ...alternate, id: 'second' };
+  rows.push(second);
+  const neural = (album?: string) =>
+    selectMusic(
+      1,
+      {
+        artists: ['Arijit Singh'],
+        title: 'Chana Meriya',
+        limit: 1,
+        album,
+        candidateIds: ['blocked', 'disliked', 'other-singer', 'missing', 'second', 'eligible'],
+      },
+      undefined,
+      restricted
+    );
+  assert.deepEqual(await neural(), [second, alternate]);
+  rows = rows.map((row) => ({ ...row, albumName: row.id === 'eligible' ? 'Horizon' : 'Horizons' }));
+  assert.deepEqual(
+    (await neural('Horizon')).map((song) => song.id),
+    ['eligible']
+  );
   const ghazal = {
     id: 'ghazal',
     name: 'Hoshwalon Ko Khabar Kya',

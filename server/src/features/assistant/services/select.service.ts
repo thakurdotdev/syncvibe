@@ -30,7 +30,7 @@ import {
 } from '../../music/services/catalog-search.service';
 import { chooseTitle, rankMix, type Rank } from './ranking.service';
 
-type CatalogSelection = Selection & { sourcePlaylistId?: number };
+type CatalogSelection = Selection & { sourcePlaylistId?: number; candidateIds?: string[] };
 type SongData = Record<string, unknown>;
 
 function hasPerformer(song: SongData, artist: string) {
@@ -192,7 +192,8 @@ async function readCatalog(
     conditions.push('m.themes @> ARRAY[:primaryTheme]::text[]');
     if (filters.excludeThemes) conditions.push('NOT (m.themes && ARRAY[:excluded]::text[])');
   }
-  const title = filters.title && catalogMatch('title');
+  if (filters.candidateIds) conditions.push('s."songId" IN (:candidateIds)');
+  const title = !filters.candidateIds && filters.title && catalogMatch('title');
   if (title)
     conditions.push(
       alternatives.length
@@ -214,6 +215,7 @@ async function readCatalog(
         transaction,
         type: QueryTypes.SELECT,
         replacements: {
+          candidateIds: filters.candidateIds,
           sourcePlaylistId: filters.sourcePlaylistId,
           primaryTheme: filters.themes?.[0],
           themes: filters.themes,
@@ -441,6 +443,13 @@ export async function selectMusic(
       candidates = rankTitles(title, exact, name).some((item) => item.rank <= 1)
         ? exact
         : related.concat(exact);
+    }
+    if (filters.candidateIds) {
+      const indexed = new Map(candidates.map((song) => [String(song.id), song]));
+      return filters.candidateIds
+        .map((id) => indexed.get(id))
+        .filter((song): song is SongData => !!song)
+        .slice(0, 5);
     }
     if (match === 'exactTitle') {
       candidates = rankTitles(title, candidates, name, true)

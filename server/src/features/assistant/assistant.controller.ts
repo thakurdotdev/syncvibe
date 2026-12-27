@@ -1,3 +1,8 @@
+import { neuralCandidates } from './services/neural.service';
+import { getIO } from '@/utils/socket-emitter';
+import { turnId } from './services/turn';
+import { withinTurn, withTurn } from './services/turn';
+import { listConversations } from '../chat/services/conversation.service';
 import { measure } from './services/timing';
 import { agentContext } from './services/agent.context';
 import { listSavedRooms } from '../rooms/services/saved-rooms.service';
@@ -181,74 +186,122 @@ export const search: RequestHandler = async (req, res) => {
   }
 };
 
-export const plan: RequestHandler = async (req, res) => {
-  res.set('Cache-Control', 'private, no-store');
-  const { text, shareRequest } = req.body ?? {};
-  if (typeof text !== 'string' || shareRequest !== true || !text.trim() || text.length > 300) {
-    res.status(400).json({ message: 'Invalid assistant request.' });
-    return;
-  }
-  if (!process.env.GROQ_API_KEY) {
-    res.sendStatus(503);
-    return;
-  }
-  const controller = new AbortController();
-  res.once('close', () => controller.abort());
-  const done = measure('plan');
-  res.once('finish', () => done(res.statusCode));
-  const interactive = req.body.planVersion === 4;
-  const contextual =
-    res.locals.ownerMode === true &&
-    (req.body.planVersion === 3 || (interactive && req.body.useOwnerContext === true));
-  const signal = AbortSignal.any([
-    controller.signal,
-    AbortSignal.timeout(interactive ? (contextual ? 9000 : 6500) : contextual ? 20000 : 8000),
-  ]);
-  let searched = false;
-  try {
-    const titles = titleAlternatives(req.body.titleAlternatives);
-    const getProfile = requestProfile(req.user!.userid);
-    const trackSearch =
-      (select: ReturnType<typeof musicSelector>) =>
-      (...args: Parameters<typeof select>) => {
-        searched = true;
-        return select(...args);
-      };
-    const result = await assistantPlan(
-      text,
-      trackSearch(
-        musicSelector(
-          req.user!.userid,
-          interactive ? undefined : catalogRanker(signal),
-          titles,
-          getProfile
-        )
-      ),
-      signal,
-      () => listSavedRooms(req.user!.userid),
-      trackSearch(musicSelector(req.user!.userid, undefined, titles, getProfile)),
-      interactive || req.body.planVersion === 2 || req.body.planVersion === 3,
-      interactive ? contextual : res.locals.ownerMode === true,
-      contextual ? agentContext(req.user!.userid, req.body.context, getProfile) : undefined,
-      interactive
-        ? { hasSelection: req.body.hasSelection === true, musicReply: req.body.musicReply }
-        : undefined
-    );
-    if (interactive && (!result || result.kind === 'failure')) {
-      const reason = signal.aborted ? 'unavailable' : (result?.reason ?? 'unsupported');
-      res.status(reason === 'unavailable' ? 503 : 422).json({ reason, searched });
-      return;
-    }
-    if (!result) {
-      res.status(422).json({ message: 'No matching action or music.' });
-      return;
-    }
-    res.json(result);
-  } catch (error) {
-    if (error instanceof AmbiguousTrack) {
-      res.status(422).json({ reason: 'ambiguous_track', searched: true });
-      return;
-    }
-    res.status(503).json({ message: 'Assistant unavailable.', ...(interactive && { searched }) });
-  }
+export const recipientCandidates: RequestHandler = async (req, res) => {
+  const chats = await listConversations(req.user!.userid);
+  res.set('Cache-Control', 'private, no-store').json({
+    conversations: chats.map(({ id, peer, blocked, archived, lastMessageAt, lastMessage }) => ({
+      id,
+      peer: { userid: peer.userid, name: peer.name },
+      blocked,
+      archived,
+      lastMessageAt,
+      lastMessage: lastMessage ? { id: lastMessage.id } : null,
+    })),
+  });
 };
+
+export const plan: RequestHandler = (req, res) =>
+  withTurn(req.body?.turnId, async () => {
+    res.set('Cache-Control', 'private, no-store');
+    const { text, shareRequest } = req.body ?? {};
+    if (typeof text !== 'string' || shareRequest !== true || !text.trim() || text.length > 300) {
+      res.status(400).json({ message: 'Invalid assistant request.' });
+      return;
+    }
+    if (!process.env.GROQ_API_KEY) {
+      res.sendStatus(503);
+      return;
+    }
+    const controller = new AbortController();
+    res.once('close', () => controller.abort());
+    const id = turnId();
+    const candidate =
+      typeof req.body.socketId === 'string'
+        ? getIO()?.sockets.sockets.get(req.body.socketId)
+        : undefined;
+    const socket =
+      candidate &&
+      req.sessionId &&
+      candidate.data.identity?.sessionId === req.sessionId &&
+      candidate.data.identity.userId === req.user!.userid
+        ? candidate
+        : undefined;
+    const cancel = (turn: unknown) => {
+      if (turn === id) controller.abort();
+    };
+    socket?.on('assistant:cancel', cancel);
+    res.once('close', () => socket?.off('assistant:cancel', cancel));
+    const done = measure('plan');
+    res.once('finish', () => done(res.statusCode));
+    const interactive = req.body.planVersion === 4;
+    const contextual =
+      res.locals.ownerMode === true &&
+      (req.body.planVersion === 3 || (interactive && req.body.useOwnerContext === true));
+    const signal = AbortSignal.any([
+      controller.signal,
+      AbortSignal.timeout(interactive ? (contextual ? 9000 : 6500) : contextual ? 20000 : 8000),
+    ]);
+    let searched = false;
+    try {
+      const titles = titleAlternatives(req.body.titleAlternatives);
+      const getProfile = requestProfile(req.user!.userid);
+      const trackSearch =
+        (select: ReturnType<typeof musicSelector>) =>
+        (...args: Parameters<typeof select>) => {
+          signal.throwIfAborted();
+          if (!searched) socket?.emit('assistant:resolving', id);
+          searched = true;
+          return select(...args);
+        };
+      const result = await withinTurn(signal, () =>
+        assistantPlan(
+          text,
+          trackSearch(musicSelector(req.user!.userid, catalogRanker(signal), titles, getProfile)),
+          signal,
+          () => listSavedRooms(req.user!.userid),
+          trackSearch(musicSelector(req.user!.userid, undefined, titles, getProfile)),
+          interactive || req.body.planVersion === 2 || req.body.planVersion === 3,
+          interactive ? contextual : res.locals.ownerMode === true,
+          contextual ? agentContext(req.user!.userid, req.body.context, getProfile) : undefined,
+          interactive
+            ? {
+                hasSelection: req.body.hasSelection === true,
+                semantic: req.body.semantic === true,
+                suggestions:
+                  req.body.semantic === true
+                    ? async (filters) => {
+                        const candidateIds = await neuralCandidates(filters.title!, titles, signal);
+                        if (!candidateIds.length || signal.aborted) return [];
+                        return musicSelector(
+                          req.user!.userid,
+                          undefined,
+                          [],
+                          getProfile
+                        )({ ...filters, candidateIds });
+                      }
+                    : undefined,
+                canFindSimilar: req.body.canFindSimilar === true,
+                musicReply: req.body.musicReply,
+                previous: contextual ? req.body.context?.previous : undefined,
+              }
+            : undefined
+        )
+      );
+      if (interactive && (!result || result.kind === 'failure')) {
+        const reason = signal.aborted ? 'unavailable' : (result?.reason ?? 'unsupported');
+        res.status(reason === 'unavailable' ? 503 : 422).json({ reason, searched });
+        return;
+      }
+      if (!result) {
+        res.status(422).json({ message: 'No matching action or music.' });
+        return;
+      }
+      res.json(result);
+    } catch (error) {
+      if (error instanceof AmbiguousTrack) {
+        res.status(422).json({ reason: 'ambiguous_track', searched: true });
+        return;
+      }
+      res.status(503).json({ message: 'Assistant unavailable.', ...(interactive && { searched }) });
+    }
+  });
