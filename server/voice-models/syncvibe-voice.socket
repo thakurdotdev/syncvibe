@@ -1,0 +1,13 @@
+[Unit]
+Description=SyncVibe voice catalog socket
+
+[Socket]
+ListenStream=/var/lib/syncvibe-voice/worker.sock
+SocketGroup=shipyard-apps
+SocketMode=0660
+Accept=yes
+MaxConnections=2
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

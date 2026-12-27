@@ -30,3 +30,7 @@ Each stage is measured from the tap. The last two rows isolate recognition final
 For each language, repeat the same synthetic prompts in quiet and background music, online and offline. Record correct actions, incorrect actions and abstentions separately. Verify negations, interruptions, ambiguous contacts and cancellation without sending real messages. Keep recognition results separate from the planner evaluation, which starts from text.
 
 The four local playback actions use a bundled classifier trained on synthetic examples. To regenerate it from the repository root, run `OPENBLAS_NUM_THREADS=1 "$ASSISTANT_PYTHON" app/scripts/voice/train.py` followed by `npx oxfmt app/lib/assistant/controlWeights.js`. Android recognition still needs a compatible service and installed languages for offline use. The assistant must have an existing access grant.
+
+## Process isolation on Shipyard
+
+The API has a 512 MiB process tree limit. Install `syncvibe-voice.socket` and `syncvibe-voice@.service.in` as system units, replacing `@PROJECT_DIR@` with the persistent Shipyard project directory and dropping the template's `.in` suffix. Enable the socket at boot and create an empty `socket-mode` file in the model directory before launching the API. Systemd then starts one worker per connection with a separate 1 GiB limit. Only the small standard input relay runs under the API. If the socket is unavailable the relay exits, leaving ordinary catalog search available.
