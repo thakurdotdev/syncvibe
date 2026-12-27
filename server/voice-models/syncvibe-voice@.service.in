@@ -1,0 +1,19 @@
+[Unit]
+Description=SyncVibe voice catalog inference
+
+[Service]
+User=shipyard-apps
+WorkingDirectory=@PROJECT_DIR@/current/server
+ExecStart=/opt/syncvibe-voice/venv/bin/python -Bu voice-models/worker.py /var/lib/syncvibe-voice --serve
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/syncvibe-voice
+MemoryMax=1G
+CPUQuota=90%
+Nice=10
+TasksMax=32

@@ -8,6 +8,22 @@ from pathlib import Path
 import sqlite3
 import sys
 import urllib.request
+# Keep model weights outside the API process tree on memory-limited hosts.
+# A persistent marker prevents falling back to an in-process load during boot.
+if __name__ == '__main__' and len(sys.argv) == 2 and (Path(sys.argv[1]) / 'socket-mode').is_file():
+    import socket
+    with socket.socket(socket.AF_UNIX) as connection:
+        connection.connect(str(Path(sys.argv[1]) / 'worker.sock'))
+        with connection.makefile('rb') as replies:
+            for line in sys.stdin.buffer:
+                connection.sendall(line)
+                reply = replies.readline()
+                if not reply:
+                    sys.exit(1)
+                sys.stdout.buffer.write(reply)
+                sys.stdout.buffer.flush()
+    sys.exit()
+
 import numpy as np
 import onnxruntime as ort
 from tokenizers import Tokenizer
