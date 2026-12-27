@@ -28,7 +28,7 @@ const QUICK_REACTION = '❤️';
 // Clicks on controls inside the bubble (sound player, reply quote, media toggle)
 // or finishing a text selection shouldn't toggle the action bar.
 const isPassiveClick = (event) =>
-  !event.target.closest('button, a, video') && !window.getSelection()?.toString();
+  !event.target.closest('button, a, input, video') && !window.getSelection()?.toString();
 
 const bubbleShape = (isOwn, startsGroup, endsGroup) =>
   cn(
@@ -39,7 +39,15 @@ const bubbleShape = (isOwn, startsGroup, endsGroup) =>
 
 const MessageContent = ({ msg, isOwn, mediaBlur }) => {
   if (isSoundMessage(msg)) return <SoundMessage msg={msg} isOwn={isOwn} />;
-  if (isGifMessage(msg)) return <MediaMessage url={msg.gifUrl} globalBlur={mediaBlur} />;
+  if (isGifMessage(msg))
+    return (
+      <MediaMessage
+        url={msg.gifUrl}
+        preview={msg.gifPreview}
+        mp4={msg.gifMp4}
+        globalBlur={mediaBlur}
+      />
+    );
   if (isEmojiOnly(msg.message)) {
     return <p className='select-none text-4xl leading-tight'>{msg.message}</p>;
   }
@@ -123,8 +131,11 @@ const ChatMessage = ({
           </div>
         )}
 
+        {/* The bubble contains separate links and playback buttons, so it cannot be a native button. */}
         <div
-          role={canInteract ? 'button' : undefined}
+          // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role
+          role='button'
+          aria-disabled={!canInteract}
           tabIndex={canInteract ? 0 : undefined}
           aria-label={
             canInteract ? `Message from ${msg.userName || 'you'}. Show actions` : undefined
@@ -134,7 +145,7 @@ const ChatMessage = ({
           onDoubleClick={
             canInteract
               ? (e) => {
-                  if (e.target.closest('button, a, video')) return;
+                  if (e.target.closest('button, a, input, video')) return;
                   window.getSelection()?.removeAllRanges();
                   react(QUICK_REACTION);
                 }
@@ -143,7 +154,10 @@ const ChatMessage = ({
           onKeyDown={
             canInteract
               ? (event) => {
-                  if (event.key === 'Enter' || event.key === ' ') {
+                  if (
+                    event.target === event.currentTarget &&
+                    (event.key === 'Enter' || event.key === ' ')
+                  ) {
                     event.preventDefault();
                     onActivate(msg.id);
                   }

@@ -132,22 +132,21 @@ export const loadOlder = (conversationId, pageSize = PAGE_SIZE) => {
   return request;
 };
 
-/** A jump (to a quoted message, a search result) loads at most this far back. */
+/** A jump (to a quoted message, a search result) loads history in batches. */
 const JUMP_PAGE_SIZE = 100;
-const JUMP_MAX_PAGES = 20;
 
 /**
  * Loads older messages until `messageId` is in the conversation's thread. False if it isn't
- * there to find: deleted, or further back than a jump goes.
+ * there to find: deleted or unavailable.
  */
-export const loadUntil = async (conversationId, messageId) => {
-  for (let page = 0; page <= JUMP_MAX_PAGES; page++) {
+export const loadUntil = async (conversationId, messageId, signal) => {
+  while (!signal?.aborted) {
     const thread = store().threads[conversationId];
     if (!thread || thread.status !== 'ready') return false;
     if (thread.messages.some((m) => m.id === messageId)) return true;
     const oldest = thread.messages.find((m) => m.id != null);
     // Already past where it would be: it was deleted.
-    if (!thread.hasMore || !oldest || oldest.id < messageId || page === JUMP_MAX_PAGES) {
+    if (!thread.hasMore || !oldest || oldest.id < messageId) {
       return false;
     }
     await loadOlder(conversationId, JUMP_PAGE_SIZE);
@@ -246,6 +245,7 @@ const deliver = async (conversationId, clientId) => {
       clientId,
       body: draft.body,
       gif: draft.gif,
+      sound: draft.sound,
       song: draft.song,
       attachmentId: draft.file ? draft.uploadId : undefined,
       replyToId: draft.replyToId,
@@ -304,7 +304,7 @@ const quoteOf = (replyTo) =>
 const addPending = (
   conversationId,
   clientId,
-  { type, body, attachment, localUrl, replyTo, song = null }
+  { type, body, attachment, localUrl, replyTo, song = null, sound }
 ) =>
   store().addPending({
     id: null,
@@ -315,6 +315,7 @@ const addPending = (
     body,
     attachment,
     localUrl,
+    sound,
     call: null,
     song,
     replyTo: quoteOf(replyTo),
@@ -337,6 +338,8 @@ export const sendGif = (conversationId, gif, replyTo) => {
       width: gif.width,
       height: gif.height,
       url: gif.url,
+      preview: gif.preview,
+      mp4: gif.mp4,
       downloadUrl: null,
     },
     replyTo,
@@ -383,16 +386,20 @@ export const sendSong = async (conversationId, song, replyTo) => {
  * `files` are `{ file, kind, durationSec? }` that passed `checkFile`; `durationSec` is for a
  * recording whose file doesn't say how long it is.
  */
-export const sendMessage = async (conversationId, { body, files = [], replyTo }) => {
+export const sendMessage = async (
+  conversationId,
+  { body, files = [], replyTo, onTextDelivery, sound }
+) => {
   let text = body?.trim() || null;
   if (!text && files.length === 0) return;
   setTyping(conversationId, false);
 
   if (files.length === 0) {
     const clientId = newClientId();
-    drafts.set(clientId, { body: text, replyToId: replyTo?.id ?? null });
-    addPending(conversationId, clientId, { body: text, attachment: null, replyTo });
-    void deliver(conversationId, clientId);
+    drafts.set(clientId, { body: text, sound, replyToId: replyTo?.id ?? null });
+    addPending(conversationId, clientId, { body: text, sound, attachment: null, replyTo });
+    const result = deliver(conversationId, clientId);
+    if (onTextDelivery) void result.then(onTextDelivery);
     return;
   }
 

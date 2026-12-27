@@ -8,6 +8,8 @@ import {
   Mic,
   Music2,
   Paperclip,
+  Plus,
+  Volume2,
   Pencil,
   Play,
   SendHorizontal,
@@ -26,6 +28,13 @@ import {
   replyLabel,
 } from '@/lib/attachments';
 import { MAX_MESSAGE_LENGTH, setTyping } from '@/lib/chat';
+import SoundPicker from '@/Pages/GroupMusic/chat/SoundPicker';
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+} from '../ui/dropdown-menu';
 import MediaPicker from '@/Pages/GroupMusic/chat/MediaPicker';
 import { draftOf, useChatDraftStore } from '@/stores/chatDraftStore';
 import SongPickerDialog from './SongPickerDialog';
@@ -129,6 +138,7 @@ const MessageInput = ({
   onSaveEdit,
   onSend,
   onSendGif,
+  onSendSound,
   onSendSong,
   onSendVoice,
   files,
@@ -171,6 +181,8 @@ const MessageInput = ({
 
   useEffect(() => () => setTyping(conversationId, false), [conversationId]);
 
+  const [soundsOpen, setSoundsOpen] = useState(false);
+  const plus = useRef(null);
   const [gifsOpen, setGifsOpen] = useState(false);
   const [songsOpen, setSongsOpen] = useState(false);
   const pickSong = (song) => {
@@ -184,7 +196,7 @@ const MessageInput = ({
   const pickGif = useCallback(
     (url, _item, size) => {
       setGifsOpen(false);
-      onSendGif({ url, ...size });
+      onSendGif({ url, ...size, preview: _item.preview, mp4: _item.mp4 });
       inputRef.current?.focus();
     },
     [onSendGif]
@@ -304,16 +316,37 @@ const MessageInput = ({
       ) : (
         <div ref={rowRef} className='flex items-end gap-1'>
           {!editing && (
-            <Button
-              variant='ghost'
-              size='icon'
-              className='shrink-0 rounded-full'
-              onClick={() => fileInputRef.current?.click()}
-              aria-label='Attach files'
-              title='Attach files. You can also paste or drop them here.'
-            >
-              <Paperclip className='h-5 w-5 text-muted-foreground' />
-            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  ref={plus}
+                  variant='ghost'
+                  size='icon'
+                  className='shrink-0 rounded-full'
+                  aria-label='Add attachment'
+                >
+                  <Plus />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent
+                align='start'
+                side='top'
+                onCloseAutoFocus={(e) => e.preventDefault()}
+              >
+                <DropdownMenuItem onSelect={() => fileInputRef.current?.click()}>
+                  <Paperclip />
+                  Attach files
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => setSongsOpen(true)}>
+                  <Music2 />
+                  Song
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => setSoundsOpen(true)}>
+                  <Volume2 />
+                  Sounds
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           )}
           {!editing && (
             <Button
@@ -329,18 +362,6 @@ const MessageInput = ({
               <span className='rounded-[4px] border-[1.5px] border-current px-[3px] text-[9.5px] font-extrabold leading-[13px] tracking-wide text-muted-foreground'>
                 GIF
               </span>
-            </Button>
-          )}
-          {!editing && (
-            <Button
-              variant='ghost'
-              size='icon'
-              className='shrink-0 rounded-full'
-              onClick={() => setSongsOpen(true)}
-              aria-label='Share a song'
-              title='Share a song'
-            >
-              <Music2 className='h-5 w-5 text-muted-foreground' />
             </Button>
           )}
           <input
@@ -404,6 +425,17 @@ const MessageInput = ({
       <SongPickerDialog open={songsOpen} onOpenChange={setSongsOpen} onPick={pickSong} />
 
       <AnimatePresence>
+        {soundsOpen && !editing && (
+          <SoundPicker
+            anchorRef={rowRef}
+            toggleRef={plus}
+            onSelect={(sound) => {
+              setSoundsOpen(false);
+              onSendSound(sound);
+            }}
+            onClose={() => setSoundsOpen(false)}
+          />
+        )}
         {gifsOpen && !editing && (
           <MediaPicker
             anchorRef={rowRef}

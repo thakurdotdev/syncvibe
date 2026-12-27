@@ -42,7 +42,10 @@ const ChatPanel = ({
   );
 
   const sendText = useCallback((text) => send(text), [send]);
-  const sendMedia = useCallback((url) => send(url, 'gif'), [send]);
+  const sendMedia = useCallback(
+    (url, item) => send(url, 'gif', { gifPreview: item?.preview, gifMp4: item?.mp4 }),
+    [send]
+  );
   const sendSound = useCallback(
     (sound) =>
       send(sound.url, 'sound', {

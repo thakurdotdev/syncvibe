@@ -56,7 +56,7 @@ const Notice = ({ title, children }) => (
   </div>
 );
 
-const MessageList = ({ conversation, thread, meId, actions, onLoadOlder, onRetryLoad }) => {
+const MessageList = ({ match, conversation, thread, meId, actions, onLoadOlder, onRetryLoad }) => {
   const { messages, status, hasMore, loadingOlder } = thread;
   const starred = useChatStore((s) => s.starred);
   const jump = useChatStore((s) => s.jump);
@@ -145,16 +145,29 @@ const MessageList = ({ conversation, thread, meId, actions, onLoadOlder, onRetry
   }, [status, isEmpty]);
 
   // Older pages load until the message is there, then it scrolls into view, tinted a moment.
+  const jumpAbort = useRef(null);
+  useEffect(() => () => jumpAbort.current?.abort(), [conversation.id, match]);
   const jumpTo = useCallback(
     async (messageId) => {
-      if (!(await loadUntil(conversation.id, messageId))) {
+      jumpAbort.current?.abort();
+      const controller = new AbortController();
+      jumpAbort.current = controller;
+      const found = await loadUntil(conversation.id, messageId, controller.signal);
+      if (controller.signal.aborted) return;
+      if (!found) {
         toast("That message isn't in this chat anymore");
         return;
       }
       requestAnimationFrame(() => {
+        if (controller.signal.aborted) return;
         const target = document.getElementById(`message-${messageId}`);
         if (!target) return;
-        target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        target.scrollIntoView({
+          behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches
+            ? 'instant'
+            : 'smooth',
+          block: 'center',
+        });
         target.classList.add('bg-primary/10');
         setTimeout(() => target.classList.remove('bg-primary/10'), HIGHLIGHT_MS);
       });
@@ -162,7 +175,10 @@ const MessageList = ({ conversation, thread, meId, actions, onLoadOlder, onRetry
     [conversation.id]
   );
 
-  // Sent here from Starred or a search: go to that message once the chat has loaded.
+  useEffect(() => {
+    if (match && status === 'ready') void jumpTo(match.id);
+  }, [match, status, jumpTo]);
+  // Sent here from Starred: go to that message once the chat has loaded.
   useEffect(() => {
     if (!jump || jump.conversationId !== conversation.id || status !== 'ready') return;
     useChatStore.getState().clearJump();
@@ -238,6 +254,7 @@ const MessageList = ({ conversation, thread, meId, actions, onLoadOlder, onRetry
                 <CallMessageBubble message={message} isOwnMessage={message.senderId === meId} />
               ) : (
                 <MessageBubble
+                  searchTerm={match?.id === message.id ? match?.term : undefined}
                   message={message}
                   isOwn={message.senderId === meId}
                   meId={meId}

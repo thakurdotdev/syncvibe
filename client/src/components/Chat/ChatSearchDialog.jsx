@@ -1,141 +1,115 @@
-import { Loader2, Search } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useState, useEffect, useEffectEvent, useRef } from 'react';
 import { MIN_SEARCH_LENGTH, searchConversation } from '@/lib/chat';
-import { previewOf } from '@/stores/chatStore';
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../ui/dialog';
+
+import { ChevronUp, ChevronDown, X, Search } from 'lucide-react';
+import { Button } from '../ui/button';
 import { Input } from '../ui/input';
-import { ScrollArea } from '../ui/scroll-area';
-
-const SEARCH_DELAY_MS = 350;
-
-const formatWhen = (iso) =>
-  new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
-
-const normalize = (text) => text.replace(/\s+/g, ' ').trim();
-
-/** The searched words, in bold, wherever they come in the text. */
-const Highlighted = ({ text, query }) => {
-  const lower = text.toLowerCase();
-  const needle = query.toLowerCase();
-  const parts = [];
-  let from = 0;
-  for (let at = lower.indexOf(needle); at !== -1 && needle; at = lower.indexOf(needle, from)) {
-    if (at > from) parts.push(text.slice(from, at));
-    parts.push(
-      <mark key={at} className='bg-transparent font-semibold text-foreground'>
-        {text.slice(at, at + needle.length)}
-      </mark>
-    );
-    from = at + needle.length;
-  }
-  parts.push(text.slice(from));
-  return parts;
-};
-
-/** Finds messages in this chat by their words or file names, and goes to the one clicked. */
-const ChatSearchDialog = ({ open, onOpenChange, conversationId, meId, peerName, onPick }) => {
-  const [query, setQuery] = useState('');
-  const [results, setResults] = useState(null);
-  const [loading, setLoading] = useState(false);
-  const [failed, setFailed] = useState(false);
-  const term = normalize(query);
-  const searching = term.length >= MIN_SEARCH_LENGTH;
-
-  const changeQuery = (text) => {
-    setQuery(text);
-    const ready = normalize(text).length >= MIN_SEARCH_LENGTH;
-    setLoading(ready);
-    if (!ready) setResults(null);
-  };
-
+import { Card } from '../ui/card';
+export default function ChatSearchHeader({ conversationId, onClose, onMatch }) {
+  const input = useRef(null);
   useEffect(() => {
-    if (!searching) return undefined;
+    const frame = requestAnimationFrame(() => input.current?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, []);
+  const [value, change] = useState('');
+  const [page, setPage] = useState(0);
+  const [retry, refresh] = useState(0);
+  const [results, setResults] = useState(null);
+  const query = value.trim().replace(/\s+/g, ' ');
+  const active = query.length >= MIN_SEARCH_LENGTH;
+  const count = results ? results.length : 0;
+  const selected = results ? results[page] : undefined;
+  const pick = useEffectEvent(onMatch);
+  useEffect(() => {
+    if (!active || !conversationId) return;
     const controller = new AbortController();
     const timer = setTimeout(() => {
-      searchConversation(conversationId, term, controller.signal)
-        .then((messages) => {
-          setResults(messages);
-          setFailed(false);
+      searchConversation(conversationId, query, controller.signal)
+        .then((rows) => {
+          if (!controller.signal.aborted) setResults(rows);
         })
-        .catch(() => !controller.signal.aborted && setFailed(true))
-        .finally(() => !controller.signal.aborted && setLoading(false));
-    }, SEARCH_DELAY_MS);
+        .catch(() => {
+          if (!controller.signal.aborted) setResults(false);
+        });
+    }, 250);
     return () => {
-      controller.abort();
       clearTimeout(timer);
+      controller.abort();
     };
-  }, [term, searching, conversationId]);
-
-  const changeOpen = (next) => {
-    if (!next) changeQuery('');
-    onOpenChange(next);
+  }, [query, active, conversationId, retry]);
+  useEffect(() => {
+    pick(query, selected?.id ?? null);
+  }, [query, selected]);
+  function update(text) {
+    if (text.trim().replace(/\s+/g, ' ') !== query) {
+      setPage(0);
+      setResults(null);
+    }
+    change(text);
+  }
+  const next = (delta) => {
+    if (count) setPage((p) => (p + delta + count) % count);
   };
+  const status = !active
+    ? ''
+    : results === false
+      ? 'Retry'
+      : !results
+        ? 'Searching…'
+        : count
+          ? page + 1 + ' / ' + count + (count === 50 ? '+' : '')
+          : 'No matches';
+  function again() {
+    setResults(null);
+    refresh((n) => n + 1);
+  }
 
+  const close = useEffectEvent(onClose);
+  useEffect(() => {
+    function key(e) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        close();
+      }
+    }
+    document.addEventListener('keydown', key);
+    return () => document.removeEventListener('keydown', key);
+  }, []);
   return (
-    <Dialog open={open} onOpenChange={changeOpen}>
-      <DialogContent className='gap-3 sm:max-w-lg'>
-        <DialogHeader>
-          <DialogTitle>Search this chat</DialogTitle>
-          <DialogDescription>Find a message by its words, or a file by its name.</DialogDescription>
-        </DialogHeader>
-
-        <div className='relative'>
-          <Search className='pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground' />
-          <Input
-            value={query}
-            onChange={(e) => changeQuery(e.target.value)}
-            placeholder={`Search your chat with ${peerName?.split(' ')[0] || 'them'}`}
-            aria-label='Search this chat'
-            className='pl-9 pr-9'
-          />
-          {loading && (
-            <Loader2 className='absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-muted-foreground' />
-          )}
-        </div>
-
-        <ScrollArea className='-mx-2 h-[min(440px,55vh)]'>
-          <div className='space-y-0.5 px-2'>
-            {searching &&
-              results?.map((message) => (
-                <button
-                  key={message.id}
-                  type='button'
-                  onClick={() => {
-                    changeQuery('');
-                    onPick(message);
-                  }}
-                  className='block w-full cursor-pointer rounded-md px-3 py-2 text-left outline-none hover:bg-muted/70 focus-visible:ring-1 focus-visible:ring-ring'
-                >
-                  <span className='flex items-center justify-between gap-2'>
-                    <span className='text-sm font-medium'>
-                      {message.senderId === meId ? 'You' : peerName}
-                    </span>
-                    <span className='text-[11px] tabular-nums text-muted-foreground'>
-                      {formatWhen(message.createdAt)}
-                    </span>
-                  </span>
-                  <span className='line-clamp-3 text-sm text-muted-foreground'>
-                    <Highlighted
-                      text={message.body || message.attachment?.name || previewOf(message, null)}
-                      query={term}
-                    />
-                  </span>
-                </button>
-              ))}
-            {(!searching || (results?.length === 0 && !loading) || failed) && (
-              <p className='px-2 py-10 text-center text-sm text-muted-foreground'>
-                {!searching
-                  ? `Type at least ${MIN_SEARCH_LENGTH} characters.`
-                  : failed
-                    ? "Couldn't search. Check your connection and try again."
-                    : `Nothing in this chat matches "${term}"`}
-              </p>
-            )}
-          </div>
-        </ScrollArea>
-      </DialogContent>
-    </Dialog>
+    <Card className='flex w-full shrink-0 flex-row items-center gap-1 rounded-none border-b p-2 shadow-xs sm:p-3 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-right-3 duration-200'>
+      <Search className='ml-2 hidden size-4 text-muted-foreground sm:block' />
+      <Input
+        ref={input}
+        className='min-w-0 flex-1 text-base'
+        aria-label='Search this chat'
+        placeholder='Search chat'
+        value={value}
+        onChange={(e) => update(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') next(e.shiftKey ? -1 : 1);
+        }}
+      />
+      <output className='ml-1 text-xs tabular-nums text-muted-foreground'>
+        {results === false ? (
+          <Button variant='ghost' onClick={again}>
+            Retry
+          </Button>
+        ) : (
+          status
+        )}
+      </output>
+      {[ChevronUp, ChevronDown, X].map((Icon, i) => (
+        <Button
+          key={i}
+          variant='ghost'
+          className='size-11 shrink-0'
+          disabled={i !== 2 && !count}
+          aria-label={['Previous match', 'Next match', 'Close search'][i]}
+          onClick={() => (i === 2 ? onClose() : next(i ? 1 : -1))}
+        >
+          <Icon />
+        </Button>
+      ))}
+    </Card>
   );
-};
-
-export default ChatSearchDialog;
+}

@@ -1,3 +1,4 @@
+import { getAudioElement } from '@/stores/playerStore';
 /**
  * Sound Effects Audio Manager
  * Manages preview audio and room sound effect playback independently from the main music stream.
@@ -18,39 +19,58 @@ export const soundEffectsManager = {
    * @returns {HTMLAudioElement}
    */
   playPreview: (url, onEnd, onError) => {
-    if (previewAudio) {
-      previewAudio.pause();
-      previewAudio.src = '';
-      if (currentOnEnd) {
-        currentOnEnd();
-      }
-      previewAudio = null;
-      previewUrl = null;
-    }
+    soundEffectsManager.stopPreview();
+    const music = getAudioElement();
+    const volume = music?.volume;
+    const quiet = volume * 0.25;
 
     const audio = new Audio(url);
     audio.volume = SFX_VOLUME;
     audio.preload = 'auto';
+    const timeout = setTimeout(() => {
+      if (previewAudio === audio) soundEffectsManager.stopPreview();
+    }, 15000);
+    const hidden = () => {
+      if (document.hidden && previewAudio === audio) soundEffectsManager.stopPreview();
+    };
+    document.addEventListener('visibilitychange', hidden);
+    let ducked = false;
+    audio.onplaying = () => {
+      clearTimeout(timeout);
+      if (previewAudio === audio && music && music.volume === volume) {
+        music.volume = quiet;
+        ducked = true;
+      }
+    };
     previewAudio = audio;
     previewUrl = url;
-    currentOnEnd = onEnd;
+    currentOnEnd = () => {
+      clearTimeout(timeout);
+      document.removeEventListener('visibilitychange', hidden);
+      audio.onplaying = null;
+      if (ducked && music && music.volume === quiet) music.volume = volume;
+      onEnd?.();
+    };
 
     const cleanup = () => {
       if (previewAudio === audio) {
         previewAudio = null;
         previewUrl = null;
+        const cb = currentOnEnd;
         currentOnEnd = null;
+        cb?.();
       }
-      onEnd?.();
     };
 
     audio.onended = cleanup;
     audio.onerror = (e) => {
+      if (previewAudio !== audio) return;
       cleanup();
       onError?.(e);
     };
 
     audio.play().catch((err) => {
+      if (previewAudio !== audio) return;
       cleanup();
       onError?.(err);
     });
@@ -64,7 +84,9 @@ export const soundEffectsManager = {
   stopPreview: () => {
     if (previewAudio) {
       previewAudio.pause();
-      previewAudio.src = '';
+      previewAudio.onended = null;
+      previewAudio.onerror = null;
+      previewAudio.removeAttribute('src');
       previewAudio = null;
       previewUrl = null;
       if (currentOnEnd) {

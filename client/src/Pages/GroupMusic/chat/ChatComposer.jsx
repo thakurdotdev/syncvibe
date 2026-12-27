@@ -112,9 +112,9 @@ const ChatComposer = ({
   const closePicker = useCallback(() => setOpenPicker(PICKERS.none), []);
 
   const handleMediaSelect = useCallback(
-    (url) => {
+    (url, item) => {
       closePicker();
-      onSendMedia(url);
+      onSendMedia(url, item);
     },
     [closePicker, onSendMedia]
   );

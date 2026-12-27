@@ -17,6 +17,8 @@ const MEDIA_TABS = [
  * Individual Card for a GIF, Clip, or Sticker item
  */
 const MediaCard = memo(({ item, type, onSelect }) => {
+  const [failed, setFailed] = useState(false);
+  const [attempt, retry] = useState(0);
   const [hovered, setHovered] = useState(false);
   const [loaded, setLoaded] = useState(false);
   // The API doesn't give sizes; the preview has the same shape as the GIF.
@@ -32,8 +34,23 @@ const MediaCard = memo(({ item, type, onSelect }) => {
 
   // Preview image vs animated image
   const staticSrc = item.preview || item.gif;
+  const [videoFailed, setVideoFailed] = useState(false);
+  const video = hovered && !isSticker && !videoFailed && item.mp4;
   const animatedSrc = item.gif || item.preview;
 
+  if (failed)
+    return (
+      <button
+        type='button'
+        className='aspect-square w-full rounded-xl bg-muted text-sm'
+        onClick={() => {
+          setFailed(false);
+          retry((n) => n + 1);
+        }}
+      >
+        Retry
+      </button>
+    );
   if (isSticker) {
     return (
       <button
@@ -45,7 +62,9 @@ const MediaCard = memo(({ item, type, onSelect }) => {
         className='group relative w-full aspect-square rounded-xl overflow-hidden cursor-pointer border-0 p-2 bg-foreground/[0.03] hover:bg-foreground/[0.07] transition-all duration-150 flex items-center justify-center'
       >
         <img
-          src={hovered ? animatedSrc : staticSrc}
+          key={attempt}
+          onError={() => setFailed(true)}
+          src={hovered && !video ? animatedSrc : staticSrc}
           alt={item.title || 'Sticker'}
           loading='lazy'
           onLoad={handleLoad}
@@ -76,14 +95,27 @@ const MediaCard = memo(({ item, type, onSelect }) => {
       style={{ background: 'hsl(var(--muted) / 0.25)' }}
     >
       <img
-        src={hovered ? animatedSrc : staticSrc}
+        key={attempt}
+        onError={() => setFailed(true)}
+        src={hovered && !video ? animatedSrc : staticSrc}
         alt={item.title || 'Media preview'}
         loading='lazy'
         onLoad={handleLoad}
         className='w-full h-full object-cover rounded-xl block transition-all duration-300 group-hover:scale-[1.02]'
         style={{ opacity: loaded ? 1 : 0 }}
-      />
-
+      />{' '}
+      {video && (
+        <video
+          autoPlay
+          muted
+          loop
+          playsInline
+          src={video}
+          poster={staticSrc}
+          onError={() => setVideoFailed(true)}
+          className='pointer-events-none absolute inset-0 h-full w-full object-cover'
+        />
+      )}
       {/* Shimmer placeholder while loading */}
       {!loaded && (
         <div
@@ -91,7 +123,6 @@ const MediaCard = memo(({ item, type, onSelect }) => {
           style={{ background: 'hsl(var(--muted) / 0.25)' }}
         />
       )}
-
       {/* Subtle clip badge in corner */}
       {isClip && (
         <div className='absolute top-1.5 left-1.5 z-10 flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-scrim/70 backdrop-blur-md border border-on-scrim/10 shadow-xs'>
@@ -101,7 +132,6 @@ const MediaCard = memo(({ item, type, onSelect }) => {
           </span>
         </div>
       )}
-
       {/* Hover selection outline glow */}
       <div
         className={cn(
@@ -124,6 +154,7 @@ const MediaPicker = ({ anchorRef, toggleRef, onSelect, onClose }) => {
   const [items, setItems] = useState([]);
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   // Fits the narrow chat rail and short screens; re-measured on resize.
@@ -152,7 +183,9 @@ const MediaPicker = ({ anchorRef, toggleRef, onSelect, onClose }) => {
     abortControllerRef.current = new AbortController();
     const signal = abortControllerRef.current.signal;
 
+    setLoadError(false);
     if (targetPage === 1) {
+      setItems([]);
       setLoading(true);
     } else {
       setLoadingMore(true);
@@ -176,52 +209,37 @@ const MediaPicker = ({ anchorRef, toggleRef, onSelect, onClose }) => {
         });
       }
 
+      if (signal.aborted) return;
       const newItems = res.data || [];
       setItems((prev) => (append ? [...prev, ...newItems] : newItems));
       setHasMore(newItems.length > 0);
       setPage(targetPage);
-    } catch (err) {
-      if (err.name !== 'CanceledError' && err.name !== 'AbortError') {
-        console.error('Failed to load media items:', err);
+    } catch {
+      if (!signal.aborted) {
+        setLoadError(true);
+        setHasMore(false);
       }
     } finally {
-      setLoading(false);
-      setLoadingMore(false);
+      if (!signal.aborted) {
+        setLoading(false);
+        setLoadingMore(false);
+      }
     }
   }, []);
-
-  // Initial load
   useEffect(() => {
-    let cancelled = false;
-    const controller = new AbortController();
-    abortControllerRef.current = controller;
-
-    fetchTrendingMedia({ type: 'gifs', page: 1, signal: controller.signal })
-      .then((res) => {
-        if (!cancelled) {
-          setItems(res.data || []);
-          setHasMore((res.data || []).length > 0);
-          setLoading(false);
-        }
-      })
-      .catch((err) => {
-        if (!cancelled && err.name !== 'CanceledError' && err.name !== 'AbortError') {
-          console.error('Failed to load initial media items:', err);
-          setLoading(false);
-        }
-      });
-
+    const timer = setTimeout(() => loadItems('gifs', '', 1, false), 0);
     return () => {
-      cancelled = true;
-      controller.abort();
-      if (searchTimeoutRef.current) clearTimeout(searchTimeoutRef.current);
+      clearTimeout(timer);
+      abortControllerRef.current?.abort();
+      clearTimeout(searchTimeoutRef.current);
     };
-  }, []);
+  }, [loadItems]);
 
   // Handle Tab Switch
   const handleTabChange = useCallback(
     (tabId) => {
       if (tabId === activeTab) return;
+      clearTimeout(searchTimeoutRef.current);
       setActiveTab(tabId);
       setPage(1);
       setHasMore(true);
@@ -236,6 +254,8 @@ const MediaPicker = ({ anchorRef, toggleRef, onSelect, onClose }) => {
   // Handle Search Input Change
   const handleSearchChange = useCallback(
     (value) => {
+      abortControllerRef.current?.abort();
+      setLoading(true);
       setQuery(value);
       if (searchTimeoutRef.current) clearTimeout(searchTimeoutRef.current);
 
@@ -253,6 +273,7 @@ const MediaPicker = ({ anchorRef, toggleRef, onSelect, onClose }) => {
 
   // Handle Clear Search
   const handleClearSearch = useCallback(() => {
+    clearTimeout(searchTimeoutRef.current);
     setQuery('');
     setPage(1);
     setHasMore(true);
@@ -434,6 +455,15 @@ const MediaPicker = ({ anchorRef, toggleRef, onSelect, onClose }) => {
         onScroll={handleScroll}
         className='flex-1 overflow-y-auto chat-scroll-area p-2.5 min-h-0'
       >
+        {loadError && (
+          <button
+            type='button'
+            className='min-h-11 w-full text-sm text-foreground'
+            onClick={() => loadItems(activeTab, query, items.length ? page + 1 : 1, !!items.length)}
+          >
+            Couldn’t load media · Retry
+          </button>
+        )}
         {loading && items.length === 0 ? (
           <div
             className={
@@ -453,7 +483,7 @@ const MediaPicker = ({ anchorRef, toggleRef, onSelect, onClose }) => {
               />
             ))}
           </div>
-        ) : items.length === 0 ? (
+        ) : loadError && !items.length ? null : items.length === 0 ? (
           <div className='flex flex-col items-center justify-center h-full gap-2 py-12 text-center'>
             <div className='h-9 w-9 rounded-full bg-muted/30 flex items-center justify-center text-muted-foreground/30'>
               <currentTabObj.icon className='h-4 w-4' />

@@ -1,3 +1,4 @@
+import { soundEffectsManager } from '@/lib/soundEffectsManager';
 import { memo, useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { Play, Pause } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -26,7 +27,7 @@ const formatAudioTime = (seconds) => {
   return `${mins}:${secs < 10 ? '0' : ''}${secs}`;
 };
 
-const SoundMessage = ({ msg, isOwn }) => {
+const SoundMessage = ({ msg, isOwn, title }) => {
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
@@ -38,100 +39,61 @@ const SoundMessage = ({ msg, isOwn }) => {
 
   const waveformBars = useMemo(() => generateWaveform(soundId), [soundId]);
 
-  const stopAudio = useCallback(() => {
-    if (audioRef.current) {
-      audioRef.current.pause();
-      audioRef.current.currentTime = 0;
-    }
-    setIsPlaying(false);
-    setCurrentTime(0);
-  }, []);
-
-  const handleTogglePlay = useCallback(
-    (e) => {
-      e?.stopPropagation();
-      if (!soundUrl) return;
-
-      if (isPlaying) {
-        stopAudio();
-        return;
-      }
-
-      if (!audioRef.current || audioRef.current.src !== soundUrl) {
-        audioRef.current = new Audio(soundUrl);
-        audioRef.current.volume = 0.85;
-      }
-
-      const audio = audioRef.current;
-      audio.currentTime = 0;
-
+  const start = useCallback(
+    (offset) => {
+      const audio = soundEffectsManager.playPreview(soundUrl, () => {
+        if (audioRef.current !== audio) return;
+        audioRef.current = null;
+        setIsPlaying(false);
+        if (audio.ended) setCurrentTime(0);
+      });
+      audioRef.current = audio;
+      setIsPlaying(true);
       audio.onloadedmetadata = () => {
-        if (audio.duration && !isNaN(audio.duration)) {
+        if (audioRef.current === audio) {
           setDuration(audio.duration);
+          audio.currentTime = offset;
         }
       };
-
       audio.ontimeupdate = () => {
-        setCurrentTime(audio.currentTime);
+        if (audioRef.current === audio) setCurrentTime(audio.currentTime);
       };
-
-      audio.onended = () => {
-        setIsPlaying(false);
-        setCurrentTime(0);
-      };
-
-      audio.onerror = () => {
-        setIsPlaying(false);
-      };
-
-      audio
-        .play()
-        .then(() => setIsPlaying(true))
-        .catch(() => setIsPlaying(false));
     },
-    [isPlaying, soundUrl, stopAudio]
+    [soundUrl]
   );
-
-  const handleSeek = useCallback(
-    (e, index) => {
-      e.stopPropagation();
-      if (!audioRef.current || !duration) {
-        handleTogglePlay();
-        return;
-      }
-      const seekRatio = index / waveformBars.length;
-      const targetTime = seekRatio * duration;
-      audioRef.current.currentTime = targetTime;
-      setCurrentTime(targetTime);
-      if (!isPlaying) {
-        audioRef.current.play().then(() => setIsPlaying(true));
-      }
+  function handleTogglePlay(e) {
+    e.stopPropagation();
+    if (audioRef.current) {
+      setCurrentTime(audioRef.current.currentTime);
+      soundEffectsManager.stopPreview();
+    } else start(currentTime);
+  }
+  function handleSeek(e, index) {
+    e.stopPropagation();
+    const target = (duration * Number(index)) / 100;
+    if (audioRef.current) audioRef.current.currentTime = target;
+    else setCurrentTime(target);
+  }
+  useEffect(
+    () => () => {
+      if (audioRef.current) soundEffectsManager.stopPreview();
     },
-    [duration, isPlaying, waveformBars.length, handleTogglePlay]
+    []
   );
-
-  useEffect(() => {
-    return () => {
-      if (audioRef.current) {
-        audioRef.current.pause();
-        audioRef.current = null;
-      }
-    };
-  }, []);
-
-  const progressPercent = duration > 0 ? (currentTime / duration) * 100 : isPlaying ? 50 : 0;
+  const progressPercent = duration > 0 ? (currentTime / duration) * 100 : 0;
   const displayTime =
-    isPlaying && currentTime > 0 ? formatAudioTime(currentTime) : formatAudioTime(duration || 2);
+    currentTime > 0 ? formatAudioTime(currentTime) : duration ? formatAudioTime(duration) : '—';
 
   return (
-    <div className='flex items-center gap-3 py-1 px-0.5 w-[230px] max-w-[230px] select-none'>
+    <div className='flex items-center gap-3 py-1 px-0.5 w-[230px] max-w-full select-none'>
       {/* WhatsApp-style Circular Play/Pause Button */}
       <button
         type='button'
         onClick={handleTogglePlay}
+        aria-label={(isPlaying ? 'Pause ' : 'Play ') + soundName}
         title={isPlaying ? 'Pause' : 'Play sound'}
         className={cn(
-          'h-9 w-9 rounded-full flex items-center justify-center shrink-0 transition-transform active:scale-95 cursor-pointer border-0 shadow-sm',
+          'h-11 w-11 rounded-full flex items-center justify-center shrink-0 transition-transform active:scale-95 cursor-pointer border-0 shadow-sm',
           isOwn
             ? 'bg-primary text-primary-foreground hover:opacity-90'
             : 'bg-foreground/15 hover:bg-foreground/25 text-foreground'
@@ -147,41 +109,43 @@ const SoundMessage = ({ msg, isOwn }) => {
       {/* Waveform & Info Section */}
       <div className='flex-1 min-w-0 flex flex-col justify-center gap-1'>
         {/* Sound Title */}
-        <p className='text-[12.5px] font-semibold text-foreground truncate leading-none'>
-          {soundName}
+        <p className='text-[12.5px] font-semibold text-inherit truncate leading-none'>
+          {title ?? soundName}
         </p>
 
         {/* WhatsApp Audio Waveform Track */}
         <div className='flex items-center justify-between gap-2'>
-          <div
-            className='flex items-center gap-[2px] h-4 flex-1 cursor-pointer'
-            title='Click to seek'
-          >
-            {waveformBars.map((height, i) => {
-              const barPercent = (i / waveformBars.length) * 100;
-              const isFilled = progressPercent >= barPercent;
-              return (
+          <div className='relative flex min-w-0 items-center gap-0.5 h-10 flex-1'>
+            <input
+              type='range'
+              aria-label={'Seek ' + soundName}
+              min={0}
+              max={100}
+              disabled={!duration}
+              value={Math.round(progressPercent)}
+              onClick={(e) => e.stopPropagation()}
+              onChange={(e) => handleSeek(e, e.target.value)}
+              className='absolute inset-0 z-10 w-full opacity-0 cursor-pointer peer'
+            />
+            <div
+              aria-hidden='true'
+              className='flex w-full items-center gap-0.5 rounded peer-focus-visible:ring-2'
+            >
+              {waveformBars.map((height, i) => (
                 <span
                   key={i}
-                  onClick={(e) => handleSeek(e, i)}
                   className={cn(
-                    'w-[2px] rounded-full transition-colors duration-100 shrink-0 hover:opacity-80',
-                    isFilled
-                      ? isOwn
-                        ? 'bg-primary'
-                        : 'bg-foreground'
-                      : isOwn
-                        ? 'bg-primary/25'
-                        : 'bg-foreground/20'
+                    'flex-1 rounded-full bg-current',
+                    (i * 100) / waveformBars.length >= progressPercent && 'opacity-25'
                   )}
-                  style={{ height: `${height}px` }}
+                  style={{ height }}
                 />
-              );
-            })}
+              ))}
+            </div>
           </div>
 
           {/* Time Duration */}
-          <span className='text-[10px] font-medium text-muted-foreground/75 tabular-nums shrink-0'>
+          <span className='text-[10px] font-medium opacity-75 tabular-nums shrink-0'>
             {displayTime}
           </span>
         </div>
