@@ -1,3 +1,4 @@
+import { ChatGif } from '@/components/chat/ChatGif';
 import { SoundMessageRow } from '@/components/music/group/SoundMessageRow';
 import { useTheme } from '@/context/ThemeContext';
 import type { Message } from '@/stores/groupMusic/types';
@@ -13,6 +14,7 @@ import { SwipeToReply } from './SwipeToReply';
 
 type Props = {
   message: Message;
+  playGif: boolean;
   own: boolean;
   /** First message of a run from this sender: shows name + avatar and extra spacing. */
   groupStart: boolean;
@@ -32,6 +34,7 @@ type Props = {
  */
 export const MessageBubble = memo(function MessageBubble({
   message: m,
+  playGif,
   own,
   groupStart,
   myId,
@@ -104,7 +107,15 @@ export const MessageBubble = memo(function MessageBubble({
             ) : null}
 
             {gif ? (
-              <CachedImage source={{ uri: m.gifUrl }} style={styles.gif} />
+              <View style={[styles.gif, { overflow: 'hidden' }]}>
+                <ChatGif
+                  playing={playGif}
+                  key={m.gifUrl}
+                  url={m.gifUrl!}
+                  preview={m.gifPreview}
+                  mp4={m.gifMp4}
+                />
+              </View>
             ) : sound ? (
               <SoundMessageRow msg={m} isOwn={own} />
             ) : emoji ? (

@@ -25,7 +25,7 @@ import { useAudioPlayer, useAudioPlayerStatus, type AudioPlayer } from 'expo-aud
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import { CachedImage } from '@/components/ui/CachedImage';
-import { Image } from 'expo-image';
+import { ChatGif } from './ChatGif';
 import Svg, { Circle } from 'react-native-svg';
 
 const MEDIA_WIDTH = 240;
@@ -204,21 +204,20 @@ const GifTile = ({ message, corners, onLongPress }: AttachmentViewProps) => {
   const { url, width, height } = message.attachment!;
   const tall =
     width && height ? Math.min(300, Math.max(100, (GIF_WIDTH * height) / width)) : GIF_WIDTH * 0.75;
-  const image = useRef<Image>(null);
+
   const [playing, setPlaying] = useState(false);
 
   useEffect(() => {
     if (!playing) return undefined;
     const stop = () => setPlaying(false);
-    const view = image.current;
+
     if (stopPlayingGif) stopPlayingGif();
     stopPlayingGif = stop;
-    void view?.startAnimating();
+
     const timer = setTimeout(stop, GIF_PLAY_MS);
     return () => {
       clearTimeout(timer);
       if (stopPlayingGif === stop) stopPlayingGif = null;
-      void view?.stopAnimating();
     };
   }, [playing]);
 
@@ -242,13 +241,12 @@ const GifTile = ({ message, corners, onLongPress }: AttachmentViewProps) => {
         ]}
       >
         {url ? (
-          <Image
-            ref={image}
-            source={{ uri: url }}
-            style={StyleSheet.absoluteFill}
-            cachePolicy='memory-disk'
-            contentFit='cover'
-            autoplay={false}
+          <ChatGif
+            key={url}
+            url={url}
+            preview={message.attachment?.preview}
+            mp4={message.attachment?.mp4}
+            playing={playing}
           />
         ) : null}
         {playing ? null : (

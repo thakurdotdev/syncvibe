@@ -137,22 +137,25 @@ export const loadOlder = (conversationId: number, pageSize = PAGE_SIZE): Promise
   return request;
 };
 
-/** A jump (to a quoted message, a search result) loads at most this far back. */
+/** A jump (to a quoted message, a search result) loads history in batches. */
 const JUMP_PAGE_SIZE = 100;
-const JUMP_MAX_PAGES = 20;
 
 /**
  * Loads older messages until `messageId` is in the conversation's thread. False if it isn't
- * there to find: deleted, or further back than a jump goes.
+ * there to find: deleted or unavailable.
  */
-export const loadUntil = async (conversationId: number, messageId: number): Promise<boolean> => {
-  for (let page = 0; page <= JUMP_MAX_PAGES; page++) {
+export const loadUntil = async (
+  conversationId: number,
+  messageId: number,
+  signal?: AbortSignal
+): Promise<boolean> => {
+  while (!signal?.aborted) {
     const thread = store().threads[conversationId];
     if (!thread || thread.status !== 'ready') return false;
     if (thread.messages.some((m) => m.id === messageId)) return true;
     const oldest = thread.messages.find((m) => m.id != null);
     // Already past where it would be: it was deleted.
-    if (!thread.hasMore || !oldest || oldest.id! < messageId || page === JUMP_MAX_PAGES) {
+    if (!thread.hasMore || !oldest || oldest.id! < messageId) {
       return false;
     }
     await loadOlder(conversationId, JUMP_PAGE_SIZE);
@@ -178,6 +181,9 @@ export interface PickedFile {
 
 /** A GIF from the picker. Its size is known once the picker has shown it. */
 export interface PickedGif {
+  preview?: string;
+  mp4?: string;
+
   url: string;
   width?: number;
   height?: number;
@@ -186,6 +192,7 @@ export interface PickedGif {
 interface Draft {
   body: string | null;
   file?: PickedFile;
+  sound?: { name: string; url: string };
   gif?: PickedGif;
   /** A shared song goes by its id; the server sends its own copy back. */
   song?: { id: string };
@@ -282,6 +289,7 @@ const deliver = async (conversationId: number, clientId: string): Promise<Delive
       clientId,
       body: draft.body,
       gif: draft.gif,
+      sound: draft.sound,
       song: draft.song,
       attachmentId: draft.file ? draft.uploadId : undefined,
       replyToId: draft.replyToId,
@@ -342,7 +350,13 @@ const quoteOf = (replyTo?: ChatMessage | null) =>
 /** Sends text, files or both. Each file becomes its own message; the text goes with the first. */
 export const sendMessage = (
   conversationId: number,
-  input: { body?: string; files?: PickedFile[]; replyTo?: ChatMessage | null }
+  input: {
+    sound?: { name: string; url: string };
+    body?: string;
+    files?: PickedFile[];
+    replyTo?: ChatMessage | null;
+    onTextDelivery?: (result: Delivery) => void;
+  }
 ): void => {
   const text = input.body?.trim() || null;
   const files = input.files ?? [];
@@ -357,12 +371,14 @@ export const sendMessage = (
     const replyTo = index === 0 ? input.replyTo : null;
     drafts.set(clientId, {
       body,
+      sound: input.sound,
       file: file ?? undefined,
       replyToId: replyTo?.id ?? null,
     });
 
     store().addPending({
       id: null,
+      sound: input.sound,
       clientId,
       conversationId,
       senderId: meId,
@@ -388,7 +404,8 @@ export const sendMessage = (
       createdAt: new Date().toISOString(),
       status: 'sending',
     });
-    void deliver(conversationId, clientId);
+    const result = deliver(conversationId, clientId);
+    if (!file && input.onTextDelivery) void result.then(input.onTextDelivery);
   });
 };
 
@@ -416,6 +433,8 @@ export const sendGif = (
       width: gif.width,
       height: gif.height,
       url: gif.url,
+      preview: gif.preview,
+      mp4: gif.mp4,
       downloadUrl: null,
     },
     call: null,

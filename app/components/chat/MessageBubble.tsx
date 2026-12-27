@@ -1,3 +1,4 @@
+import { SoundMessageRow } from '@/components/music/group/SoundMessageRow';
 import { MessageReceipt } from './MessageReceipt';
 import { SwipeToReply } from '@/components/music/room/chat/SwipeToReply';
 import PressableScale from '@/components/ui/PressableScale';
@@ -18,6 +19,7 @@ import * as WebBrowser from 'expo-web-browser';
 
 interface MessageBubbleProps {
   message: ChatMessage;
+  searchTerm?: string;
   isOwn: boolean;
   meId: number | null;
   peerName: string;
@@ -79,6 +81,7 @@ const callLabel = (message: ChatMessage, isOwn: boolean) => {
 
 const MessageBubble: React.FC<MessageBubbleProps> = ({
   message,
+  searchTerm,
   isOwn,
   meId,
   peerName,
@@ -101,6 +104,27 @@ const MessageBubble: React.FC<MessageBubbleProps> = ({
   const lastTap = useRef(0);
   const failed = status === 'failed';
   const sending = status === 'sending';
+  const highlight = (text: string) =>
+    !searchTerm
+      ? text
+      : text
+          .split(new RegExp('(' + searchTerm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')', 'iu'))
+          .map((piece, index) =>
+            index % 2 ? (
+              <Text
+                key={index}
+                style={{
+                  textDecorationLine: 'underline',
+                  fontWeight: '900',
+                  backgroundColor: colors.foreground + '30',
+                }}
+              >
+                {piece}
+              </Text>
+            ) : (
+              piece
+            )
+          );
   const attachment = message.attachment;
   const reply = message.replyTo;
   // A shared song's text is only for app versions without the card.
@@ -243,7 +267,13 @@ const MessageBubble: React.FC<MessageBubbleProps> = ({
                   </Text>
                 </PressableScale>
               ) : null}
-              {body ? (
+              {message.sound ? (
+                <SoundMessageRow
+                  title={highlight(message.sound.name)}
+                  msg={{ soundName: message.sound.name, soundUrl: message.sound.url }}
+                  isOwn={isOwn}
+                />
+              ) : body ? (
                 <Text style={[styles.text, { color: textColor }]}>
                   {splitLinks(body).map((part, i) =>
                     part.url ? (
@@ -254,10 +284,10 @@ const MessageBubble: React.FC<MessageBubbleProps> = ({
                         accessibilityRole='link'
                         style={styles.link}
                       >
-                        {part.text}
+                        {highlight(part.text)}
                       </Text>
                     ) : (
-                      part.text
+                      highlight(part.text)
                     )
                   )}
                 </Text>

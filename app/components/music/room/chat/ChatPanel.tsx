@@ -1,5 +1,5 @@
 import { FloatingReactions } from '@/components/music/group/FloatingReactions';
-import { GifPickerModal } from '@/components/music/group/GifPickerModal';
+import { GifPickerModal, type MediaSize } from '@/components/music/group/GifPickerModal';
 import { SoundPickerModal } from '@/components/music/group/SoundPickerModal';
 import PressableScale from '@/components/ui/PressableScale';
 import { useGroupMusic } from '@/context/GroupMusicContext';
@@ -61,6 +61,15 @@ export const ChatPanel = memo(function ChatPanel({
   const [atBottom, setAtBottom] = useState(true);
   const [missed, setMissed] = useState(0);
 
+  const [visibleGifs, setVisibleGifs] = useState<Set<string>>(new Set());
+  const updateVisible = useCallback(({ viewableItems }: { viewableItems: { item: Message }[] }) => {
+    const next = new Set(
+      viewableItems.flatMap(({ item }) => (item.gifUrl && item.id ? [item.id] : []))
+    );
+    setVisibleGifs((prev) =>
+      prev.size === next.size && [...next].every((id) => prev.has(id)) ? prev : next
+    );
+  }, []);
   const listRef = useRef<FlatList<Message>>(null);
   const inputRef = useRef<TextInput>(null);
   const lastCount = useRef(messages.length);
@@ -119,8 +128,12 @@ export const ChatPanel = memo(function ChatPanel({
   );
 
   const sendGif = useCallback(
-    (url: string) => {
-      sendMessage(url, 'gif', replyTo ? { replyTo } : {});
+    (url: string, size?: MediaSize) => {
+      sendMessage(url, 'gif', {
+        gifPreview: size?.preview,
+        gifMp4: size?.mp4,
+        ...(replyTo ? { replyTo } : {}),
+      });
       setReplyTo(null);
       setPicker(null);
       scrollToLatest();
@@ -147,6 +160,7 @@ export const ChatPanel = memo(function ChatPanel({
       return (
         <MessageBubble
           message={item}
+          playGif={!!item.id && visibleGifs.has(item.id)}
           own={sameUser(item.senderId, myId)}
           groupStart={startsGroup(item, data[index + 1])}
           myId={myId}
@@ -158,7 +172,7 @@ export const ChatPanel = memo(function ChatPanel({
         />
       );
     },
-    [data, myId, highlightId, startReply, openMenu, reactToMessage, jumpTo]
+    [visibleGifs, data, myId, highlightId, startReply, openMenu, reactToMessage, jumpTo]
   );
 
   return (
@@ -167,6 +181,7 @@ export const ChatPanel = memo(function ChatPanel({
         <FlatList
           ref={listRef}
           data={data}
+          onViewableItemsChanged={updateVisible}
           inverted
           keyExtractor={(m, i) => m.id || String(i)}
           renderItem={renderItem}
