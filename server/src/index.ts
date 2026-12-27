@@ -1,3 +1,4 @@
+import { startVoiceIndex } from '@/features/assistant/services/neural.service';
 import http from 'node:http';
 import { Server } from 'socket.io';
 import app from '@/app';
@@ -31,6 +32,7 @@ const io = new Server(server, {
 });
 
 socketManager(io);
+let stopVoiceIndex: (() => void) | undefined;
 let stopMeaningIndex: (() => void) | undefined;
 
 sequelize
@@ -44,6 +46,7 @@ sequelize
     server.listen(port, () => {
       console.log(`Server running on port ${port}`);
       startBackgroundRecalc(60000);
+      stopVoiceIndex = startVoiceIndex();
       stopMeaningIndex = startMeaningIndex(invalidateSong);
       resumePendingUpdates().catch(console.error);
       startUploadSweeper();
@@ -61,6 +64,7 @@ let shuttingDown = false;
 const shutDown = async () => {
   if (shuttingDown) return;
   shuttingDown = true;
+  stopVoiceIndex?.();
   stopMeaningIndex?.();
   // Rooms and players are saved a moment after each change; don't lose the last one.
   await Promise.allSettled([flushRooms(), sessionStore.flush()]);

@@ -869,7 +869,7 @@ it('applies corrections without erasing unrelated filters or promoting a preview
   assert.ok(anything?.kind === 'music' && anything.filters.personal);
 });
 
-it('never searches for contextual references on a provider outage but retains title fallback', async (t) => {
+it('never searches for contextual references on a provider outage or autoplays without a semantic plan', async (t) => {
   provider(t);
   t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 503 }));
   const titles: string[] = [];
@@ -892,8 +892,8 @@ it('never searches for contextual references on a provider outage but retains ti
     assert.deepEqual(await plan(request), { kind: 'failure', reason: 'unavailable' });
   }
   assert.deepEqual(titles, []);
-  assert.equal((await plan('play Sanam Re'))?.kind, 'music');
-  assert.deepEqual(titles, ['Sanam Re']);
+  assert.equal((await plan('play Sanam Re'))?.kind, 'failure');
+  assert.deepEqual(titles, []);
 });
 
 it('routes habitual listening to the user’s play counts in one planner round', async (t) => {
@@ -917,8 +917,13 @@ it('routes habitual listening to the user’s play counts in one planner round',
   assert.equal(requests.length, 1);
 });
 
-it('resolves a standalone catalog title and a named soundtrack track before planning', async (t) => {
-  const calls = provider(t, [call('search_music', { music: { album: 'Horizon' }, play: true })]);
+it('resolves a standalone catalog title and a named soundtrack track after planning', async (t) => {
+  const calls = provider(
+    t,
+    ...Array.from({ length: 4 }, () => [
+      call('search_music', { music: { title: 'Northern Lights' }, play: true }),
+    ])
+  );
   for (const text of [
     'Northern Lights',
     'Play Northern Lights from Horizon',
@@ -946,11 +951,16 @@ it('resolves a standalone catalog title and a named soundtrack track before plan
     assert.ok(plan?.kind === 'music' && !plan.preview);
     assert.deepEqual(plan.songs, [{ id: 'track' }]);
   }
-  assert.equal(calls.length, 0);
+  assert.equal(calls.length, 4);
 });
 
 it('never widens a missing soundtrack track to the album, including with a dropped connector', async (t) => {
-  const calls = provider(t, [call('search_music', { music: { album: 'Atlas' }, play: true })]);
+  const calls = provider(
+    t,
+    ...Array.from({ length: 2 }, () => [
+      call('search_music', { music: { album: 'Atlas' }, play: true }),
+    ])
+  );
   for (const text of ['Play Satellites from Atlas', 'Play Satellites Atlas']) {
     const plan = await runPlan(
       text,
@@ -973,11 +983,11 @@ it('never widens a missing soundtrack track to the album, including with a dropp
     );
     assert.deepEqual(plan, { kind: 'failure', reason: 'no_matches' });
   }
-  assert.equal(calls.length, 1);
+  assert.equal(calls.length, 2);
 });
 
 it('keeps a title-only language constraint when no recording matches', async (t) => {
-  const calls = provider(t);
+  const calls = provider(t, [call('search_music', { music: { title: 'Echo' }, play: true })]);
   const plan = await runPlan(
     'Play Echo in Tamil',
     async (filters) => {
@@ -994,5 +1004,111 @@ it('keeps a title-only language constraint when no recording matches', async (t)
     { hasSelection: false }
   );
   assert.deepEqual(plan, { kind: 'failure', reason: 'no_matches' });
-  assert.equal(calls.length, 0);
+  assert.equal(calls.length, 1);
+});
+
+it('never lets a catalog hit preempt a control or a model abstention', async (t) => {
+  provider(t, [call('control', { action: 'previous' })], []);
+  const plan = (text: string) =>
+    runPlan(text, noSearch, signal(), async () => [], noSearch, true, false, undefined, {
+      hasSelection: true,
+    });
+  assert.deepEqual(await plan('Go back'), { kind: 'control', action: 'previous' });
+  assert.equal(await plan('Turn it down'), null);
+});
+
+it('keeps previous context bounded and out of unrelated requests', async (t) => {
+  const requests = provider(t, [], []);
+  for (const hasSelection of [true, false]) {
+    await runPlan(
+      'something different',
+      noSearch,
+      signal(),
+      async () => [],
+      noSearch,
+      true,
+      true,
+      async () => [],
+      {
+        hasSelection,
+        previous: {
+          preview: true,
+          language: 'hindi',
+          mood: 'private input',
+          title: 'private input',
+          count: 5,
+        },
+      }
+    );
+  }
+  assert.ok(requests[0]!.includes('previous') && requests[0]!.includes('preview\\":true'));
+  assert.ok(!requests[1]!.includes('preview\\":true'));
+  assert.ok(!requests.join('').includes('private input'));
+});
+
+it('only offers current-song discovery to capable clients and rejects invented IDs', async (t) => {
+  const ask = call('similar_music', { play: true, limit: 5 });
+  const requests = provider(
+    t,
+    [ask],
+    [ask],
+    [call('similar_music', { play: true, id: 'invented' })]
+  );
+  const run = (canFindSimilar: boolean) =>
+    runPlan(
+      'More like this',
+      noSearch,
+      signal(),
+      async () => [],
+      noSearch,
+      true,
+      false,
+      undefined,
+      { hasSelection: false, canFindSimilar }
+    );
+  assert.equal(await run(false), null);
+  assert.ok(!requests[0].includes('similar_music'));
+  assert.deepEqual(await run(true), { kind: 'similar', play: true, limit: 5 });
+  assert.equal(await run(true), null);
+});
+
+it('uses structured session tools and rejects invented guests and legacy delegation', async (t) => {
+  const requests = provider(
+    t,
+    [call('host_guests', { name: 'Night', names: ['Mira', 'Ali'] })],
+    [call('host_guests', { name: 'Night', names: ['Eve'] })],
+    [call('retry', {})],
+    [call('forget', {})],
+    [call('local_context', {})]
+  );
+  const run = (text: string) =>
+    runPlan(text, noSearch, signal(), async () => [], noSearch, true, false, undefined, {
+      semantic: true,
+      hasSelection: true,
+    });
+  const text = 'Night with Mira and Ali';
+  assert.deepEqual(await run(text), { kind: 'host_guests', name: 'Night', names: ['Mira', 'Ali'] });
+  assert.equal(await run(text), null);
+  assert.deepEqual(await run('Try again'), { kind: 'retry' });
+  assert.deepEqual(await run('Clear that selection'), { kind: 'forget' });
+  assert.equal(await run('Something else'), null);
+  assert.ok(!requests[0]!.includes('local_context'));
+});
+it('keeps neural candidates review-only even for an explicit playback request', async (t) => {
+  provider(t, [
+    call('search_music', { play: true, music: { title: 'Northern Lights' }, sleepMinutes: 20 }),
+  ]);
+  const plan = await runPlan(
+    'Play Northern Lights',
+    async () => [],
+    signal(),
+    async () => [],
+    noSearch,
+    true,
+    false,
+    undefined,
+    { semantic: true, hasSelection: false, suggestions: async () => [{ id: 'suggestion' }] }
+  );
+  assert.ok(plan?.kind === 'music' && plan.preview && !plan.playRequested && !plan.sleepMinutes);
+  assert.deepEqual(plan.songs, [{ id: 'suggestion' }]);
 });
