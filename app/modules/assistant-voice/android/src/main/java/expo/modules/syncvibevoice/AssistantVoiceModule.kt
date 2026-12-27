@@ -32,6 +32,7 @@ class AssistantVoiceModule : Module() {
   private var pending: Promise? = null
   private var recordingId: Int? = null
   private var recognizer: SpeechRecognizer? = null
+  private var localEngine = false
   private var listening = false
   private val inputSupport = InputSupport()
   private var speaker: TextToSpeech? = null
@@ -88,7 +89,7 @@ class AssistantVoiceModule : Module() {
 
     AsyncFunction("prepare") { ->
       val context = appContext.reactContext ?: return@AsyncFunction Unit
-      if (!listening && (recognizer != null || SpeechRecognizer.isRecognitionAvailable(context))) {
+      if (!listening) {
         val cold = recognizer == null
         val engine = ensureRecognizer(context)
         if (Build.VERSION.SDK_INT >= 33 && cold) {
@@ -250,7 +251,24 @@ class AssistantVoiceModule : Module() {
   }
 
   private fun ensureRecognizer(context: Context): SpeechRecognizer {
+    val offline = runCatching {
+      val network = context.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+      network.getNetworkCapabilities(network.activeNetwork)
+        ?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED) != true
+    }.getOrDefault(false)
+    val local = offline && Build.VERSION.SDK_INT >= 31 &&
+      runCatching { SpeechRecognizer.isOnDeviceRecognitionAvailable(context) }.getOrDefault(false)
+    if (local != localEngine) destroyRecognizer()
     recognizer?.let { return it }
+    if (local && Build.VERSION.SDK_INT >= 31) {
+      runCatching { SpeechRecognizer.createOnDeviceSpeechRecognizer(context) }.getOrNull()?.let {
+        localEngine = true
+        recognizer = it
+        return it
+      }
+    }
+    localEngine = false
+    check(SpeechRecognizer.isRecognitionAvailable(context))
     return SpeechRecognizer.createSpeechRecognizer(context).also { recognizer = it }
   }
 
@@ -282,6 +300,15 @@ class AssistantVoiceModule : Module() {
     finish(null, "ERR_VOICE_SOURCE", "Audio source unavailable")
   }
 
+  private fun endSpeech(session: ListenSession) {
+    if (activeSession !== session || pending !== session.promise) return
+    if (session.finishing) return
+    session.input?.finish()
+    session.finishing = true
+    scheduleTimeout(FINALIZE_TIMEOUT_MS)
+    sendEvent("endOfSpeech", mapOf("sessionId" to (recordingId ?: 0)))
+  }
+
   private fun attachListener(engine: SpeechRecognizer, session: ListenSession) {
     fun current() = recognizer === engine && activeSession === session && pending === session.promise
     engine.setRecognitionListener(object : RecognitionListener {
@@ -309,11 +336,7 @@ class AssistantVoiceModule : Module() {
 
       override fun onEndOfSpeech() {
         if (!current()) return
-        if (session.finishing) return
-        session.input?.finish()
-        session.finishing = true
-        scheduleTimeout(FINALIZE_TIMEOUT_MS)
-        sendEvent("endOfSpeech", mapOf("sessionId" to (recordingId ?: 0)))
+        endSpeech(session)
       }
 
       override fun onPartialResults(data: Bundle?) {
@@ -423,7 +446,6 @@ class AssistantVoiceModule : Module() {
     localeRetried: Boolean = false
   ) {
     val context = requireNotNull(appContext.reactContext)
-    check(recognizer != null || SpeechRecognizer.isRecognitionAvailable(context))
     val engine = ensureRecognizer(context)
     val cached = preferredEnglish?.takeIf {
       !localeRetried && locale == "en-IN" && it == fallbackLocale(locale) &&
@@ -455,6 +477,8 @@ class AssistantVoiceModule : Module() {
     session.input = source
     source.attach(intent)
     source.start(
+      context.applicationContext,
+      onEndpoint = { main.post { if (session.input === source) endSpeech(session) } },
       onStarted = { at ->
         main.post {
           if (activeSession !== session) return@post

@@ -1,3 +1,4 @@
+import { beginHandoff } from '@/lib/assistant/motion';
 import { useState } from 'react';
 import { Text, View } from 'react-native';
 import { router } from 'expo-router';
@@ -95,6 +96,7 @@ export function RoomPreview({
           { type: missed.length ? 'info' : 'success' }
         );
         assistant.edit('');
+        beginHandoff({ room: name || 'Rooms' });
         router.navigate('/(tabs)/group-music');
         return;
       }
@@ -112,6 +114,7 @@ export function RoomPreview({
         else if (saved) openSavedRoom(saved);
         else return;
         assistant.edit('');
+        beginHandoff({ room: saved?.name || name || 'Rooms' });
         router.navigate('/(tabs)/group-music');
         return;
       }
@@ -133,8 +136,9 @@ export function RoomPreview({
       }
       if (active()) {
         assistant.edit('');
-        if (plan.kind === 'invite') assistant.complete('Invitation requested for ' + person.name);
-        else assistant.succeeded(person.name + ' is now a co-host');
+        if (plan.kind === 'invite')
+          assistant.complete('Invitation requested for ' + person.name, 'Requested');
+        else assistant.succeeded(person.name + ' is now a co-host', 'room');
       }
     });
   }

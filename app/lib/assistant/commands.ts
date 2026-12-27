@@ -1,3 +1,37 @@
+import weights from './controlWeights.js';
+
+const labels = ['pause', 'resume', 'next', 'previous'] as const;
+
+// Multinomial logistic regression with a separate out-of-domain class.
+// Unknown features contribute to the norm so unfamiliar requests can abstain.
+export function offlineControl(value: string) {
+  const text =
+    '^' +
+    value
+      .normalize('NFKC')
+      .trim()
+      .toLowerCase()
+      .replace(/[.!?।]+$/u, '') +
+    '$';
+  const features = new Set<string>();
+  for (let n = 2; n <= 5; n++)
+    for (let i = 0; i + n <= text.length; i++) features.add(text.slice(i, i + n));
+  const scores = [0, 0, 0, 0, 0];
+  for (const feature of features) {
+    const row = (weights as Record<string, number[]>)[feature];
+    if (Array.isArray(row))
+      row.forEach((v, i) => {
+        scores[i] += v;
+      });
+  }
+  const mass = scores.map((logit) => Math.exp(logit / (100 * Math.sqrt(features.size))));
+  const best = Math.max(...mass);
+  const action = labels[mass.indexOf(best)];
+  return action && best / mass.reduce((a, b) => a + b, 0) >= 0.9
+    ? { kind: 'control' as const, action }
+    : null;
+}
+
 export type LocalCommand =
   | { kind: 'control'; action: 'pause' | 'resume' | 'next' | 'previous' }
   | { kind: 'message'; recipient: string; body: string }
@@ -32,14 +66,6 @@ export function localCommand(input: string, agentEnabled = false): LocalCommand 
   const timer = key.match(/^(?:set (?:a )?)?sleep timer (?:for )?(\d{1,3}) (?:minutes?|mins?)$/);
   if (timer && Number(timer[1]) > 0) return { kind: 'timer', minutes: Number(timer[1]) };
   if (key === 'cancel sleep timer') return { kind: 'timer', minutes: 0 };
-  if (/^(pause|pause music|ruko|रुको|गाना रोको)$/.test(key))
-    return { kind: 'control', action: 'pause' };
-  if (/^(resume|play|resume music|फिर से चलाओ)$/.test(key))
-    return { kind: 'control', action: 'resume' };
-  if (/^(next( song)?|skip|agla gaana|अगला गाना)$/.test(key))
-    return { kind: 'control', action: 'next' };
-  if (/^(previous( song)?|pichla gaana|पिछला गाना)$/.test(key))
-    return { kind: 'control', action: 'previous' };
   // Speech services punctuate the final name. Keep punctuation inside the message.
   const addressed = text.replace(/[.!?।]+$/, '');
   const share = addressed.match(/^(?:send|share) (?:this|current) song (?:to|with) (.+)$/i);
@@ -51,6 +77,8 @@ export function localCommand(input: string, agentEnabled = false): LocalCommand 
   const hindi = text.match(/^(.+?) (?:ko (?:message karo|bhejo)|को (?:मैसेज करो|भेजो)) (.+)$/i);
   if (hindi && !validRecipient(hindi[1]!)) return { kind: 'invalid' };
   if (hindi) return { kind: 'message', recipient: hindi[1]!.trim(), body: hindi[2]!.trim() };
+  const playback = offlineControl(text);
+  if (playback) return playback;
   // Literal dictation stays local even when the planner handles free-form requests.
   if (agentEnabled) return null;
   if (

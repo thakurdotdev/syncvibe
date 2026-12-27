@@ -5,7 +5,7 @@ export function scheduleDismissal(
   canLeave: () => boolean,
   leave: () => void
 ) {
-  const delay = Math.min(3500, Math.max(1400, message.length * 45));
+  const delay = Math.min(3500, Math.max(700, message.length * 35));
   let cancelled = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   void recommendedTimeout(delay)

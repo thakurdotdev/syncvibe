@@ -1,0 +1,136 @@
+import { it } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import ts from 'typescript';
+
+// Run the actual orchestration with a synthetic recognizer and planner, without loading Android.
+const require = createRequire(import.meta.url);
+const { outputText } = ts.transpileModule(
+  readFileSync(new URL('./useAssistant.ts', import.meta.url), 'utf8'),
+  { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }
+);
+const load = new Function('require', 'exports', '__DEV__', outputText);
+const state = {
+  getState: () => ({ activePlayerMode: 'normal', currentSong: { id: '1' } }),
+  subscribe: () => () => {},
+};
+async function clarify(confidence, missingFinal = false, control = false) {
+  let acknowledgements = 0;
+  let listens = 0,
+    plans = 0,
+    plays = 0;
+  const errors = [];
+  const services = {
+    react: {
+      useState: (value) => [
+        value,
+        (update) => {
+          if (typeof update === 'string' && update.startsWith('Unexpected')) errors.push(update);
+        },
+      ],
+      useRef: (current) => ({ current }),
+      useEffect() {},
+      useCallback: (f) => f,
+      useEffectEvent: (f) => f,
+    },
+    'expo-router': { useIsFocused: () => true, useFocusEffect() {} },
+    'expo-crypto': { randomUUID: () => crypto.randomUUID() },
+    'react-native': { Keyboard: { dismiss() {} }, AppState: { currentState: 'active' } },
+    '@/context/SocketContext': { useChat: () => ({ socket: null }) },
+    '@/modules/assistant-voice': { voice: { canRecord: () => true } },
+    './speech': {
+      consumeVoiceRequest() {},
+      startVoiceSession: () => ({ done() {} }),
+      readBack: async () => true,
+      listenForRequest: async (_, events) => {
+        if (missingFinal) {
+          events.onPartial('Play something');
+          events.onEndOfSpeech();
+          return [];
+        }
+        if (control) return [{ text: 'Pause the music', confidence }];
+        return ++listens === 1
+          ? [{ text: 'Play something', confidence: 0.98 }]
+          : [{ text: 'Here', confidence }];
+      },
+    },
+    './actions': {
+      control: (action) => {
+        assert.equal(action, 'pause');
+        plays++;
+      },
+      prepareAgent: async () =>
+        ++plans === 1
+          ? { kind: 'clarify', topic: 'music', play: true }
+          : {
+              kind: 'music',
+              filters: { artists: [], limit: 1 },
+              songs: [{ id: '1', name: 'Here' }],
+              preview: false,
+            },
+      playSelection: async () => {
+        plays++;
+      },
+    },
+    '@/stores/playerStore': { usePlayerStore: state },
+    '@/stores/playerSessionStore': {
+      usePlayerSessionStore: state,
+      sessionState: () => ({ live: control === 'connected' }),
+      remoteDeviceOf: () => null,
+    },
+    '@/stores/trackPlayerBridge': { bridgeNativeState: () => ({ songId: '1' }) },
+    '@/lib/player': {
+      sharedControl: async (action) => {
+        assert.equal(action, 'pause');
+        acknowledgements++;
+        return { current: () => true };
+      },
+    },
+    './playback': { waitForPlayback: async () => true },
+    axios: {
+      __esModule: true,
+      default: {
+        isAxiosError: (error) => {
+          errors.push(error.message);
+          return false;
+        },
+      },
+    },
+  };
+  const exports = {};
+  load(
+    (name) =>
+      services[name] ??
+      (['./voiceEntry', './commands', './sequence', './conversation', './decision'].includes(name)
+        ? require(name + '.ts')
+        : {}),
+    exports,
+    false
+  );
+  exports
+    .useAssistant(1, { allowed: true, ready: true }, true, true, false, async () => true)
+    .speak();
+  await new Promise((resolve) => setImmediate(resolve));
+  require('./conversation.ts').recentSelection.clear();
+  assert.deepEqual(errors, missingFinal ? ['Check the text and tap send to continue.'] : []);
+  assert.equal(plans, missingFinal || control ? 0 : 2);
+  assert.equal(acknowledgements, control === 'connected' ? 1 : 0);
+  return plays;
+}
+it('uses the spoken answer’s own evidence when the first turn is confident', async () => {
+  assert.equal(await clarify(0.12), 0);
+  assert.equal(await clarify(0.95), 1);
+});
+
+it('keeps unfinished speech out of planning and playback', async () => {
+  assert.equal(await clarify(0.98, true), 0);
+});
+
+it('executes a recognized local control without calling the planner', async () => {
+  assert.equal(await clarify(0.98, false, true), 1);
+});
+
+it('uses the connected player acknowledgment without a planner or duplicate local control', async () => {
+  assert.equal(await clarify(0.98, false, 'connected'), 0);
+});

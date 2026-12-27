@@ -8,7 +8,7 @@ it('leaves once after the short confirmation or the Android accessibility timeou
   t.mock.timers.enable({ apis: ['setTimeout'] });
   let closed = 0;
   for (const [message, extra, delay] of [
-    ['Paused', 0, 1400],
+    ['Paused', 0, 700],
     ['Saved', 5000, 5000],
     ['a'.repeat(100), 0, 3500],
   ]) {

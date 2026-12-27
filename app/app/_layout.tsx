@@ -1,3 +1,4 @@
+import VoiceHandoff from '@/components/assistant/VoiceHandoff';
 import AppUpdateModal from '@/components/AppUpdateModal';
 import ErrorBoundary from '@/components/ErrorBoundary';
 import Player from '@/components/music/Player';
@@ -275,7 +276,15 @@ function RootLayoutNav() {
           />
           <Stack.Screen name='feedback' options={{ headerShown: false }} />
           <Stack.Screen name='admin-feedback' options={{ headerShown: false }} />
-          <Stack.Screen name='assistant' options={{ headerShown: false }} />
+          <Stack.Screen
+            name='assistant'
+            options={{
+              headerShown: false,
+              presentation: 'transparentModal',
+              animation: 'none',
+              contentStyle: { backgroundColor: 'transparent' },
+            }}
+          />
           <Stack.Screen
             name='search'
             options={{
@@ -467,6 +476,7 @@ function RootLayoutNav() {
       <AppUpdateModal />
       {/* Last, so moments show over the player and the bottom bar. */}
       <TopIsland />
+      <VoiceHandoff />
     </>
   );
 }

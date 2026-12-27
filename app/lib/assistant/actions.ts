@@ -1,3 +1,9 @@
+import { beginHandoff } from './motion';
+import { playNextParams } from '@/api/music';
+import { ensureHttpsForSongUrls } from '@/utils/getHttpsUrls';
+import { toast } from '@/context/ToastContext';
+import type { Delivery } from '@/lib/chat';
+import type { Socket } from 'socket.io-client';
 import { runtimeContext, type PlayerAdjustment, type PlaylistEdit } from './agentRuntime';
 import type { routineCommand } from './routines';
 import type { FollowUp } from './conversation';
@@ -61,6 +67,8 @@ type DraftCommand = Extract<LocalCommand, { kind: 'message' | 'share' }> & { dir
 type SavedRooms = { kind: 'saved_rooms'; rooms: Pick<SavedRoom, 'id' | 'name' | 'songCount'>[] };
 type MusicReply = { play: boolean; filters?: Partial<Music['filters']>; sleepMinutes?: number };
 export type AgentAction =
+  | { kind: 'retry' }
+  | { kind: 'forget' }
   | { kind: 'save_selection'; name?: string }
   | { kind: 'clarify'; topic: 'repeat' }
   | { kind: 'clarify'; topic: 'playlist'; action: PlaylistRequest['action']; destination?: string }
@@ -75,7 +83,9 @@ export type AgentAction =
   | { kind: 'queue'; command: QueueCommand }
   | { kind: 'context' };
 type AgentResult =
+  | { kind: 'host_guests'; name: string; names: string[] }
   | AgentAction
+  | { kind: 'similar'; play: boolean; limit: number }
   | DraftCommand
   | Music
   | PlayerAction
@@ -107,26 +117,48 @@ export async function prepareAgent(
   titles?: string[],
   ownerMode = false,
   selection?: Music,
-  musicReply?: MusicReply
+  musicReply?: MusicReply,
+  turn?: {
+    id: string;
+    socket: Socket | null;
+    resolving: () => void;
+    context?: ReturnType<typeof runtimeContext>;
+  }
 ): Promise<Plan | AgentAction | DraftCommand> {
   const room = useGroupSessionStore.getState();
   const initialRoom = room.currentGroup?.id;
   const player = usePlayerStore.getState();
   const session = sessionState();
-  const { data } = await api.post<AgentResult>(
-    '/api/assistant/plan',
-    {
-      text,
-      shareRequest: true,
-      planVersion: 4,
-      musicReply,
-      useOwnerContext: ownerMode,
-      hasSelection: !!selection,
-      context: ownerMode ? runtimeContext(selection) : undefined,
-      titleAlternatives: titles,
-    },
-    { signal, timeout: ownerMode ? 10500 : 8000 }
-  );
+  const socket = turn?.socket?.connected ? turn.socket : undefined;
+  const cancel = () => socket?.volatile.emit('assistant:cancel', turn?.id);
+  const resolving = (id: unknown) => {
+    if (turn && id === turn.id && !signal.aborted) turn.resolving();
+  };
+  socket?.on('assistant:resolving', resolving);
+  signal.addEventListener('abort', cancel);
+  const { data } = await api
+    .post<AgentResult>(
+      '/api/assistant/plan',
+      {
+        text,
+        shareRequest: true,
+        planVersion: 4,
+        semantic: true,
+        turnId: turn?.id,
+        socketId: socket?.id,
+        musicReply,
+        useOwnerContext: ownerMode,
+        hasSelection: !!selection,
+        canFindSimilar: !!player.currentSong && player.activePlayerMode === 'normal' && !musicReply,
+        context: ownerMode ? (turn?.context ?? runtimeContext(selection)) : undefined,
+        titleAlternatives: titles,
+      },
+      { signal, timeout: ownerMode ? 10500 : 8000 }
+    )
+    .finally(() => {
+      socket?.off('assistant:resolving', resolving);
+      signal.removeEventListener('abort', cancel);
+    });
   // A multi-turn lookup can outlast the song or the queue it described.
   const latestRoom = useGroupSessionStore.getState();
   const latestPlayer = usePlayerStore.getState();
@@ -155,6 +187,47 @@ export async function prepareAgent(
   )
     throw new Error('Playback changed. Try again.');
   switch (data.kind) {
+    case 'retry':
+    case 'forget':
+      return data;
+    case 'host_guests': {
+      if (latestRoom.currentGroup)
+        throw new Error('Leave your current room before creating another.');
+      const guests = await Promise.all(
+        data.names.map(async (query) => ({
+          query,
+          people: await findPeople(query, userId, signal),
+        }))
+      );
+      if (useGroupSessionStore.getState().currentGroup)
+        throw new Error('Leave your current room before creating another.');
+      return { kind: 'host_room', name: data.name, guests };
+    }
+    case 'similar': {
+      const seed = player.currentSong?.id;
+      if (trackChanged || !seed || latestPlayer.activePlayerMode !== 'normal')
+        throw new Error('Playback changed. Try again.');
+      turn?.resolving();
+      const response = await api.get<{ data: Song[] }>(
+        '/api/play-next/' + encodeURIComponent(seed),
+        { signal, params: { ...playNextParams(), limit: data.limit, steer: 'more' }, timeout: 5000 }
+      );
+      const now = usePlayerStore.getState();
+      if (
+        now.currentSong?.id !== seed ||
+        now.activePlayerMode !== 'normal' ||
+        sessionState().playback?.active?.deviceId !== session.playback?.active?.deviceId
+      )
+        throw new Error('Playback changed. Try again.');
+      const songs = response.data.data.map(ensureHttpsForSongUrls);
+      if (!songs.length) throw new Error('No similar recordings found.');
+      return {
+        kind: 'music',
+        filters: { artists: [], limit: data.limit },
+        songs,
+        preview: !data.play,
+      };
+    }
     case 'save_selection':
     case 'clarify':
     case 'message':
@@ -364,13 +437,17 @@ export async function save(
   name: string,
   songs: Song[],
   active: () => boolean,
-  requestId: string = Crypto.randomUUID()
+  requestId: string = Crypto.randomUUID(),
+  signal?: AbortSignal
 ) {
   if (!name.trim() || privateInput(name))
     throw new Error('Choose a playlist name without private details.');
   const payload = { name: name.trim(), songs: songs.map((song) => song.id), requestId };
   const send = () =>
-    api.post<{ id: number; added: number }>('/api/assistant/playlist', payload, { timeout: 7000 });
+    api.post<{ id: number; added: number }>('/api/assistant/playlist', payload, {
+      timeout: 7000,
+      signal,
+    });
   const { data } = await send().catch((error) => {
     if (!active() || !axios.isAxiosError(error) || (error.response && error.response.status < 500))
       throw error;
@@ -385,6 +462,17 @@ export async function save(
       if (data.data) usePlayerStore.getState().setUserPlaylist(data.data);
     })
     .catch(() => {});
+}
+
+function deliveryNotice() {
+  const account = useChatStore.getState().meId;
+  return (status: Delivery) => {
+    if (account == null || useChatStore.getState().meId !== account) return;
+    if (status === 'queued')
+      toast('Waiting for a connection. Your message is queued.', { type: 'info' });
+    if (status === 'failed')
+      toast('Couldn’t confirm sending. Check the message in chat.', { type: 'error' });
+  };
 }
 
 export async function tryQuickMessage(
@@ -408,14 +496,16 @@ export async function tryQuickMessage(
     other?.id === chat.id &&
     other.peer.userid === chat.peer.userid &&
     other.lastMessage?.id === chat.lastMessage?.id;
-  if (!useChatStore.getState().threads[chat.id]?.messages.length) await loadThread(chat.id);
-  if (!active() || !matches(current())) return false;
-  const messages = useChatStore.getState().threads[chat.id]?.messages ?? [];
-  if (!hasRecentReply(chat, messages, Number(userId))) return false;
-  // A socket may have missed a more recent conversation. Require agreement with the server.
-  const response = await api
-    .get<{ conversations: Conversation[] }>('/api/chat/conversations', { signal, timeout: 3000 })
-    .catch(() => null);
+  // The assistant endpoint checks access and returns only recipient metadata.
+  const [response] = await Promise.all([
+    api
+      .get<{ conversations: Conversation[] }>('/api/assistant/recipients', {
+        signal,
+        timeout: 3000,
+      })
+      .catch(() => null),
+    useChatStore.getState().threads[chat.id]?.messages.length ? undefined : loadThread(chat.id),
+  ]);
   if (!active()) return false;
   const decision = decide(input, {
     kind: 'quickMessage',
@@ -430,10 +520,9 @@ export async function tryQuickMessage(
       matches(latestRecipient(command.recipient, response.data.conversations)),
   });
   if (decision.mode !== 'execute') return false;
-  // Chat sockets check chat permissions independently of assistant access.
-  await checkAccess();
-  if (!active() || !matches(current())) return false;
-  sendMessage(chat.id, { body: command.body });
+
+  sendMessage(chat.id, { body: command.body, onTextDelivery: deliveryNotice() });
+  beginHandoff({ recipient: chat.peer.name, body: command.body });
   openConversation(chat.id, 'replace');
   return true;
 }
@@ -447,7 +536,11 @@ export async function deliver(person: PersonResult, draft: Draft, active: () => 
   if (!active()) return;
   if (!useChatStore.getState().threads[id]) await loadThread(id);
   if (!active()) return;
-  if (draft.song) await sendSong(id, draft.song);
-  else sendMessage(id, { body: draft.body });
-  if (active()) openConversation(id, 'replace');
+  const onTextDelivery = deliveryNotice();
+  if (draft.song) onTextDelivery(await sendSong(id, draft.song));
+  else sendMessage(id, { body: draft.body, onTextDelivery });
+  if (active()) {
+    beginHandoff({ recipient: person.name, body: draft.song?.name || draft.body });
+    openConversation(id, 'replace');
+  }
 }

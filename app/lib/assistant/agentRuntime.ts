@@ -31,11 +31,17 @@ export function runtimeContext(selection?: Music) {
   const personal = player.playlist;
   const index = personal.findIndex((s) => s.id === player.currentSong?.id);
   const queue = room.currentGroup
-    ? room.queue.map((q) => q.song)
+    ? room.queue.slice(0, 16).map((q) => q.song)
     : index < 0
       ? []
-      : personal.slice(index);
+      : personal.slice(index, index + 16);
   return {
+    previous: selection && {
+      preview: !!selection.preview,
+      count: selection.songs.length,
+      mood: selection.filters.mood,
+      language: selection.filters.language,
+    },
     offset: new Date().getTimezoneOffset(),
     queue: queue.slice(0, 16).map((s, i) => (i === 0 ? 'Playing' : String(i)) + ': ' + s.name),
     devices: session.devices
@@ -147,13 +153,41 @@ export async function reviewPlaylistEdit(
       );
       if (add ? reply.status !== 201 : reply.data.removed !== 1)
         throw new Error('Check your playlist before trying again.');
-      await api
+      const beforeRefresh = usePlayerStore.getState().userPlaylist;
+      void api
         .get('/api/playlist/get', { signal: check, timeout: 7000 })
         .then(({ data }) => {
-          if (!check.aborted) usePlayerStore.getState().setUserPlaylist(data.data);
+          if (!check.aborted && usePlayerStore.getState().userPlaylist === beforeRefresh)
+            usePlayerStore.getState().setUserPlaylist(data.data);
         })
         .catch(() => {});
       return (add ? 'Added to ' : 'Removed from ') + playlist.name;
     },
+  };
+}
+
+// Prepare only device data while speech is unfinished. Rebuild if any source changed.
+export function prepareContext(selection?: Music) {
+  const room = useGroupSessionStore.getState();
+  const player = usePlayerStore.getState();
+  const session = sessionState();
+  const context = runtimeContext(selection);
+  return (current?: Music) => {
+    const latest = usePlayerStore.getState();
+    const latestRoom = useGroupSessionStore.getState();
+    const devices = sessionState();
+    if (
+      selection !== current ||
+      latest.playlist !== player.playlist ||
+      latest.currentSong !== player.currentSong ||
+      latestRoom.currentGroup !== room.currentGroup ||
+      latestRoom.queue !== room.queue ||
+      latestRoom.groupMembers !== room.groupMembers ||
+      devices.devices !== session.devices ||
+      devices.playback?.active?.deviceId !== session.playback?.active?.deviceId ||
+      devices.deviceId !== session.deviceId
+    )
+      return undefined;
+    return context;
   };
 }

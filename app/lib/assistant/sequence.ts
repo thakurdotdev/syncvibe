@@ -102,6 +102,7 @@ export function planSteps(
 }
 
 type Effects = {
+  onAcknowledged?: () => void;
   active: () => boolean;
   blocked: (timed: boolean) => string | null;
   save: (name: string, requestId: string) => Promise<void>;
@@ -155,6 +156,7 @@ export async function executeSteps(run: MusicRun, fx: Effects) {
       };
     }
     run.steps.shift();
+    fx.onAcknowledged?.();
   }
   if (fx.active()) return { message: (receipt() + timer).trim() };
 }

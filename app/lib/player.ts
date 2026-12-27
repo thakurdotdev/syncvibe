@@ -553,6 +553,38 @@ const removeSongs = (songIds: string[]) => {
   if (itemIds.length) void send({ type: 'remove', itemIds });
 };
 
+// Voice needs the same prediction as the player and the acknowledgement for this dispatch.
+export async function sharedControl(action: 'pause' | 'resume' | 'previous' | 'next') {
+  const before = session().playback;
+  if (!before?.song || !session().live) return null;
+  const device = before.active?.deviceId;
+  const skip = action === 'next' || action === 'previous';
+  const move = skip ? predict(action) : null;
+  if (skip && !move) return null;
+  if (skip) setPlayEndReason(action);
+  const reply = skip
+    ? await act({ type: action, itemId: before.itemId }, () => showMove(move))
+    : await act({ type: action === 'resume' ? 'play' : 'pause' }, () => {
+        const playing = action === 'resume';
+        if (isActive() && bridgeSetPlaying(playing)) return true;
+        return showChange(null, currentPositionMs(), playing);
+      });
+  if (!reply?.ok) return null;
+  return {
+    targetId: move?.song.id,
+    playing: move?.playing,
+    restart: !!move && move.song.id === before.song.id,
+    current: () => {
+      const now = session().playback;
+      return (
+        session().live &&
+        now?.active?.deviceId === device &&
+        (!skip || (!!now && now.rev > before.rev && now.song?.id === move?.song.id))
+      );
+    },
+  };
+}
+
 const routes: Record<string, (...args: any[]) => unknown> = {
   playSong,
   setPlaylist,
