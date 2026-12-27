@@ -142,6 +142,7 @@ export const presentMessages = async (
       clientId: message.clientId,
       type: message.type,
       body: message.body,
+      sound: message.type === 'text' ? (message.meta as ContentMeta | null)?.sound : undefined,
       attachment: attachments[index] ?? null,
       call: message.type === 'call' ? (message.meta as CallMeta | null) : null,
       song:

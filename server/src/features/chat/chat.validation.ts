@@ -91,7 +91,13 @@ const GIF_HOST = 'static.klipy.com';
 
 /** A GIF picked from Klipy: only an animated .gif on its file host, with the size if known. */
 export const parseGif = (value: unknown): LegacyPhoto => {
-  const raw = value as { url?: unknown; width?: unknown; height?: unknown } | null;
+  const raw = value as {
+    url?: unknown;
+    width?: unknown;
+    height?: unknown;
+    preview?: unknown;
+    mp4?: unknown;
+  } | null;
   if (!raw || typeof raw !== 'object' || typeof raw.url !== 'string' || raw.url.length > 500) {
     throw invalid('Invalid GIF');
   }
@@ -115,6 +121,8 @@ export const parseGif = (value: unknown): LegacyPhoto => {
   const height = parseSide(raw.height);
   return {
     url: `${url.origin}${url.pathname}`,
+    ...(klipyVariant(raw.preview, 'preview') ? { preview: raw.preview } : {}),
+    ...(klipyVariant(raw.mp4, 'mp4') ? { mp4: raw.mp4 } : {}),
     ...(width && height ? { width, height } : {}),
   };
 };
@@ -169,3 +177,26 @@ export const asObject = (value: unknown): Record<string, unknown> =>
   value && typeof value === 'object' && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : {};
+
+export function klipyVariant(url: unknown, kind: 'preview' | 'mp4'): url is string {
+  return (
+    typeof url === 'string' &&
+    url.length <= 500 &&
+    /^https:\/\/static\.klipy\.com\/[a-zA-Z0-9_/-]+\.(jpg|jpeg|webp|mp4)$/.test(url) &&
+    url.endsWith('.mp4') === (kind === 'mp4')
+  );
+}
+
+export function parseSound(value: unknown) {
+  const { url, name } = (value ?? {}) as Record<string, unknown>;
+  if (
+    typeof name !== 'string' ||
+    !name.trim() ||
+    name.length > 160 ||
+    typeof url !== 'string' ||
+    url.length > 500 ||
+    !/^https:\/\/(?:www\.)?myinstants\.com\/media\/sounds\/[a-zA-Z0-9_%.~-]+\.mp3$/i.test(url)
+  )
+    throw invalid('Invalid sound');
+  return { name: name.trim(), url };
+}

@@ -30,6 +30,8 @@ export interface FileAttachmentDto {
   height?: number;
   durationSec?: number;
   /** Shows or plays it. For files a browser can't show, the same as `downloadUrl`. */
+  preview?: string;
+  mp4?: string;
   url: string | null;
   /** Saves it under its name. */
   downloadUrl: string | null;
@@ -90,6 +92,7 @@ export interface MessageDto {
   link: { url: string; title: string | null; description: string | null; siteName: string } | null;
   replyTo: ReplyPreviewDto | null;
   reactions: ReactionDto[];
+  sound?: { name: string; url: string };
   editedAt: string | null;
   createdAt: string;
 }

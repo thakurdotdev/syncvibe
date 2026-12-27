@@ -1,3 +1,4 @@
+import { klipyVariant } from '@/features/chat/chat.validation';
 import type { Server, Socket } from 'socket.io';
 import { appendMessage, getHistory, toggleReaction } from './chat-history';
 import { findMember, generateMessageId, isMuted, musicGroups, type MusicGroup } from './state';
@@ -41,6 +42,8 @@ interface ChatMessageSocketData {
   groupId: string;
   messageType?: string;
   gifUrl?: string;
+  gifPreview?: string;
+  gifMp4?: string;
   senderId?: UserId;
   profilePic?: string;
   userName?: string;
@@ -137,6 +140,8 @@ export const setupChatHandlers = (io: Server, socket: Socket, userId?: UserId): 
       message: clip(data.message, MAX_MESSAGE_LENGTH),
       messageType: clip(data.messageType, MAX_NAME_LENGTH) || 'text',
       gifUrl: clip(data.gifUrl, MAX_URL_LENGTH) || null,
+      ...(klipyVariant(data.gifPreview, 'preview') ? { gifPreview: data.gifPreview } : {}),
+      ...(klipyVariant(data.gifMp4, 'mp4') ? { gifMp4: data.gifMp4 } : {}),
       soundUrl: clip(data.soundUrl, MAX_URL_LENGTH) || null,
       soundName: clip(data.soundName, MAX_NAME_LENGTH) || null,
       soundId:

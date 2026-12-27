@@ -8,6 +8,7 @@ import {
   parseClientId,
   parseEmoji,
   parseGif,
+  parseSound,
   parseId,
   parseSearch,
   parsePageSize,
@@ -128,4 +129,22 @@ test('a search is trimmed text of two to a hundred characters', () => {
   assert.equal(parseSearch('हम'), 'हम');
   assert.equal(parseSearch('x'.repeat(150)).length, 100);
   for (const bad of ['', ' a ', null, 42, ['ab']]) rejects(() => parseSearch(bad));
+});
+
+test('keeps trusted GIF variants and strips arbitrary media hosts', () => {
+  const url = 'https://static.klipy.com/ii/a.gif';
+  const preview = 'https://static.klipy.com/ii/a.jpg',
+    mp4 = 'https://static.klipy.com/ii/a.mp4';
+  assert.deepEqual(parseGif({ url, preview, mp4 }), { url, preview, mp4 });
+  assert.deepEqual(parseGif({ url, preview: 'https://evil.example/a.jpg', mp4: preview }), { url });
+});
+test('accepts picker sounds only on the trusted sound host', () => {
+  const sound = { name: 'Bell', url: 'https://www.myinstants.com/media/sounds/bell.mp3' };
+  assert.deepEqual(parseSound(sound), sound);
+  for (const url of [
+    'https://www.myinstants.com.example/media/sounds/bell.mp3',
+    'https://www.myinstants.com/elsewhere/a.mp3',
+    'file:///a.mp3',
+  ])
+    rejects(() => parseSound({ ...sound, url }));
 });
