@@ -263,12 +263,31 @@ const GifTile = ({ message, corners, onLongPress }: AttachmentViewProps) => {
 
 /** Only one clip plays at a time. */
 let playingClip: AudioPlayer | null = null;
+/** Pauses whichever chat audio clip is currently playing (e.g. before voice preview playback). */
+export const pausePlayingClip = () => {
+  playingClip?.pause();
+};
 
 /** Faster for long voice messages. The last speed picked carries on to the next clip. */
 const CLIP_RATES = [1, 1.5, 2] as const;
 let clipRate: number = 1;
 
+/** Remembers where each clip left off so switching messages or scrolling keeps your place. */
+const clipPositions = new Map<string, number>();
+const saveClipPosition = (key: string, seconds: number) => {
+  if (seconds <= 0) {
+    clipPositions.delete(key);
+    return;
+  }
+  if (clipPositions.size >= 500) {
+    const oldest = clipPositions.keys().next().value;
+    if (oldest != null) clipPositions.delete(oldest);
+  }
+  clipPositions.set(key, seconds);
+};
+
 const ClipControls = ({
+  clipKey,
   uri,
   isOwn,
   duration: knownDuration,
@@ -277,6 +296,7 @@ const ClipControls = ({
   size,
   onLongPress,
 }: {
+  clipKey: string;
   uri: string;
   isOwn: boolean;
   duration?: number;
@@ -289,6 +309,11 @@ const ClipControls = ({
   const player = useAudioPlayer({ uri });
   const status = useAudioPlayerStatus(player);
   const started = useRef(false);
+  const restored = useRef(false);
+  const savedStart = clipPositions.get(clipKey) ?? 0;
+  const initialSaved = useRef(savedStart);
+  const latestTime = useRef(savedStart);
+  const [scrub, setScrub] = useState<number | null>(null);
   const [rate, setRate] = useState(clipRate);
 
   // Voices keep their pitch at any speed: expo-audio corrects it unless told not to.
@@ -311,20 +336,44 @@ const ClipControls = ({
     player.play();
   }, [autoPlay, player]);
 
+  const duration = status.duration || knownDuration || 0;
+
+  // Restore saved position once the clip's duration is known.
+  useEffect(() => {
+    if (restored.current || duration <= 0) return;
+    restored.current = true;
+    const saved = initialSaved.current;
+    if (saved > 0 && saved < duration - 0.5) {
+      void player.seekTo(saved);
+    }
+  }, [duration, player]);
+
+  useEffect(() => {
+    // Wait until resume seek ran so early 0.x ticks don't wipe the saved position.
+    if (!restored.current || status.didJustFinish) return;
+    if (status.currentTime > 0) {
+      latestTime.current = status.currentTime;
+      saveClipPosition(clipKey, status.currentTime);
+    }
+  }, [clipKey, status.currentTime, status.didJustFinish]);
+
   useEffect(
     () => () => {
+      if (latestTime.current > 0) saveClipPosition(clipKey, latestTime.current);
       if (playingClip === player) playingClip = null;
     },
-    [player]
+    [clipKey, player]
   );
 
   // Back to the start, stopped. On Android the player is still set to play after a clip ends,
   // so seeking alone started it again, and it played on a loop.
   useEffect(() => {
     if (!status.didJustFinish) return;
+    latestTime.current = 0;
+    saveClipPosition(clipKey, 0);
     player.pause();
     void player.seekTo(0);
-  }, [status.didJustFinish, player]);
+  }, [clipKey, status.didJustFinish, player]);
 
   const toggle = () => {
     if (status.playing) {
@@ -336,10 +385,13 @@ const ClipControls = ({
     player.play();
   };
 
-  const duration = status.duration || knownDuration || 0;
-  const position = duration ? Math.min(1, status.currentTime / duration) : 0;
+  const liveTime = scrub != null ? scrub * duration : status.currentTime;
+  const position =
+    scrub != null ? scrub : duration ? Math.min(1, status.currentTime / duration) : 0;
   const tint = isOwn ? colors.primaryForeground : colors.foreground;
   const [trackWidth, setTrackWidth] = useState(0);
+
+  const fractionAt = (x: number) => (trackWidth > 0 ? Math.max(0, Math.min(1, x / trackWidth)) : 0);
 
   return (
     <ClipLayout
@@ -355,11 +407,22 @@ const ClipControls = ({
       }
       label={label}
       position={position}
-      onSeek={(x) => {
-        if (duration && trackWidth) void player.seekTo((x / trackWidth) * duration);
+      showThumb={duration > 0}
+      onScrubMove={(x) => {
+        if (duration && trackWidth) setScrub(fractionAt(x));
       }}
+      onSeek={(x) => {
+        setScrub(null);
+        if (!duration || !trackWidth) return;
+        restored.current = true;
+        const target = fractionAt(x) * duration;
+        latestTime.current = target;
+        saveClipPosition(clipKey, target);
+        void player.seekTo(target);
+      }}
+      onScrubCancel={() => setScrub(null)}
       onTrackLayout={setTrackWidth}
-      detail={`${formatDuration(status.playing || status.currentTime > 0 ? status.currentTime : duration)} · ${formatBytes(size)}`}
+      detail={`${formatDuration(status.playing || liveTime > 0 || scrub != null ? liveTime : duration)} · ${formatBytes(size)}`}
       speed={
         <PressableScale
           onPress={nextRate}
@@ -420,8 +483,11 @@ const ClipLayout = ({
   button,
   label,
   position,
+  showThumb = false,
   detail,
   onSeek,
+  onScrubMove,
+  onScrubCancel,
   onTrackLayout,
   speed,
 }: {
@@ -429,8 +495,11 @@ const ClipLayout = ({
   button: React.ReactNode;
   label: string;
   position: number;
+  showThumb?: boolean;
   detail: string;
   onSeek?: (x: number) => void;
+  onScrubMove?: (x: number) => void;
+  onScrubCancel?: () => void;
   onTrackLayout?: (width: number) => void;
   /** The speed button, once the clip is playing. */
   speed?: React.ReactNode;
@@ -445,16 +514,30 @@ const ClipLayout = ({
         style={styles.trackHit}
         onLayout={(e) => onTrackLayout?.(e.nativeEvent.layout.width)}
         onStartShouldSetResponder={() => Boolean(onSeek)}
+        onMoveShouldSetResponder={() => Boolean(onSeek)}
+        onResponderTerminationRequest={() => false}
+        onResponderGrant={(e) => onScrubMove?.(e.nativeEvent.locationX)}
+        onResponderMove={(e) => onScrubMove?.(e.nativeEvent.locationX)}
         onResponderRelease={(e) => onSeek?.(e.nativeEvent.locationX)}
+        onResponderTerminate={() => onScrubCancel?.()}
       >
         <View style={[styles.track, { backgroundColor: tint, opacity: 0.22 }]} />
         <View
           style={[
             styles.track,
             styles.trackFill,
-            { backgroundColor: tint, width: `${position * 100}%` },
+            { backgroundColor: tint, width: `${Math.max(0, Math.min(1, position)) * 100}%` },
           ]}
         />
+        {showThumb ? (
+          <View
+            pointerEvents='none'
+            style={[
+              styles.trackThumb,
+              { backgroundColor: tint, left: `${Math.max(0, Math.min(1, position)) * 100}%` },
+            ]}
+          />
+        ) : null}
       </View>
       <View style={styles.clipFoot}>
         <Text style={[styles.fileMeta, { color: tint }]}>{detail}</Text>
@@ -471,6 +554,10 @@ const AudioClip = ({ message, isOwn, sending, onCancel, onLongPress }: Attachmen
   const attachment = message.attachment!;
   const [active, setActive] = useState(false);
   const uri = message.localUrl || attachment.url;
+  const clipKey = message.id != null ? `msg-${message.id}` : (uri ?? message.clientId);
+  const savedTime = clipPositions.get(clipKey) ?? 0;
+  const savedPosition =
+    attachment.durationSec && savedTime > 0 ? Math.min(1, savedTime / attachment.durationSec) : 0;
   const label = isVoiceMessage(attachment) ? 'Voice message' : attachment.name || 'Audio';
   const tint = isOwn ? colors.primaryForeground : colors.foreground;
   const openActions = () => onLongPress(message);
@@ -478,6 +565,7 @@ const AudioClip = ({ message, isOwn, sending, onCancel, onLongPress }: Attachmen
   if (active && uri) {
     return (
       <ClipControls
+        clipKey={clipKey}
         uri={uri}
         isOwn={isOwn}
         duration={attachment.durationSec}
@@ -522,8 +610,8 @@ const AudioClip = ({ message, isOwn, sending, onCancel, onLongPress }: Attachmen
         )
       }
       label={label}
-      position={0}
-      detail={`${formatDuration(attachment.durationSec)} · ${formatBytes(attachment.size)}`}
+      position={savedPosition}
+      detail={`${formatDuration(savedTime > 0 ? savedTime : attachment.durationSec)} · ${formatBytes(attachment.size)}`}
     />
   );
 };
@@ -697,6 +785,13 @@ const styles = StyleSheet.create({
   trackHit: { height: 16, justifyContent: 'center' },
   track: { position: 'absolute', left: 0, right: 0, height: 3, borderRadius: 2 },
   trackFill: { right: undefined, opacity: 1 },
+  trackThumb: {
+    position: 'absolute',
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    marginLeft: -5,
+  },
   file: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   fileIcon: {
     width: 42,

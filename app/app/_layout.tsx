@@ -1,3 +1,4 @@
+import IncomingShareSheet, { ShareShortcuts } from '@/components/chat/IncomingShareSheet';
 import VoiceHandoff from '@/components/assistant/VoiceHandoff';
 import AppUpdateModal from '@/components/AppUpdateModal';
 import ErrorBoundary from '@/components/ErrorBoundary';
@@ -477,6 +478,8 @@ function RootLayoutNav() {
       {/* Last, so moments show over the player and the bottom bar. */}
       <TopIsland />
       <VoiceHandoff />
+      {userRestored && <ShareShortcuts userId={signedIn ? Number(user?.userid) : null} />}
+      {ready && signedIn && <IncomingShareSheet key={user?.userid} userId={Number(user?.userid)} />}
     </>
   );
 }

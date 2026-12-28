@@ -1,4 +1,4 @@
-import { useState, useEffect, useEffectEvent } from 'react';
+import { useState, useEffect, useEffectEvent, useRef } from 'react';
 import { MIN_SEARCH_LENGTH, searchConversation } from '@/lib/chat';
 
 import { useTheme } from '@/context/ThemeContext';
@@ -6,9 +6,6 @@ import type { ChatMessage } from '@/stores/chatStore';
 import { Text, TextInput, Pressable, StyleSheet } from 'react-native';
 import Feather from '@expo/vector-icons/Feather';
 import Animated, { FadeInRight, FadeOutRight, useReducedMotion } from 'react-native-reanimated';
-function focusSearch(node: TextInput | null) {
-  node?.focus();
-}
 export default function ChatSearchHeader({
   conversationId,
   onClose,
@@ -20,6 +17,12 @@ export default function ChatSearchHeader({
 }) {
   const { colors } = useTheme();
   const reduced = useReducedMotion();
+  const inputRef = useRef<TextInput>(null);
+
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => inputRef.current?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, []);
 
   const [value, change] = useState('');
   const [page, setPage] = useState(0);
@@ -90,7 +93,7 @@ export default function ChatSearchHeader({
       }}
     >
       <TextInput
-        ref={focusSearch}
+        ref={inputRef}
         value={value}
         onChangeText={update}
         onSubmitEditing={() => next(1)}

@@ -33,6 +33,11 @@ module.exports = ({ config }) => {
       ...config.android,
       package: getAppId(),
       intentFilters: [
+        ...['SEND', 'SEND_MULTIPLE'].map((action) => ({
+          action,
+          category: ['DEFAULT'],
+          data: [{ mimeType: '*/*' }],
+        })),
         {
           action: 'VIEW',
           autoVerify: true,

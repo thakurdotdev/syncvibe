@@ -2,7 +2,7 @@
   "expo": {
     "name": "SyncVibe",
     "slug": "syncvibe",
-    "version": "1.43.20",
+    "version": "1.43.21",
     "orientation": "portrait",
     "icon": "./assets/syncvibe.png",
     "scheme": "syncvibe",
@@ -53,6 +53,7 @@
     },
     "plugins": [
       "expo-router",
+      "./modules/incoming-share/withShareTargets.js",
       "expo-asset",
       "expo-image",
       [

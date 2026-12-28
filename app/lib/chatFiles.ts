@@ -113,8 +113,15 @@ export const pickDocuments = async (room: number): Promise<Picked | null> => {
   });
   if (result.canceled || !result.assets?.length) return null;
 
+  return prepareDocuments(result.assets, room);
+};
+
+export const prepareDocuments = async (
+  assets: { uri: string; name: string; mimeType?: string | null; size?: number }[],
+  room: number
+): Promise<Picked> => {
   const picked = accept(
-    result.assets.map((asset) => ({
+    assets.map((asset) => ({
       uri: asset.uri,
       name: nameWithExtension(asset.name, asset.mimeType),
       size: sizeOf(asset.uri, asset.size),

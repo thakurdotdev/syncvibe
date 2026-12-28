@@ -25,6 +25,7 @@ import {
   type RefObject,
 } from 'react';
 import {
+  Pressable,
   StyleSheet,
   Text,
   TextInput,
@@ -341,7 +342,8 @@ export const TabHeader = memo(function TabHeader({
   const glass = useGlass();
   const t = useCondensed(scrollY, collapseAt, title);
   const inline = typeof search === 'object' ? search : null;
-  const inputRef = inline?.inputRef;
+  const localInputRef = useRef<TextInput>(null);
+  const inputRef = inline?.inputRef ?? localInputRef;
   const [focused, setFocused] = useState(false);
   if (!inline && focused) setFocused(false);
   const searching = Boolean(inline && (focused || inline.value));
@@ -450,7 +452,11 @@ export const TabHeader = memo(function TabHeader({
 
       <Animated.View style={[styles.pill, glass, pillStyle, swapsAvatar && pillSwapStyle]}>
         {inline ? (
-          <View style={styles.inlineRow}>
+          <Pressable
+            accessible={false}
+            onPress={() => inputRef.current?.focus()}
+            style={styles.inlineRow}
+          >
             <Ionicons name='search' size={18} color={colors.mutedForeground} />
             <View style={styles.slot}>
               <TextInput
@@ -486,7 +492,7 @@ export const TabHeader = memo(function TabHeader({
                 </>
               )}
             </View>
-          </View>
+          </Pressable>
         ) : (
           <GestureDetector gesture={gesture}>
             <View
