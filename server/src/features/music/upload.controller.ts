@@ -1,0 +1,127 @@
+import { searchYoutube, videoId, youtubeAudio, YoutubeError } from './services/youtube.service';
+import type { RequestHandler } from 'express';
+import { audiusId } from './services/audius.logic';
+import multer from 'multer';
+import {
+  findTracks,
+  recording,
+  findStreams,
+  findAlbums,
+  fullAlbum,
+  publishTrack,
+  UploadError,
+} from './services/upload.service';
+
+const receive = multer({
+  limits: { fileSize: 32 * 1024 * 1024, files: 1, fields: 3, fieldSize: 128 },
+}).single('audio');
+export const receiveAudio: RequestHandler = (req, res, next) => {
+  receive(req, res, (error) => {
+    if (error) res.status(400).json({ message: 'Send one MP3 up to 32 MB' });
+    else next();
+  });
+};
+
+const validId = (id: unknown): id is string => typeof id === 'string' && /^\d{1,18}$/.test(id);
+
+export const searchUpload: RequestHandler = async (req, res) => {
+  const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 120) : '';
+  if (req.params.kind === 'audius' && validId(q)) {
+    try {
+      res.json({ data: await findStreams(q) });
+    } catch {
+      res.status(502).json({ message: 'Audius search unavailable' });
+    }
+    return;
+  }
+  if (!q || !['albums', 'tracks'].includes(String(req.params.kind))) {
+    res.status(400).json({ message: 'Enter a search term' });
+    return;
+  }
+  try {
+    res.json({ data: req.params.kind === 'albums' ? await findAlbums(q) : await findTracks(q) });
+  } catch {
+    res.status(502).json({ message: 'Search unavailable. Please retry.' });
+  }
+};
+
+export const publishUpload: RequestHandler = async (req, res) => {
+  const { trackId, albumId = '', authorized, audiusId: streamId } = req.body ?? {};
+  if (
+    (req.file ? streamId !== undefined : !audiusId(streamId)) ||
+    !validId(trackId) ||
+    (albumId !== '' && !validId(albumId)) ||
+    authorized !== 'true'
+  ) {
+    res.status(400).json({ message: 'Choose a recording and confirm permission to share it' });
+    return;
+  }
+  try {
+    res.status(201).json({
+      data: await publishTrack(
+        trackId,
+        albumId,
+        req.file ? { audio: req.file.buffer } : { audiusId: streamId }
+      ),
+    });
+  } catch (error) {
+    if (error instanceof UploadError) res.status(400).json({ message: error.message });
+    else res.status(502).json({ message: 'Could not publish the track. Please retry.' });
+  }
+};
+
+export const getAlbum: RequestHandler = async (req, res) => {
+  const id = req.params.id;
+  if (!validId(id)) {
+    res.sendStatus(400);
+    return;
+  }
+  try {
+    res.json({ data: await fullAlbum(id) });
+  } catch {
+    res.sendStatus(502);
+  }
+};
+
+// A single conversion at a time bounds memory on the API host.
+let importing = false;
+export const youtubeImport: RequestHandler = async (req, res) => {
+  const { trackId, url, permitted } = req.body ?? {};
+  const search = url === undefined;
+  if (!validId(trackId) || (!search && (permitted !== true || !videoId(url)))) {
+    res
+      .status(400)
+      .json({ message: 'Choose a YouTube video and confirm permission to download it.' });
+    return;
+  }
+  if (importing) {
+    res.status(429).json({ message: 'Another YouTube request is running. Try again shortly.' });
+    return;
+  }
+  importing = true;
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), search ? 24000 : 90000);
+  // Only this admin route can outlast the normal 30s timer. Cancel its processes on disconnect.
+  req.clearTimeout();
+  res.once('close', () => stop.abort());
+  res.set('Cache-Control', 'private, no-store');
+  try {
+    const track = await recording(trackId);
+    if (search) res.json({ data: await searchYoutube(track, stop.signal) });
+    else res.type('audio/mpeg').send(await youtubeAudio(track, url, stop.signal));
+  } catch (err) {
+    if (res.destroyed || res.headersSent) return;
+    if (err instanceof YoutubeError) res.status(400).json({ message: err.message });
+    else if ((err as NodeJS.ErrnoException).code === 'ENOENT')
+      res.status(503).json({ message: 'The server needs yt-dlp and FFmpeg for YouTube imports.' });
+    else
+      res.status(502).json({
+        message: search
+          ? 'YouTube search unavailable. Paste a video link or choose an MP3.'
+          : 'Could not import this video. Check availability or use an MP3.',
+      });
+  } finally {
+    clearTimeout(timer);
+    importing = false;
+  }
+};

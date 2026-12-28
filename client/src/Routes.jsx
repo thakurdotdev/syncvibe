@@ -38,6 +38,7 @@ const RecapPage = lazy(() => import('./Pages/Music/Recap'));
 const BlendPage = lazy(() => import('./Pages/Music/Blend'));
 const PlansPage = lazy(() => import('./Pages/Plans'));
 const PaymentHistoryPage = lazy(() => import('./Pages/PaymentHistory'));
+const PublishMusic = lazy(() => import('./Pages/Admin/PublishMusic'));
 const PublishUpdate = lazy(() => import('./Pages/Admin/PublishUpdate'));
 const ReleasesPage = lazy(() => import('./Pages/Releases'));
 
@@ -75,6 +76,7 @@ export const privateRoutes = [
   { path: '/u/:username', element: <SeeUserProfile /> },
   { path: paths.languages, element: <LanguagePreference /> },
   { path: paths.billing, element: <PaymentHistoryPage /> },
+  { path: '/admin/music', element: <PublishMusic /> },
   { path: '/admin/updates', element: <PublishUpdate /> },
 
   // Old URLs

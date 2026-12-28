@@ -1,3 +1,6 @@
+import { useProfile } from '@/Context/Context';
+import { Button } from '@/components/ui/button';
+import { Upload } from 'lucide-react';
 import { MotionConfig, motion } from 'framer-motion';
 import { Link } from 'react-router-dom';
 import { useUserPlaylistsQuery } from '@/hooks/queries/usePlaylistQueries';
@@ -10,6 +13,7 @@ import { SPRING } from '@/lib/motion';
 
 /** Everything you've saved or played: playlists, liked songs and history under one roof. */
 const LibraryPage = ({ tab = 'playlists' }) => {
+  const { user } = useProfile();
   const { data: playlists } = useUserPlaylistsQuery();
   const tabs = [
     { key: 'playlists', label: 'Playlists', to: paths.library, count: playlists?.length },
@@ -21,7 +25,17 @@ const LibraryPage = ({ tab = 'playlists' }) => {
     <MotionConfig reducedMotion='user'>
       <div className='mx-auto w-full max-w-[1400px]'>
         <header className='flex flex-wrap items-end justify-between gap-4 px-4 pt-6 md:px-6 md:pt-10'>
-          <h1 className='text-4xl font-bold md:text-5xl'>Library</h1>
+          <div className='flex items-center gap-3'>
+            <h1 className='text-4xl font-bold md:text-5xl'>Library</h1>
+            {user?.adminPermissions?.includes('music.manage') && (
+              <Button asChild variant='outline' size='sm'>
+                <Link to='/admin/music'>
+                  <Upload />
+                  Add music
+                </Link>
+              </Button>
+            )}
+          </div>
           <nav aria-label='Library sections' className='flex rounded-full bg-muted p-1'>
             {tabs.map((t) => {
               const active = t.key === tab;

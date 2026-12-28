@@ -1,3 +1,4 @@
+import { api as syncVibeApi } from '@/utils/hooks/useApi';
 import { SONG_URL } from '@/constants';
 import type {
   AlbumDetails,
@@ -102,7 +103,9 @@ export const getPlaylistDetails = async (playlistId: string): Promise<PlaylistDe
 };
 
 export const getAlbumDetails = async (albumId: string): Promise<AlbumDetails> => {
-  const response = await axios.get(`${SONG_URL}/album?id=${albumId}`);
+  const response = await syncVibeApi
+    .get(`/api/music/albums/${encodeURIComponent(albumId)}`, { timeout: 10000 })
+    .catch(() => axios.get(`${SONG_URL}/album`, { params: { id: albumId } }));
   return response.data?.data ?? {};
 };
 

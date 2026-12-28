@@ -1,3 +1,10 @@
+import {
+  youtubeImport,
+  getAlbum,
+  publishUpload,
+  receiveAudio,
+  searchUpload,
+} from './upload.controller';
 import { Router, type Request, type Response } from 'express';
 import { authMiddleware, optionalAuthMiddleware } from '@/middleware/auth.middleware';
 import { requirePermission } from '@/middleware/admin.middleware';
@@ -66,6 +73,12 @@ export const musicRouter: Router = Router();
 
 // Filling and rebuilding the catalog is heavy and writes to what everyone hears.
 musicRouter.use(['/sync', '/play-next/rebuild'], authMiddleware, requirePermission('music.manage'));
+
+musicRouter.get('/music/albums/:id', getAlbum);
+musicRouter.use('/music/uploads', authMiddleware, requirePermission('music.manage'));
+musicRouter.get('/music/uploads/:kind', searchUpload);
+musicRouter.post('/music/uploads/youtube', youtubeImport);
+musicRouter.post('/music/uploads', receiveAudio, publishUpload);
 
 // Playlists
 musicRouter.post('/playlist/create', authMiddleware, createPlaylist);
