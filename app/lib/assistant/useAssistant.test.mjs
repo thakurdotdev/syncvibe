@@ -26,7 +26,11 @@ async function clarify(confidence, missingFinal = false, control = false) {
       useState: (value) => [
         value,
         (update) => {
-          if (typeof update === 'string' && update.startsWith('Unexpected')) errors.push(update);
+          if (
+            typeof update === 'string' &&
+            (update.startsWith('Unexpected') || update.includes('Couldn’t confirm playback'))
+          )
+            errors.push(update);
         },
       ],
       useRef: (current) => ({ current }),
@@ -79,9 +83,11 @@ async function clarify(confidence, missingFinal = false, control = false) {
     '@/stores/playerSessionStore': {
       usePlayerSessionStore: state,
       sessionState: () => ({ live: control === 'connected' }),
-      remoteDeviceOf: () => null,
+      remoteDeviceOf: () => (missingFinal?.offlineRemote ? { deviceId: 'browser' } : null),
     },
-    '@/stores/trackPlayerBridge': { bridgeNativeState: () => ({ songId: '1' }) },
+    '@/stores/trackPlayerBridge': {
+      bridgeNativeState: () => ({ songId: '1', playing: !control && plays > 0 }),
+    },
     '@/lib/player': {
       sharedControl: async (action) => {
         assert.equal(action, 'pause');
@@ -89,7 +95,7 @@ async function clarify(confidence, missingFinal = false, control = false) {
         return { current: () => true };
       },
     },
-    './playback': { waitForPlayback: async () => true },
+    './playback': require('./playback.ts'),
     axios: {
       __esModule: true,
       default: {
@@ -132,6 +138,10 @@ it('plays a recovered song request when Android ends without a final transcript'
   for (const error of [undefined, 'ERR_VOICE_NO_SPEECH', 'ERR_VOICE_TIMEOUT']) {
     assert.equal(await clarify(0.98, { text: 'play Dilruba', error }), 1);
   }
+});
+
+it('confirms native playback when the former remote is offline', async () => {
+  assert.equal(await clarify(0.98, { text: 'play Tum Hi Ho', offlineRemote: true }), 1);
 });
 
 it('keeps recovered controls, sends and timers out of execution', async () => {

@@ -155,3 +155,38 @@ it('unsubscribes immediately on acknowledgement or cancellation', async () => {
     assert.equal(removed, 1);
   }
 });
+
+it('accepts a slow native start after the old deadline and stops observing', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  let notify,
+    removed = 0;
+  const goal = { action: 'play', songId: 'requested' };
+  const state = { songId: 'requested', playing: false };
+  const pending = waitForPlayback(
+    goal,
+    () => state,
+    () => true,
+    undefined,
+    (fn) => {
+      notify = fn;
+      return () => removed++;
+    }
+  );
+  t.mock.timers.tick(6100);
+  assert.equal(removed, 0);
+  state.playing = true;
+  notify();
+  assert.equal(await pending, true);
+  assert.equal(removed, 1);
+});
+
+it('never acknowledges an unrelated song even after a slow start', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  const pending = waitForPlayback(
+    { action: 'play', songId: 'requested' },
+    () => ({ songId: 'previous', playing: true }),
+    () => true
+  );
+  t.mock.timers.tick(13000);
+  assert.equal(await pending, false);
+});

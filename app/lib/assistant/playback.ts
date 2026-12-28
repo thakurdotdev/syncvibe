@@ -26,7 +26,9 @@ export async function waitForPlayback(
   goal: Goal,
   read: () => Snapshot | null,
   active: () => boolean,
-  timeout = 5000,
+  // A shared load may take 8s to settle and a stalled stream can switch
+  // quality after 4s. Events still complete the wait immediately.
+  timeout = goal.action === 'play' ? 12000 : 5000,
   subscribe?: Subscribe,
   signal?: AbortSignal
 ) {

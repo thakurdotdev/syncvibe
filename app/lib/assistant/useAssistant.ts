@@ -129,18 +129,26 @@ type Phase =
   | 'confirming'
   | 'sending'
   | 'done';
-function playbackState() {
+function playbackState(load?: { destinationId?: string }) {
+  const destinationId = load?.destinationId;
   if (usePlayerStore.getState().activePlayerMode === 'group') return null;
   const session = sessionState();
-  if (!remoteDeviceOf(session)) return bridgeNativeState();
   const remote = session.playback;
-  return remote?.activeOnline
-    ? {
-        songId: remote.song?.id ?? null,
-        playing: remote.timeline.playing,
-        positionSec: positionMsOf(remote) / 1000,
-      }
-    : null;
+  // An explicit transfer can still be settling. A matching song on the
+  // previous device is not a receipt for the requested destination.
+  if (destinationId && remote?.active?.deviceId !== destinationId)
+    return { songId: null, playing: false };
+  if (!remoteDeviceOf(session)) return bridgeNativeState();
+  if (!remote?.activeOnline) {
+    if (!load) return null;
+    // The shared player starts untargeted loads here when the previous device is offline.
+    return destinationId ? { songId: null, playing: false } : bridgeNativeState();
+  }
+  return {
+    songId: remote.song?.id ?? null,
+    playing: remote.timeline.playing,
+    positionSec: positionMsOf(remote) / 1000,
+  };
 }
 
 type Active = () => boolean;
@@ -161,7 +169,7 @@ export function useAssistant(
       args[0],
       args[1],
       args[2],
-      5000,
+      undefined,
       (check) => {
         const offPlayer = usePlayerStore.subscribe(check);
         const offSession = usePlayerSessionStore.subscribe(check);
@@ -443,7 +451,7 @@ export function useAssistant(
     const selection = { ...music, filters: { ...music.filters, playlist: undefined } };
     setPlan(selection);
     const matching = () => {
-      const current = playbackState();
+      const current = playbackState(job);
       return onTarget() &&
         current?.playing &&
         sameSelection(music.songs, usePlayerStore.getState().playlist, current.songId)
@@ -485,7 +493,7 @@ export function useAssistant(
         }
         const verified = await observePlayback(
           { songId: continuing || music.songs[0]!.id, action: 'play' },
-          playbackState,
+          () => playbackState(job),
           active
         );
         return verified && onTarget() && (!job.savedAs || !!matching());
@@ -532,8 +540,8 @@ export function useAssistant(
       (!choice.destinationId || sessionState().playback?.active?.deviceId === choice.destinationId);
     const verified = await observePlayback(
       { songId: songs[0]!.id, action: 'play' },
-      playbackState,
-      current
+      () => playbackState(choice),
+      () => active() && usePlayerStore.getState().activePlayerMode !== 'group'
     );
     if (!active()) return;
     if (!verified || !current())
