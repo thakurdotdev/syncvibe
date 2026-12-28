@@ -3,7 +3,7 @@ import { interleave } from './mix.logic';
 import { factsOf } from '../../music/services/lyrics.logic';
 import { cleanTitle } from '../../music/services/play-next.scoring';
 import { moodHints, privateRequest } from './privacy.logic';
-import { rankTitles, words } from './title.logic';
+import { rankTitles, titleWords, words } from './title.logic';
 import { complete } from './groq.service';
 
 type Song = Record<string, unknown>;
@@ -138,15 +138,17 @@ export async function chooseTitle(
     const supported = matches.filter(({ song }) => spellings.has(words(nameOf(song))));
     if (supported.length === 1) return [supported[0]!.song];
   }
-  // Let listening history resolve versions locally, never competing spellings.
-  if (preference?.size) {
-    const safe = rankTitles(title, songs, nameOf);
-    const tied = safe.filter((item) => item.rank === safe[0]?.rank);
-    const score = (item: (typeof tied)[number]) => preference.get(String(item.song.id)) ?? 0;
-    tied.sort((a, b) => score(b) - score(a));
-    if (tied.length > 1 && score(tied[0]!) > score(tied[1]!)) return [tied[0]!.song];
-  }
   const best = matches.filter((item) => item.rank === matches[0]?.rank);
+  // Replays and likes can corroborate a spoken spelling. Keep competing
+  // titles with the ranker and never promote an unrelated recommendation.
+  if (preference?.size && best.length) {
+    const titles = new Set(best.map(({ song }) => titleWords(cleanTitle(nameOf(song)))));
+    if (titles.size === 1) {
+      const score = (item: (typeof best)[number]) => preference.get(String(item.song.id)) ?? 0;
+      const [first, second] = [...best].sort((a, b) => score(b) - score(a));
+      if (first && score(first) > (second ? score(second) : 0)) return [first.song];
+    }
+  }
   if (best.length > 1 && best[0]!.rank <= 1) {
     const preferred = preferredRecording(
       best.map((item) => item.song),

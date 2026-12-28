@@ -1,3 +1,4 @@
+import { homeListens } from '../music/services/recommendation.scoring';
 import { neuralCandidates } from './services/neural.service';
 import { getIO } from '@/utils/socket-emitter';
 import { turnId } from './services/turn';
@@ -301,6 +302,24 @@ export const plan: RequestHandler = (req, res) =>
       if (!result) {
         res.status(422).json({ message: 'No matching action or music.' });
         return;
+      }
+      // Only return evidence for this resolved track, never the listener's history.
+      if (
+        interactive &&
+        result.kind === 'music' &&
+        result.filters.title &&
+        !result.preview &&
+        !result.destination &&
+        !result.sleepMinutes &&
+        !result.filters.playlist &&
+        result.songs.length === 1
+      ) {
+        const id = String(result.songs[0]!.id);
+        const { listens } = await getProfile();
+        if (homeListens(listens.filter((item) => item.songId === id)).length) {
+          res.json({ ...result, familiarSongId: id });
+          return;
+        }
       }
       res.json(result);
     } catch (error) {

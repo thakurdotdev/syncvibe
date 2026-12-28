@@ -179,6 +179,26 @@ it('plays Tinku Jia instead of Ye Dil Deewana even when Tinku Jiya appears in cr
     [requested]
   );
 
+  const history = (songId, age, skips = 0) => ({
+    songId,
+    playedCount: 5,
+    totalPlayTime: 800,
+    skipCount: skips,
+    completionRate: 90,
+    lastPlayedAt: new Date(Date.now() - age * 86400000),
+  });
+  const chooseFor = (listens) =>
+    selectMusic(
+      1,
+      { title: 'Hanuman Chalisa', artists: [], limit: 1 },
+      undefined,
+      async () => ({ ...profileData, listens }),
+      async () => []
+    );
+  const profileData = await profile();
+  assert.deepEqual(await chooseFor([history('hari', 1), history('other', 90)]), [requested]);
+  assert.deepEqual(await chooseFor([history('hari', 1, 5), history('other', 90)]), [rows[0]]);
+  assert.deepEqual(await chooseFor([]), []);
   const popular = { id: 'popular', name: 'Popular' };
   const preferred = {
     id: 'preferred',

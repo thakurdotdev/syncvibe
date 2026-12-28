@@ -9,7 +9,7 @@ export const words = (value: string) =>
     .trim();
 
 // Catalog releases use both honorifics and alternate transliterations.
-const titleWords = (value: string) =>
+export const titleWords = (value: string) =>
   words(value).replace(/^(?:shri |shree |sri )?hanuman chalish?a$/u, 'hanuman chalisa');
 
 // Trigram similarity is useful for discovery but too forgiving for autoplay.

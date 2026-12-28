@@ -217,3 +217,21 @@ it('compares soundtrack and compilation metadata when title credits disagree', a
     assert.deepEqual(await chooseTitle(title, pool, async () => []), []);
   }
 });
+
+it('uses familiar recordings for spoken spellings without overriding requested titles', async () => {
+  const original = { id: 'original', name: 'Tujhe Sochta Hoon' };
+  const compilation = { ...original, id: 'collection' };
+  const exact = { id: 'other', name: 'Tujhe Sochta Hun' };
+  const preference = new Map([['original', 3]]);
+  const choose = (songs) =>
+    chooseTitle(
+      'Tujhe Sochta Hun',
+      songs,
+      async () => assert.fail('Familiar recording should resolve locally'),
+      preference
+    );
+  assert.deepEqual(await choose([compilation, original]), [original]);
+  assert.deepEqual(await choose([original]), [original]);
+  assert.deepEqual(await choose([original, exact]), [exact]);
+  assert.deepEqual(await choose([wrong]), []);
+});

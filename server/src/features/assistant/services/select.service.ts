@@ -22,7 +22,11 @@ import {
 } from '../../music/services/moods';
 import { normalize, cleanTitle } from '../../music/services/play-next.scoring';
 import { artistIdsOf, withoutBlockedArtists } from '../../music/services/artist-block.logic';
-import { engagement, artistWeights } from '../../music/services/recommendation.scoring';
+import {
+  homeListens,
+  recentEngagement,
+  artistWeights,
+} from '../../music/services/recommendation.scoring';
 import { songMoods } from '../../music/services/mood.service';
 import { listeningMix, meaningfulPlays } from './listening-mix.logic';
 import { interleave } from './mix.logic';
@@ -471,14 +475,10 @@ export async function selectMusic(
         )
         .map((item) => item.song);
     }
-    const preference = new Map(
-      profile.listens
-        .filter(
-          (item) => item.liked || (item.playedCount >= 2 && item.skipCount < item.playedCount)
-        )
-        .map((item) => [item.songId, engagement(item)])
-    );
-    const weights = artistWeights(profile.listens, new Date());
+    const now = new Date();
+    const heard = homeListens(profile.listens);
+    const preference = new Map(heard.map((item) => [item.songId, recentEngagement(item, now)]));
+    const weights = artistWeights(heard, now);
     const favorites = new Set(profile.taste?.artists.map((a) => String(a.id)));
     const chosen = await chooseTitle(
       title,
