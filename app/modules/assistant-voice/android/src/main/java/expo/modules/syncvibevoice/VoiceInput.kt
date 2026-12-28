@@ -1,7 +1,6 @@
 package expo.modules.syncvibevoice
 
 import android.annotation.SuppressLint
-import android.content.Context
 import android.content.Intent
 import android.media.AudioFormat
 import android.media.AudioRecord
@@ -34,10 +33,9 @@ internal class VoiceInput : Closeable {
   fun consumed(): Boolean = runCatching { stream.written > reader.available() }.getOrDefault(false)
 
   @SuppressLint("MissingPermission")
-  fun start(context: Context, onEndpoint: () -> Unit, onStarted: (Long) -> Unit, onFailure: () -> Unit) {
+  fun start(onStarted: (Long) -> Unit, onFailure: () -> Unit) {
     thread(name = "SyncVibeVoice") {
       var recorder: AudioRecord? = null
-      var detector: SpeechEndpoint? = null
       try {
         if (stopped) return@thread
         val fd = writer.fileDescriptor
@@ -56,16 +54,7 @@ internal class VoiceInput : Closeable {
         check(recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING)
         val mic = recorder
         stream.pump(
-          read = { data, offset, size ->
-            val count = mic.read(data, offset, size, AudioRecord.READ_NON_BLOCKING)
-            if (count > 0 && detector != null) {
-              runCatching { detector?.accept(data, offset, count) }.onFailure {
-                runCatching { detector?.close() }
-                detector = null
-              }
-            }
-            count
-          },
+          read = { data, offset, size -> mic.read(data, offset, size, AudioRecord.READ_NON_BLOCKING) },
           write = { data, offset, size ->
             try {
               Os.write(fd, data, offset, size)
@@ -75,11 +64,7 @@ internal class VoiceInput : Closeable {
             }
           },
           releaseMic = { mic.release(); recorder = null },
-          started = {
-            onStarted(System.currentTimeMillis())
-            // Let the recognizer bind while the detector loads.
-            detector = runCatching { SpeechEndpoint(context, onEndpoint) }.getOrNull()
-          },
+          started = { onStarted(System.currentTimeMillis()) },
           now = SystemClock::elapsedRealtime,
           pause = { Thread.sleep(10) }
         )
@@ -88,7 +73,6 @@ internal class VoiceInput : Closeable {
       } finally {
         runCatching { recorder?.release() }
         runCatching { writer.close() }
-        runCatching { detector?.close() }
       }
     }
   }
