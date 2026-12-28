@@ -33,7 +33,12 @@ export const searchSongsBackend = async (query, limit = 10, signal) => {
 };
 
 export const fetchAlbum = async (id) => {
-  const { data } = await axios.get(`${SONG_URL}/album?id=${id}`);
+  const { data } = await axios
+    .get(`${API_URL}/api/music/albums/${encodeURIComponent(id)}`, {
+      withCredentials: true,
+      timeout: 10000,
+    })
+    .catch(() => axios.get(`${SONG_URL}/album`, { params: { id } }));
   return data?.data;
 };
 
