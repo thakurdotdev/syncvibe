@@ -115,17 +115,29 @@ const NewPlayerDrawer: React.FC<PlayerDrawerProps> = ({
     close();
   };
 
-  const handleSendTo = (conversation: Conversation) => {
+  const handleSendToMany = (conversations: Conversation[]) => {
     setSendSheet(false);
     close();
-    const name = conversation.peer.name.split(' ')[0] || conversation.peer.name;
-    sendSong(conversation.id, song)
-      .then((result) => {
-        if (result === 'sent') toast(`Sent to ${name}`, { type: 'success' });
-        else if (result === 'queued') toast(`Sending to ${name} when you're back online`);
-        else toast(`Couldn't send it to ${name}. Try again from the chat.`, { type: 'error' });
-      })
-      .catch(() => toast("Couldn't send the song. Try again.", { type: 'error' }));
+    if (conversations.length === 1) {
+      const conversation = conversations[0];
+      const name = conversation.peer.name.split(' ')[0] || conversation.peer.name;
+      sendSong(conversation.id, song)
+        .then((result) => {
+          if (result === 'sent') toast(`Sent to ${name}`, { type: 'success' });
+          else if (result === 'queued') toast(`Sending to ${name} when you're back online`);
+          else toast(`Couldn't send it to ${name}. Try again from the chat.`, { type: 'error' });
+        })
+        .catch(() => toast("Couldn't send the song. Try again.", { type: 'error' }));
+      return;
+    }
+    void Promise.allSettled(conversations.map((c) => sendSong(c.id, song))).then((results) => {
+      const ok = results.filter(
+        (r) => r.status === 'fulfilled' && (r.value === 'sent' || r.value === 'queued')
+      ).length;
+      if (ok === conversations.length) toast(`Sent to ${ok} chats`, { type: 'success' });
+      else if (ok > 0) toast(`Sent to ${ok} of ${conversations.length} chats`);
+      else toast("Couldn't send the song. Try again.", { type: 'error' });
+    });
   };
 
   return (
@@ -315,7 +327,7 @@ const NewPlayerDrawer: React.FC<PlayerDrawerProps> = ({
         }}
         title='Send to…'
         subtitle={song.name}
-        onPick={handleSendTo}
+        onPickMany={handleSendToMany}
       />
       <AddToPlaylist
         dialogOpen={playlistModal}

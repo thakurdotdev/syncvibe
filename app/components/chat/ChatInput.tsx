@@ -4,9 +4,11 @@ import { fileIcon, formatBytes, formatDuration } from '@/lib/attachments';
 import { MAX_MESSAGE_LENGTH, type PickedFile } from '@/lib/chat';
 import { draftOf, useChatDraftStore } from '@/stores/chatDraftStore';
 import { useVoiceNote } from './useVoiceNote';
+import { pausePlayingClip } from './AttachmentView';
 import { BUTTON_PRESS_SCALE, SHEET_CLOSE_WAIT_MS } from '@/lib/motion';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
+import { useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
 import React, { useEffect, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { CachedImage } from '@/components/ui/CachedImage';
@@ -36,7 +38,7 @@ interface ChatInputProps {
 }
 
 /** A file waiting to be sent: a thumbnail for photos, a small card for anything else. */
-const StagedFile = React.memo(
+export const StagedFile = React.memo(
   ({ file, onRemove }: { file: PickedFile; onRemove: (key: string) => void }) => {
     const { colors } = useTheme();
     const remove = (
@@ -177,7 +179,7 @@ const ChatInput: React.FC<ChatInputProps> = ({
   const showGif = !editMode && !draft.trim() && files.length === 0;
   // With nothing written, the send button records a voice message instead.
   const voice = useVoiceNote(onSendVoice);
-  const showMic = showGif && !voice.recording;
+  const showMic = showGif && !voice.recording && !voice.preview;
   // Fixed: the screen's keyboard slide makes up the difference while the keyboard is open.
   // Switching it when the keyboard finished opening made the box jump at the end.
   const bottom = inputBottomPadding(insets.bottom);
@@ -238,7 +240,13 @@ const ChatInput: React.FC<ChatInputProps> = ({
         </ScrollView>
       ) : null}
 
-      {voice.recording ? (
+      {voice.preview ? (
+        <VoicePreviewRow
+          file={voice.preview}
+          onDiscard={voice.discardPreview}
+          onSend={voice.sendPreview}
+        />
+      ) : voice.recording ? (
         <View style={styles.row}>
           <PressableScale
             onPress={voice.cancel}
@@ -247,19 +255,55 @@ const ChatInput: React.FC<ChatInputProps> = ({
             accessibilityLabel='Delete recording'
             style={styles.sideButton}
           >
-            <Ionicons name='trash-outline' size={23} color={colors.destructive} />
+            <Ionicons name='trash-outline' size={22} color={colors.destructive} />
           </PressableScale>
           <View
             style={[styles.field, styles.recordingField, { backgroundColor: colors.raised }]}
-            accessibilityLabel='Recording a voice message'
+            accessibilityLabel={voice.paused ? 'Recording paused' : 'Recording a voice message'}
           >
-            <View style={[styles.recordingDot, { backgroundColor: colors.destructive }]} />
+            <View
+              style={[
+                styles.recordingDot,
+                {
+                  backgroundColor: voice.paused ? colors.mutedForeground : colors.destructive,
+                },
+              ]}
+            />
             <Text style={[styles.recordingTime, { color: colors.foreground }]}>
               {formatDuration(voice.durationMs / 1000)}
             </Text>
-            <Text style={[styles.recordingHint, { color: colors.mutedForeground }]}>
-              Recording…
+            <Text
+              style={[styles.recordingHint, { color: colors.mutedForeground }]}
+              numberOfLines={1}
+            >
+              {voice.paused ? 'Paused' : 'Recording…'}
             </Text>
+            <View style={styles.recordingActions}>
+              <PressableScale
+                onPress={voice.togglePause}
+                scaleTo={BUTTON_PRESS_SCALE}
+                hitSlop={6}
+                accessibilityRole='button'
+                accessibilityLabel={voice.paused ? 'Resume recording' : 'Pause recording'}
+                style={styles.inlineIcon}
+              >
+                <Ionicons
+                  name={voice.paused ? 'mic-outline' : 'pause'}
+                  size={19}
+                  color={colors.foreground}
+                />
+              </PressableScale>
+              <PressableScale
+                onPress={() => void voice.stopForPreview()}
+                scaleTo={BUTTON_PRESS_SCALE}
+                hitSlop={6}
+                accessibilityRole='button'
+                accessibilityLabel='Stop and listen before sending'
+                style={styles.inlineIcon}
+              >
+                <Ionicons name='stop-circle-outline' size={20} color={colors.foreground} />
+              </PressableScale>
+            </View>
           </View>
           <PressableScale
             onPress={voice.send}
@@ -354,6 +398,89 @@ const ChatInput: React.FC<ChatInputProps> = ({
   );
 };
 
+const VoicePreviewRow = ({
+  file,
+  onDiscard,
+  onSend,
+}: {
+  file: PickedFile;
+  onDiscard: () => void;
+  onSend: () => void;
+}) => {
+  const { colors } = useTheme();
+  const player = useAudioPlayer({ uri: file.uri });
+  const status = useAudioPlayerStatus(player);
+  const duration = status.duration || file.durationSec || 0;
+  const fraction = duration > 0 ? Math.min(1, status.currentTime / duration) : 0;
+
+  useEffect(() => {
+    if (!status.didJustFinish) return;
+    player.pause();
+    void player.seekTo(0);
+  }, [status.didJustFinish, player]);
+
+  const toggle = () => {
+    if (status.playing) {
+      player.pause();
+      return;
+    }
+    pausePlayingClip();
+    player.play();
+  };
+
+  return (
+    <View style={styles.row}>
+      <PressableScale
+        onPress={onDiscard}
+        scaleTo={BUTTON_PRESS_SCALE}
+        accessibilityRole='button'
+        accessibilityLabel='Delete voice preview'
+        style={styles.sideButton}
+      >
+        <Ionicons name='trash-outline' size={22} color={colors.destructive} />
+      </PressableScale>
+      <View style={[styles.field, styles.previewField, { backgroundColor: colors.raised }]}>
+        <PressableScale
+          onPress={toggle}
+          scaleTo={BUTTON_PRESS_SCALE}
+          accessibilityRole='button'
+          accessibilityLabel={status.playing ? 'Pause preview' : 'Play preview'}
+          style={[styles.previewPlay, { backgroundColor: colors.foreground }]}
+        >
+          <Ionicons
+            name={status.playing ? 'pause' : 'play'}
+            size={15}
+            color={colors.background}
+            style={status.playing ? null : { marginLeft: 2 }}
+          />
+        </PressableScale>
+        <View style={styles.previewTrackWrap}>
+          <View style={[styles.previewTrack, { backgroundColor: colors.border }]} />
+          <View
+            style={[
+              styles.previewTrack,
+              styles.previewTrackFill,
+              { backgroundColor: colors.foreground, width: `${fraction * 100}%` },
+            ]}
+          />
+        </View>
+        <Text style={[styles.previewTime, { color: colors.foreground }]}>
+          {formatDuration(status.playing || status.currentTime > 0 ? status.currentTime : duration)}
+        </Text>
+      </View>
+      <PressableScale
+        onPress={onSend}
+        scaleTo={BUTTON_PRESS_SCALE}
+        accessibilityRole='button'
+        accessibilityLabel='Send voice message'
+        style={[styles.sideButton, styles.send, { backgroundColor: colors.primary }]}
+      >
+        <Ionicons name='arrow-up' size={21} color={colors.primaryForeground} />
+      </PressableScale>
+    </View>
+  );
+};
+
 const CONTROL = 42;
 
 const styles = StyleSheet.create({
@@ -392,7 +519,27 @@ const styles = StyleSheet.create({
   },
   recordingDot: { width: 9, height: 9, borderRadius: 5 },
   recordingTime: { fontSize: 15, fontWeight: '600', fontVariant: ['tabular-nums'] },
-  recordingHint: { fontSize: 14 },
+  recordingHint: { fontSize: 14, flex: 1 },
+  recordingActions: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  inlineIcon: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center' },
+  previewField: {
+    minHeight: CONTROL,
+    alignItems: 'center',
+    gap: 10,
+    paddingLeft: 6,
+    paddingRight: 14,
+  },
+  previewPlay: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  previewTrackWrap: { flex: 1, height: 4, justifyContent: 'center' },
+  previewTrack: { height: 3, borderRadius: 1.5, width: '100%' },
+  previewTrackFill: { position: 'absolute', left: 0 },
+  previewTime: { fontSize: 13, fontWeight: '600', fontVariant: ['tabular-nums'] },
   gifButton: { width: 40, height: CONTROL, alignItems: 'center', justifyContent: 'center' },
   gifBadge: { borderWidth: 1.5, borderRadius: 5, paddingHorizontal: 3, paddingVertical: 1 },
   gifLabel: { fontSize: 9.5, fontWeight: '800', letterSpacing: 0.3 },

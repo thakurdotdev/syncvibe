@@ -53,6 +53,7 @@
     },
     "plugins": [
       "expo-router",
+      "./modules/incoming-share/withShareTargets.js",
       "expo-asset",
       "expo-image",
       [

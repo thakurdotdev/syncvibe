@@ -20,12 +20,16 @@ const VideoViewer = ({
   subtitle,
   onClose,
   onSave,
+  onReact,
+  onReply,
 }: {
   uri: string;
   title?: string;
   subtitle?: string;
   onClose: () => void;
   onSave?: () => void;
+  onReact?: (emoji: string) => void;
+  onReply?: () => void;
 }) => {
   const insets = useSafeAreaInsets();
   const player = useVideoPlayer(uri, (created) => {
@@ -88,6 +92,30 @@ const VideoViewer = ({
               </Text>
             ) : null}
           </View>
+          {onReact ? (
+            <PressableScale
+              onPress={() => onReact('❤️')}
+              scaleTo={BUTTON_PRESS_SCALE}
+              hitSlop={8}
+              accessibilityRole='button'
+              accessibilityLabel='React with heart'
+              style={styles.barButton}
+            >
+              <Ionicons name='heart-outline' size={22} color='#fff' />
+            </PressableScale>
+          ) : null}
+          {onReply ? (
+            <PressableScale
+              onPress={onReply}
+              scaleTo={BUTTON_PRESS_SCALE}
+              hitSlop={8}
+              accessibilityRole='button'
+              accessibilityLabel='Reply to video'
+              style={styles.barButton}
+            >
+              <Ionicons name='arrow-undo-outline' size={22} color='#fff' />
+            </PressableScale>
+          ) : null}
           {onSave ? (
             <PressableScale
               onPress={onSave}

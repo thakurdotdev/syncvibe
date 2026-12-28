@@ -4,6 +4,7 @@ import SwipeableModal from '@/components/SwipeableModal';
 import ChatInput, { inputBottomPadding } from '@/components/chat/ChatInput';
 import DateBubble from '@/components/chat/DateBubble';
 import MessageBubble from '@/components/chat/MessageBubble';
+import PhotoAlbumBubble from '@/components/chat/PhotoAlbumBubble';
 import MessageHeader from '@/components/chat/MessageHeader';
 import { SoundPickerModal } from '@/components/music/group/SoundPickerModal';
 import ChatSearchSheet from '@/components/chat/ChatSearchSheet';
@@ -148,7 +149,24 @@ const JUMP_EXIT = FadeOut.duration(100).easing(EASE_OUT);
 type Row =
   | { type: 'date'; id: string; date: string }
   | { type: 'unread'; id: string; count: number }
-  | { type: 'message'; message: ChatMessage; startsGroup: boolean; endsGroup: boolean };
+  | { type: 'message'; message: ChatMessage; startsGroup: boolean; endsGroup: boolean }
+  | {
+      type: 'album';
+      id: string;
+      messages: ChatMessage[];
+      startsGroup: boolean;
+      endsGroup: boolean;
+    };
+
+const isAlbumCandidate = (m: ChatMessage) =>
+  m.type === 'image' &&
+  (m.attachment?.kind ?? 'image') === 'image' &&
+  Boolean(m.localUrl || m.attachment?.url) &&
+  !m.body &&
+  !m.replyTo &&
+  !m.forwarded &&
+  m.status !== 'failed' &&
+  m.reactions.length === 0;
 
 const ChatWithUser = () => {
   const { colors } = useTheme();
@@ -180,7 +198,9 @@ const ChatWithUser = () => {
   const [sheetOpen, setSheetOpen] = useState(false);
   const [soundsOpen, setSoundsOpen] = useState(false);
   const [gifsOpen, setGifsOpen] = useState(false);
-  const [forwarding, setForwarding] = useState<ChatMessage | null>(null);
+  const [forwarding, setForwarding] = useState<ChatMessage[] | null>(null);
+  const [selectedIds, setSelectedIds] = useState<number[]>([]);
+  const [deleteTargets, setDeleteTargets] = useState<ChatMessage[]>([]);
   const [match, setMatch] = useState<{ id: number; term: string } | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [songsOpen, setSongsOpen] = useState(false);
@@ -190,9 +210,23 @@ const ChatWithUser = () => {
   const [galleryIndex, setGalleryIndex] = useState<number | null>(null);
   const [playing, setPlaying] = useState<ChatMessage | null>(null);
   const [showJumpToLatest, setShowJumpToLatest] = useState(false);
+  const [seenUpToId, setSeenUpToId] = useState<number | null>(null);
+  const selectMode = selectedIds.length > 0;
 
   const listRef = useRef<FlatList<Row>>(null);
   const { messages } = thread;
+
+  let highestMessageId = 0;
+  for (const m of messages) {
+    if (m.id != null && m.id > highestMessageId) highestMessageId = m.id;
+  }
+  if (!showJumpToLatest && highestMessageId > 0 && seenUpToId !== highestMessageId) {
+    setSeenUpToId(highestMessageId);
+  }
+  const newBelow =
+    showJumpToLatest && seenUpToId != null
+      ? messages.filter((m) => m.id != null && m.id > seenUpToId && m.senderId !== meId).length
+      : 0;
 
   // Where the unread messages started when the chat was opened. Taken once, before the read
   // receipt moves it, so the line stays put while the chat is open.
@@ -396,7 +430,8 @@ const ChatWithUser = () => {
     };
 
     const result: Row[] = [];
-    messages.forEach((message, i) => {
+    for (let i = 0; i < messages.length;) {
+      const message = messages[i];
       if (i === 0 || days[i - 1] !== days[i]) {
         result.push({
           type: 'date',
@@ -407,15 +442,40 @@ const ChatWithUser = () => {
       if (firstUnreadId != null && message.id === firstUnreadId) {
         result.push({ type: 'unread', id: 'unread', count: unreadCountAtOpen });
       }
+      if (!selectMode && isAlbumCandidate(message)) {
+        let end = i + 1;
+        while (
+          end < messages.length &&
+          end - i < MAX_FILES_AT_ONCE &&
+          sameRun(end - 1, end) &&
+          isAlbumCandidate(messages[end]) &&
+          !(firstUnreadId != null && messages[end].id === firstUnreadId)
+        ) {
+          end += 1;
+        }
+        if (end - i >= 2) {
+          const group = messages.slice(i, end);
+          result.push({
+            type: 'album',
+            id: `album-${group[0].clientId}`,
+            messages: group,
+            startsGroup: !sameRun(i - 1, i),
+            endsGroup: !sameRun(end - 1, end),
+          });
+          i = end;
+          continue;
+        }
+      }
       result.push({
         type: 'message',
         message,
         startsGroup: !sameRun(i - 1, i),
         endsGroup: !sameRun(i, i + 1),
       });
-    });
+      i += 1;
+    }
     return result.reverse();
-  }, [messages, firstUnreadId, unreadCountAtOpen]);
+  }, [messages, firstUnreadId, unreadCountAtOpen, selectMode]);
 
   // Going to a message: older pages load until it's there, then the list scrolls to it.
   const [highlightId, setHighlightId] = useState<number | null>(null);
@@ -467,7 +527,9 @@ const ChatWithUser = () => {
     const target = pendingJump.current;
     if (!target || target.signal.aborted) return;
     const index = rowsRef.current.findIndex(
-      (row) => row.type === 'message' && row.message.id === target.messageId
+      (row) =>
+        (row.type === 'message' && row.message.id === target.messageId) ||
+        (row.type === 'album' && row.messages.some((m) => m.id === target.messageId))
     );
     if (index < 0 || !listRef.current) return;
     pendingJump.current = null;
@@ -611,23 +673,70 @@ const ChatWithUser = () => {
     const target = selected;
     setSheetOpen(false);
     // The list of chats opens once the options sheet has gone.
-    setTimeout(() => setForwarding(target), SHEET_CLOSE_MS);
+    if (target) setTimeout(() => setForwarding([target]), SHEET_CLOSE_MS);
   }, [selected]);
 
-  const handleForwardTo = useCallback(
-    (to: { id: number; peer: { name: string } }) => {
-      const target = forwarding;
+  const handleForwardMany = useCallback(
+    (destinations: { id: number; peer: { name: string } }[]) => {
+      const targets = forwarding ? [...forwarding].sort((a, b) => (a.id ?? 0) - (b.id ?? 0)) : [];
       setForwarding(null);
-      if (!target) return;
-      const name = to.peer.name.split(' ')[0] || to.peer.name;
-      forwardMessage(target, to.id)
-        .then(() => toast(`Forwarded to ${name}`, { type: 'success' }))
-        .catch((error: Error) =>
-          toast(error.message || "Couldn't forward it. Try again.", { type: 'error' })
-        );
+      setSelectedIds([]);
+      if (!targets.length || !destinations.length) return;
+      const total = destinations.length * targets.length;
+      const forwardToChat = async (conversationId: number) => {
+        let succeeded = 0;
+        for (const target of targets) {
+          try {
+            await forwardMessage(target, conversationId);
+            succeeded += 1;
+          } catch {
+            // Keep forwarding the rest even if one message fails.
+          }
+        }
+        return succeeded;
+      };
+      void Promise.all(destinations.map((to) => forwardToChat(to.id))).then((counts) => {
+        const ok = counts.reduce((sum, count) => sum + count, 0);
+        if (ok === 0) {
+          toast("Couldn't forward. Try again.", { type: 'error' });
+          return;
+        }
+        if (destinations.length === 1) {
+          const name = destinations[0].peer.name.split(' ')[0] || destinations[0].peer.name;
+          toast(
+            targets.length === 1
+              ? `Forwarded to ${name}`
+              : ok === targets.length
+                ? `Forwarded ${targets.length} messages to ${name}`
+                : `Forwarded ${ok} of ${targets.length} messages to ${name}`,
+            { type: ok === targets.length ? 'success' : undefined }
+          );
+        } else {
+          toast(
+            ok === total
+              ? `Forwarded to ${destinations.length} chats`
+              : `Forwarded ${ok} of ${total}`,
+            { type: ok === total ? 'success' : undefined }
+          );
+        }
+      });
     },
     [forwarding]
   );
+
+  const toggleSelectMessage = useCallback((message: ChatMessage) => {
+    if (message.id == null || message.type === 'call') return;
+    const id = message.id;
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  }, []);
+
+  const handleStartSelect = useCallback(() => {
+    const target = selected;
+    setSheetOpen(false);
+    if (target?.id != null && target.type !== 'call') setSelectedIds([target.id]);
+  }, [selected]);
 
   const handleToggleStar = useCallback(() => {
     const target = selected;
@@ -709,40 +818,57 @@ const ChatWithUser = () => {
       discardMessage(target);
       return;
     }
+    setDeleteTargets([target]);
     setSheetView('confirm-delete');
   }, [selected]);
 
   const handleConfirmDelete = useCallback(() => {
-    const target = selected;
+    const targets = deleteTargets;
+    setDeleteTargets([]);
+    setSelectedIds([]);
     setSheetOpen(false);
-    if (!target || target.id == null) return;
+    if (!targets.length) return;
 
     const state = useChatStore.getState();
-    const current = state.conversations.find((c) => c.id === target.conversationId);
-    const remaining = (state.threads[target.conversationId]?.messages ?? []).filter(
-      (m) => m.id !== target.id
+    const convId = targets[0].conversationId;
+    const deletedIds = new Set(targets.map((t) => t.id).filter((id): id is number => id != null));
+    const current = state.conversations.find((c) => c.id === convId);
+    const remaining = (state.threads[convId]?.messages ?? []).filter(
+      (m) => m.id == null || !deletedIds.has(m.id)
     );
-    state.removeMessage({
-      conversationId: target.conversationId,
-      messageId: target.id,
-      lastMessage:
-        current?.lastMessage?.id === target.id
-          ? (remaining[remaining.length - 1] ?? null)
-          : current?.lastMessage,
-    });
+    for (const target of targets) {
+      if (target.id == null) continue;
+      state.removeMessage({
+        conversationId: target.conversationId,
+        messageId: target.id,
+        lastMessage:
+          current?.lastMessage?.id != null && deletedIds.has(current.lastMessage.id)
+            ? (remaining[remaining.length - 1] ?? null)
+            : current?.lastMessage,
+      });
+    }
 
-    deleteMessage(target).catch(() => {
-      // Puts back whatever the server still has.
-      void loadThread(target.conversationId);
-      toast("Couldn't delete the message. Try again.", { type: 'error' });
+    void Promise.allSettled(targets.map((target) => deleteMessage(target))).then((results) => {
+      if (results.some((r) => r.status === 'rejected')) {
+        // Puts back whatever the server still has.
+        void loadThread(convId);
+        toast("Couldn't delete every message. Try again.", { type: 'error' });
+      }
     });
-  }, [selected]);
+  }, [deleteTargets]);
 
   const handleCopyText = useCallback(async () => {
     setSheetOpen(false);
     if (!selected?.body) return;
     await Clipboard.setStringAsync(selected.body);
     toast('Copied');
+  }, [selected]);
+
+  const handleCopyLink = useCallback(async () => {
+    setSheetOpen(false);
+    if (!selected?.link?.url) return;
+    await Clipboard.setStringAsync(selected.link.url);
+    toast('Link copied');
   }, [selected]);
 
   const saveFile = useCallback(async (message: ChatMessage | null) => {
@@ -853,6 +979,25 @@ const ChatWithUser = () => {
           </View>
         );
       }
+      if (item.type === 'album') {
+        const last = item.messages[item.messages.length - 1];
+        const isOwn = last.senderId === meId;
+        const anySending = item.messages.some((m) => m.id == null && m.status === 'sending');
+        return (
+          <PhotoAlbumBubble
+            messages={item.messages}
+            isOwn={isOwn}
+            status={isOwn ? (anySending ? 'sending' : statusOf(last)) : null}
+            startsGroup={item.startsGroup}
+            endsGroup={item.endsGroup}
+            highlightedId={highlightId}
+            starredIds={starredIds}
+            pinnedIds={pinnedIds}
+            onOpenMedia={handleOpenMedia}
+            onLongPress={handleLongPress}
+          />
+        );
+      }
       const isOwn = item.message.senderId === meId;
       return (
         <MessageBubble
@@ -874,6 +1019,9 @@ const ChatWithUser = () => {
           onCancel={discardMessage}
           onReact={handleReact}
           onRetry={retryMessage}
+          selectMode={selectMode}
+          isSelected={item.message.id != null && selectedIds.includes(item.message.id)}
+          onToggleSelect={toggleSelectMessage}
         />
       );
     },
@@ -890,6 +1038,9 @@ const ChatWithUser = () => {
       starredIds,
       pinnedIds,
       handleReact,
+      selectMode,
+      selectedIds,
+      toggleSelectMessage,
       colors,
     ]
   );
@@ -902,6 +1053,7 @@ const ChatWithUser = () => {
   const jumpToLatest = useCallback(() => {
     jumpAbort.current?.abort();
     scrollTarget.current = null;
+    setShowJumpToLatest(false);
     listRef.current?.scrollToOffset({ offset: 0, animated: true });
   }, []);
 
@@ -951,8 +1103,39 @@ const ChatWithUser = () => {
     traceMark('press');
     router.back();
   }, [startBackTrace]);
+  const selectedMessages = useMemo(
+    () =>
+      selectedIds
+        .map((id) => messages.find((m) => m.id === id))
+        .filter((m): m is ChatMessage => Boolean(m)),
+    [selectedIds, messages]
+  );
+  const allSelectedStarred =
+    selectedMessages.length > 0 &&
+    selectedMessages.every((m) => m.id != null && Boolean(starredIds[m.id]));
+  const canForwardSelected =
+    selectedMessages.length > 0 &&
+    selectedMessages.every((m) => m.type !== 'room' && m.type !== 'call');
+  const canDeleteSelected =
+    selectedMessages.length > 0 && selectedMessages.every((m) => m.senderId === meId);
+
+  const handleBulkStar = useCallback(() => {
+    const targets = selectedMessages;
+    const star = !allSelectedStarred;
+    setSelectedIds([]);
+    void Promise.allSettled(targets.map((m) => setMessageStarred(m, star))).then((results) => {
+      if (results.some((r) => r.status === 'rejected')) {
+        toast("Couldn't update every star. Try again.", { type: 'error' });
+      }
+    });
+  }, [selectedMessages, allSelectedStarred]);
+
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (selectMode) {
+        setSelectedIds([]);
+        return true;
+      }
       if (searchOpen) {
         setSearchOpen(false);
         setMatch(null);
@@ -964,7 +1147,7 @@ const ChatWithUser = () => {
       return false;
     });
     return () => sub.remove();
-  }, [startBackTrace, searchOpen]);
+  }, [startBackTrace, searchOpen, selectMode]);
   useEffect(() => () => traceMark('chat-unmount'), []);
 
   return (
@@ -972,7 +1155,65 @@ const ChatWithUser = () => {
       style={[styles.container, { backgroundColor: colors.background }]}
       edges={['top']}
     >
-      {searchOpen ? (
+      {selectMode ? (
+        <View style={[styles.selectBar, { borderBottomColor: colors.border }]}>
+          <PressableScale
+            scaleTo={BUTTON_PRESS_SCALE}
+            onPress={() => setSelectedIds([])}
+            hitSlop={8}
+            accessibilityRole='button'
+            accessibilityLabel='Cancel selection'
+            style={styles.selectAction}
+          >
+            <Ionicons name='close' size={22} color={colors.foreground} />
+          </PressableScale>
+          <Text style={[styles.selectCount, { color: colors.foreground }]}>
+            {selectedIds.length} selected
+          </Text>
+          <PressableScale
+            scaleTo={BUTTON_PRESS_SCALE}
+            onPress={handleBulkStar}
+            hitSlop={8}
+            accessibilityRole='button'
+            accessibilityLabel={allSelectedStarred ? 'Unstar selected' : 'Star selected'}
+            style={styles.selectAction}
+          >
+            <Ionicons
+              name={allSelectedStarred ? 'star' : 'star-outline'}
+              size={20}
+              color={colors.foreground}
+            />
+          </PressableScale>
+          {canForwardSelected ? (
+            <PressableScale
+              scaleTo={BUTTON_PRESS_SCALE}
+              onPress={() => setForwarding(selectedMessages)}
+              hitSlop={8}
+              accessibilityRole='button'
+              accessibilityLabel='Forward selected'
+              style={styles.selectAction}
+            >
+              <Ionicons name='arrow-redo-outline' size={20} color={colors.foreground} />
+            </PressableScale>
+          ) : null}
+          {canDeleteSelected ? (
+            <PressableScale
+              scaleTo={BUTTON_PRESS_SCALE}
+              onPress={() => {
+                setDeleteTargets(selectedMessages);
+                setSheetView('confirm-delete');
+                setSheetOpen(true);
+              }}
+              hitSlop={8}
+              accessibilityRole='button'
+              accessibilityLabel='Delete selected'
+              style={styles.selectAction}
+            >
+              <Ionicons name='trash-outline' size={20} color={colors.destructive} />
+            </PressableScale>
+          ) : null}
+        </View>
+      ) : searchOpen ? (
         <ChatSearchSheet
           conversationId={activeId}
           onClose={() => {
@@ -993,14 +1234,7 @@ const ChatWithUser = () => {
           onListenTogether={
             conversation && !conversation.blocked ? handleListenTogether : undefined
           }
-          onSearch={
-            conversation
-              ? () => {
-                  Keyboard.dismiss();
-                  setSearchOpen(true);
-                }
-              : undefined
-          }
+          onSearch={conversation ? () => setSearchOpen(true) : undefined}
           user={conversation?.peer}
           isOnline={isOnline}
           isTyping={isTyping}
@@ -1085,11 +1319,25 @@ const ChatWithUser = () => {
 
             {showJumpToLatest ? (
               <Animated.View entering={JUMP_ENTER} exiting={JUMP_EXIT} style={styles.jump}>
+                {newBelow > 0 ? (
+                  <View
+                    pointerEvents='none'
+                    style={[styles.jumpBadge, { backgroundColor: colors.primary }]}
+                  >
+                    <Text style={[styles.jumpBadgeText, { color: colors.primaryForeground }]}>
+                      {newBelow > 99 ? '99+' : newBelow}
+                    </Text>
+                  </View>
+                ) : null}
                 <PressableScale
                   onPress={jumpToLatest}
                   scaleTo={BUTTON_PRESS_SCALE}
                   accessibilityRole='button'
-                  accessibilityLabel='Go to latest message'
+                  accessibilityLabel={
+                    newBelow > 0
+                      ? `${newBelow} new ${newBelow === 1 ? 'message' : 'messages'}. Go to latest message`
+                      : 'Go to latest message'
+                  }
                   style={[
                     styles.jumpButton,
                     { backgroundColor: colors.card, borderColor: colors.border },
@@ -1161,9 +1409,16 @@ const ChatWithUser = () => {
             isVisible={forwarding != null}
             onClose={() => setForwarding(null)}
             title='Forward to…'
-            subtitle={forwarding ? previewOf(forwarding, null) : undefined}
+            subtitle={
+              forwarding
+                ? forwarding.length === 1
+                  ? previewOf(forwarding[0], null)
+                  : `${forwarding.length} messages`
+                : undefined
+            }
+            confirmLabel='Forward'
             excludeId={activeId}
-            onPick={handleForwardTo}
+            onPickMany={handleForwardMany}
           />
 
           <SongPickerSheet
@@ -1193,6 +1448,25 @@ const ChatWithUser = () => {
               photos={photos}
               initialIndex={Math.min(galleryIndex, photos.length - 1)}
               onClose={() => setGalleryIndex(null)}
+              onReact={(photo, emoji) => {
+                const matchPhoto = photo as GalleryPhoto & { id?: number | null };
+                const msg = messagesRef.current.find((m) => m.id === matchPhoto.id);
+                if (!msg) return;
+                const already = msg.reactions.some(
+                  (r) => r.emoji === emoji && meId != null && r.userIds.includes(meId)
+                );
+                handleReact(msg, emoji);
+                toast(already ? `Removed ${emoji}` : `Reacted ${emoji}`);
+              }}
+              onReply={(photo) => {
+                const matchPhoto = photo as GalleryPhoto & { id?: number | null };
+                const msg = messagesRef.current.find((m) => m.id === matchPhoto.id);
+                setGalleryIndex(null);
+                if (msg && msg.id != null) {
+                  setEditing(null);
+                  setReplyTo(msg);
+                }
+              }}
             />
           ) : null}
 
@@ -1203,6 +1477,23 @@ const ChatWithUser = () => {
               subtitle={formatFullDateTime(playing.createdAt)}
               onClose={() => setPlaying(null)}
               onSave={() => void saveFile(playing)}
+              onReact={(emoji) => {
+                if (playing.id == null) return;
+                const current = messagesRef.current.find((m) => m.id === playing.id) ?? playing;
+                const already = current.reactions.some(
+                  (r) => r.emoji === emoji && meId != null && r.userIds.includes(meId)
+                );
+                handleReact(current, emoji);
+                toast(already ? `Removed ${emoji}` : `Reacted ${emoji}`);
+              }}
+              onReply={() => {
+                const target = playing;
+                setPlaying(null);
+                if (target.id != null) {
+                  setEditing(null);
+                  setReplyTo(target);
+                }
+              }}
             />
           ) : null}
 
@@ -1296,6 +1587,12 @@ const ChatWithUser = () => {
                 {selected?.body && selected.type !== 'song' && selected.type !== 'room' ? (
                   <OptionItem icon='copy-outline' text='Copy text' onPress={handleCopyText} />
                 ) : null}
+                {selected?.link?.url && selected.body?.trim() !== selected.link.url ? (
+                  <OptionItem icon='link-outline' text='Copy link' onPress={handleCopyLink} />
+                ) : null}
+                {selectedOnServer && selected?.type !== 'call' ? (
+                  <OptionItem icon='checkbox-outline' text='Select' onPress={handleStartSelect} />
+                ) : null}
                 {selected?.attachment && selectedOnServer && selected.attachment.kind === 'file' ? (
                   <OptionItem icon='open-outline' text='Open with…' onPress={handleOpenFile} />
                 ) : null}
@@ -1337,10 +1634,14 @@ const ChatWithUser = () => {
             ) : sheetView === 'confirm-delete' ? (
               <View style={styles.sheet}>
                 <Text style={[styles.confirmTitle, { color: colors.foreground }]}>
-                  Delete this message?
+                  {deleteTargets.length > 1
+                    ? `Delete ${deleteTargets.length} messages?`
+                    : 'Delete this message?'}
                 </Text>
                 <Text style={[styles.confirmText, { color: colors.mutedForeground }]}>
-                  It will be removed for both of you. This can't be undone.
+                  {deleteTargets.length > 1
+                    ? "They will be removed for both of you. This can't be undone."
+                    : "It will be removed for both of you. This can't be undone."}
                 </Text>
                 <OptionItem
                   icon='trash-outline'
@@ -1442,7 +1743,18 @@ const styles = StyleSheet.create({
   },
   unreadRule: { flex: 1, height: StyleSheet.hairlineWidth },
   unreadText: { fontSize: 12, fontWeight: '600' },
-  jump: { position: 'absolute', right: 12, bottom: 10 },
+  jump: { position: 'absolute', right: 12, bottom: 10, alignItems: 'center' },
+  jumpBadge: {
+    minWidth: 20,
+    height: 20,
+    borderRadius: 10,
+    paddingHorizontal: 6,
+    marginBottom: -8,
+    zIndex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  jumpBadgeText: { fontSize: 11, fontWeight: '700', fontVariant: ['tabular-nums'] },
   jumpButton: {
     width: 40,
     height: 40,
@@ -1451,6 +1763,16 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     borderWidth: StyleSheet.hairlineWidth,
   },
+  selectBar: {
+    height: 56,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 6,
+    gap: 2,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  selectCount: { flex: 1, fontSize: 17, fontWeight: '700', paddingLeft: 4 },
+  selectAction: { width: 42, height: 42, alignItems: 'center', justifyContent: 'center' },
   sheet: { paddingHorizontal: 12, paddingTop: 4, paddingBottom: 8 },
   sheetNote: { fontSize: 12.5, lineHeight: 17, paddingHorizontal: 12, paddingTop: 6 },
   reactionRow: {

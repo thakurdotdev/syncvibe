@@ -39,18 +39,36 @@ const discard = (uri: string | null) => {
 };
 
 /**
- * Records a voice message. `start` asks for the microphone the first time; `send` hands the
- * recording over as a file to send like any other, `cancel` throws it away. Music you're playing
- * pauses while you record.
+ * Records a voice message with pause/resume and optional listen-back preview before sending.
+ * Music you're playing pauses while you record.
  */
 export const useVoiceNote = (onRecorded: (file: PickedFile) => void) => {
   const recorder = useAudioRecorder(VOICE_OPTIONS);
   const state = useAudioRecorderState(recorder, 200);
   const [recording, setRecording] = useState(false);
+  const [paused, setPaused] = useState(false);
+  const [preview, setPreview] = useState<PickedFile | null>(null);
   const busy = useRef(false);
+  const previewRef = useRef<PickedFile | null>(null);
+  const lastDurationRef = useRef(0);
+
+  useEffect(() => {
+    if (recording && state.durationMillis > lastDurationRef.current) {
+      lastDurationRef.current = state.durationMillis;
+    }
+  }, [recording, state.durationMillis]);
+
+  const setPreviewState = useCallback((next: PickedFile | null) => {
+    previewRef.current = next;
+    setPreview(next);
+  }, []);
 
   const start = useCallback(async () => {
     if (busy.current || recording) return;
+    if (previewRef.current) {
+      discard(previewRef.current.uri);
+      setPreviewState(null);
+    }
     busy.current = true;
     try {
       const permission = await requestRecordingPermissionsAsync();
@@ -62,7 +80,9 @@ export const useVoiceNote = (onRecorded: (file: PickedFile) => void) => {
       if (player.isPlaying && player.activePlayerMode === 'normal') player.handlePlayPause();
       await setAudioModeAsync({ allowsRecording: true });
       await recorder.prepareToRecordAsync();
+      lastDurationRef.current = 0;
       recorder.record();
+      setPaused(false);
       setRecording(true);
     } catch (error) {
       console.error('Starting a voice message failed:', error);
@@ -70,25 +90,41 @@ export const useVoiceNote = (onRecorded: (file: PickedFile) => void) => {
     } finally {
       busy.current = false;
     }
-  }, [recorder, recording]);
+  }, [recorder, recording, setPreviewState]);
+
+  const togglePause = useCallback(() => {
+    if (busy.current || !recording) return;
+    try {
+      if (paused) {
+        recorder.record();
+        setPaused(false);
+      } else {
+        recorder.pause();
+        setPaused(true);
+      }
+    } catch (error) {
+      console.error('Pausing a voice message failed:', error);
+    }
+  }, [recorder, recording, paused]);
 
   const finish = useCallback(
-    async (send: boolean) => {
+    async (mode: 'send' | 'preview' | 'cancel', fromBackground = false) => {
       if (busy.current || !recording) return;
       busy.current = true;
       let durationMs = 0;
       try {
-        durationMs = recorder.getStatus().durationMillis;
+        durationMs = Math.max(recorder.getStatus().durationMillis, lastDurationRef.current);
         await recorder.stop();
       } catch (error) {
         console.error('Stopping a voice message failed:', error);
       }
       setRecording(false);
+      setPaused(false);
       busy.current = false;
       setAudioModeAsync({ allowsRecording: false }).catch(() => {});
 
       const uri = recorder.uri;
-      if (!send || !uri) {
+      if (mode === 'cancel' || !uri) {
         discard(uri);
         return;
       }
@@ -103,47 +139,79 @@ export const useVoiceNote = (onRecorded: (file: PickedFile) => void) => {
       } catch {
         // Measured again by the upload; a size of 0 only hides it in the bubble meanwhile.
       }
-      onRecorded({
+      const file: PickedFile = {
         key: uri,
         uri,
         name: VOICE_MESSAGE_NAME,
         size,
         kind: 'audio',
         durationSec: Math.max(1, Math.round(durationMs / 1000)),
-      });
+      };
+      if (mode === 'preview') {
+        setPreviewState(file);
+        if (fromBackground) toast('Recording saved — tap play to listen before sending');
+        return;
+      }
+      onRecorded(file);
     },
-    [recorder, recording, onRecorded]
+    [recorder, recording, onRecorded, setPreviewState]
   );
+
+  const sendPreview = useCallback(() => {
+    const file = previewRef.current;
+    if (!file) return;
+    setPreviewState(null);
+    onRecorded(file);
+  }, [onRecorded, setPreviewState]);
+
+  const discardPreview = useCallback(() => {
+    const file = previewRef.current;
+    if (!file) return;
+    setPreviewState(null);
+    discard(file.uri);
+  }, [setPreviewState]);
 
   // The longest a voice message goes: it's sent when it gets there.
   useEffect(() => {
-    if (recording && state.durationMillis >= VOICE_MAX_MS) void finish(true);
+    if (recording && state.durationMillis >= VOICE_MAX_MS) void finish('send');
   }, [recording, state.durationMillis, finish]);
 
-  // Recording stops with the app in the background: what was said so far is thrown away.
+  // Leaving to the background stops an active recording into preview if long enough, so nothing
+  // said isn't silently lost.
   useEffect(() => {
     if (!recording) return undefined;
     const subscription = AppState.addEventListener('change', (next) => {
       if (next !== 'active') {
-        void finish(false);
-        toast('Recording stopped');
+        void finish('preview', true);
       }
     });
     return () => subscription.remove();
   }, [recording, finish]);
 
-  // Leaving the chat mid-recording throws it away.
+  // Leaving the chat mid-recording or with an unsent preview throws it away.
   const finishRef = useRef(finish);
   useEffect(() => {
     finishRef.current = finish;
   }, [finish]);
-  useEffect(() => () => void finishRef.current(false), []);
+  useEffect(
+    () => () => {
+      void finishRef.current('cancel');
+      if (previewRef.current) discard(previewRef.current.uri);
+    },
+    []
+  );
 
   return {
     recording,
+    paused,
+    preview,
     durationMs: recording ? state.durationMillis : 0,
     start,
-    send: () => finish(true),
-    cancel: () => finish(false),
+    togglePause,
+    stopForPreview: () => finish('preview'),
+    send: () => finish('send'),
+    cancel: () => finish('cancel'),
+    sendPreview,
+    discardPreview,
   };
 };

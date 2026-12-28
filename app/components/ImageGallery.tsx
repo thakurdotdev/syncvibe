@@ -301,6 +301,7 @@ const SAVE_MESSAGE_MS = 2600;
 
 const THUMB = 52;
 const THUMB_GAP = 6;
+const QUICK_REACTIONS = ['❤️', '😂', '🔥', '👍'];
 const TOP_SCRIM = ['rgba(0,0,0,0.72)', 'rgba(0,0,0,0)'] as const;
 const BOTTOM_SCRIM = ['rgba(0,0,0,0)', 'rgba(0,0,0,0.78)'] as const;
 const CONTROLS_FADE = { transitionProperty: 'opacity', transitionDuration: 150 } as const;
@@ -313,10 +314,14 @@ const ImageGallery = ({
   photos,
   initialIndex = 0,
   onClose,
+  onReact,
+  onReply,
 }: {
   photos: GalleryPhoto[];
   initialIndex?: number;
   onClose: () => void;
+  onReact?: (photo: GalleryPhoto, emoji: string) => void;
+  onReply?: (photo: GalleryPhoto) => void;
 }) => {
   const insets = useSafeAreaInsets();
   const [size, setSize] = useState<Size | null>(null);
@@ -533,6 +538,39 @@ const ImageGallery = ({
                     <Text style={styles.noteText}>{saveMessage}</Text>
                   </View>
                 ) : null}
+                {(onReact || onReply) && photo ? (
+                  <View style={styles.actionsRow}>
+                    {onReact ? (
+                      <View style={styles.reactPill}>
+                        {QUICK_REACTIONS.map((emoji) => (
+                          <PressableScale
+                            key={emoji}
+                            onPress={() => onReact(photo, emoji)}
+                            scaleTo={BUTTON_PRESS_SCALE}
+                            hitSlop={4}
+                            accessibilityRole='button'
+                            accessibilityLabel={`React ${emoji}`}
+                            style={styles.reactBtn}
+                          >
+                            <Text style={styles.reactEmoji}>{emoji}</Text>
+                          </PressableScale>
+                        ))}
+                      </View>
+                    ) : null}
+                    {onReply ? (
+                      <PressableScale
+                        onPress={() => onReply(photo)}
+                        scaleTo={BUTTON_PRESS_SCALE}
+                        accessibilityRole='button'
+                        accessibilityLabel='Reply to photo'
+                        style={styles.replyPill}
+                      >
+                        <Ionicons name='arrow-undo-outline' size={16} color='#fff' />
+                        <Text style={styles.replyPillText}>Reply</Text>
+                      </PressableScale>
+                    ) : null}
+                  </View>
+                ) : null}
                 {photo?.caption ? (
                   <Text style={styles.caption} numberOfLines={4}>
                     {photo.caption}
@@ -589,6 +627,34 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   bottomBar: { paddingTop: 36, gap: 12 },
+  actionsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    gap: 10,
+  },
+  reactPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    paddingHorizontal: 6,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: 'rgba(255,255,255,0.16)',
+  },
+  reactBtn: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center' },
+  reactEmoji: { fontSize: 18 },
+  replyPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 14,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: 'rgba(255,255,255,0.16)',
+  },
+  replyPillText: { color: '#fff', fontSize: 13.5, fontWeight: '600' },
   caption: { color: '#fff', fontSize: 15, lineHeight: 21, paddingHorizontal: 16 },
   note: {
     alignSelf: 'center',

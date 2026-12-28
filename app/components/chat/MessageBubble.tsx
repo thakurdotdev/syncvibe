@@ -10,7 +10,7 @@ import { Pin } from '@/components/ui/icons';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import React, { useRef } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View, Pressable } from 'react-native';
 import AttachmentView from './AttachmentView';
 import RoomInviteCard from './RoomInviteCard';
 import SongCard from './SongCard';
@@ -45,6 +45,10 @@ interface MessageBubbleProps {
   onCancel: (message: ChatMessage) => void;
   onReact: (message: ChatMessage, emoji: string) => void;
   onRetry: (message: ChatMessage) => void;
+  /** Bulk selection mode: tapping anywhere on the row toggles its selection. */
+  selectMode?: boolean;
+  isSelected?: boolean;
+  onToggleSelect?: (message: ChatMessage) => void;
 }
 
 /** Formatting a time is slow on the phone, and each bubble's is drawn again and again. */
@@ -98,6 +102,9 @@ const MessageBubble: React.FC<MessageBubbleProps> = ({
   onCancel,
   onReact,
   onRetry,
+  selectMode = false,
+  isSelected = false,
+  onToggleSelect,
 }) => {
   const { colors } = useTheme();
   // Before any early return: a hook must run on every render.
@@ -179,219 +186,258 @@ const MessageBubble: React.FC<MessageBubbleProps> = ({
   const showMeta =
     (endsGroup || Boolean(message.editedAt) || sending || starred || pinned) && !failed;
 
+  const canSelect = selectMode && message.id != null;
+
+  const row = (
+    <View
+      style={[
+        highlighted ? [styles.highlight, { backgroundColor: `${colors.primary}26` }] : null,
+        isSelected ? [styles.highlight, { backgroundColor: `${colors.primary}18` }] : null,
+        selectMode ? styles.selectRow : null,
+      ]}
+    >
+      {selectMode ? (
+        <View
+          style={[
+            styles.selectCheck,
+            canSelect
+              ? isSelected
+                ? { backgroundColor: colors.primary, borderColor: colors.primary }
+                : { borderColor: colors.border }
+              : styles.selectHidden,
+          ]}
+        >
+          {isSelected ? (
+            <Ionicons name='checkmark' size={13} color={colors.primaryForeground} />
+          ) : null}
+        </View>
+      ) : null}
+      <View
+        pointerEvents={selectMode ? 'none' : 'auto'}
+        style={[
+          styles.container,
+          selectMode ? styles.selectContainer : null,
+          isOwn ? styles.own : styles.other,
+          { marginTop: startsGroup ? 10 : 2 },
+        ]}
+      >
+        {message.forwarded ? (
+          <View style={styles.forwarded} accessibilityLabel='Forwarded'>
+            <Ionicons name='arrow-redo' size={12} color={colors.mutedForeground} />
+            <Text style={[styles.forwardedText, { color: colors.mutedForeground }]}>Forwarded</Text>
+          </View>
+        ) : null}
+        {card ? (
+          <SongCard message={message} isOwn={isOwn} corners={corners} onLongPress={openActions} />
+        ) : null}
+        {roomCard ? (
+          <RoomInviteCard
+            message={message}
+            isOwn={isOwn}
+            corners={corners}
+            onLongPress={openActions}
+          />
+        ) : null}
+        {attachment ? (
+          <AttachmentView
+            message={message}
+            isOwn={isOwn}
+            sending={sending}
+            corners={corners}
+            onOpenMedia={onOpenMedia}
+            onLongPress={openActions}
+            onCancel={onCancel}
+          />
+        ) : null}
+
+        {body || reply ? (
+          <PressableScale
+            onPress={handleTap}
+            onLongPress={openActions}
+            delayLongPress={LONG_PRESS_MS}
+            scaleTo={ROW_PRESS_SCALE}
+            unstable_pressDelay={LIST_PRESS_DELAY}
+            accessibilityHint='Hold for options, swipe right to reply'
+            style={[
+              styles.bubble,
+              corners,
+              { backgroundColor: isOwn ? colors.primary : colors.raised },
+              attachment || card || roomCard ? styles.afterImage : null,
+            ]}
+          >
+            {reply ? (
+              <PressableScale
+                onPress={() => !reply.deleted && onJump(reply.id)}
+                onLongPress={openActions}
+                delayLongPress={LONG_PRESS_MS}
+                scaleTo={ROW_PRESS_SCALE}
+                unstable_pressDelay={LIST_PRESS_DELAY}
+                disabled={reply.deleted}
+                accessibilityRole='button'
+                accessibilityLabel={`Reply to ${reply.senderId === meId ? 'you' : peerName}: ${
+                  reply.deleted ? 'deleted message' : replyLabel(reply)
+                }. Tap to see it`}
+                style={[styles.reply, { borderLeftColor: textColor }]}
+              >
+                <Text style={[styles.replyAuthor, { color: textColor }]} numberOfLines={1}>
+                  {reply.senderId === meId ? 'You' : peerName}
+                </Text>
+                <Text
+                  style={[
+                    styles.replyText,
+                    { color: textColor },
+                    reply.deleted ? styles.italic : null,
+                  ]}
+                  numberOfLines={2}
+                >
+                  {reply.deleted ? 'Deleted message' : replyLabel(reply)}
+                </Text>
+              </PressableScale>
+            ) : null}
+            {message.sound ? (
+              <SoundMessageRow
+                title={highlight(message.sound.name)}
+                msg={{ soundName: message.sound.name, soundUrl: message.sound.url }}
+                isOwn={isOwn}
+              />
+            ) : body ? (
+              <Text style={[styles.text, { color: textColor }]}>
+                {splitLinks(body).map((part, i) =>
+                  part.url ? (
+                    <Text
+                      key={i}
+                      onPress={() => openLink(part.url!)}
+                      onLongPress={openActions}
+                      accessibilityRole='link'
+                      style={styles.link}
+                    >
+                      {highlight(part.text)}
+                    </Text>
+                  ) : (
+                    highlight(part.text)
+                  )
+                )}
+              </Text>
+            ) : null}
+            {message.link ? (
+              <PressableScale
+                onPress={() => openLink(message.link!.url)}
+                onLongPress={openActions}
+                delayLongPress={LONG_PRESS_MS}
+                scaleTo={ROW_PRESS_SCALE}
+                unstable_pressDelay={LIST_PRESS_DELAY}
+                accessibilityRole='link'
+                accessibilityLabel={`${message.link.title ?? message.link.siteName}, on ${message.link.siteName}`}
+                style={[styles.preview, { borderLeftColor: textColor }]}
+              >
+                <Text style={[styles.previewSite, { color: textColor }]} numberOfLines={1}>
+                  {message.link.siteName}
+                </Text>
+                {message.link.title ? (
+                  <Text style={[styles.previewTitle, { color: textColor }]} numberOfLines={2}>
+                    {message.link.title}
+                  </Text>
+                ) : null}
+                {message.link.description ? (
+                  <Text style={[styles.previewText, { color: textColor }]} numberOfLines={2}>
+                    {message.link.description}
+                  </Text>
+                ) : null}
+              </PressableScale>
+            ) : null}
+          </PressableScale>
+        ) : null}
+
+        {message.reactions.length > 0 ? (
+          <View style={styles.reactions}>
+            {message.reactions.map(({ emoji, userIds }) => {
+              const mine = meId != null && userIds.includes(meId);
+              return (
+                <PressableScale
+                  key={emoji}
+                  onPress={() => onReact(message, emoji)}
+                  hitSlop={6}
+                  accessibilityRole='button'
+                  accessibilityLabel={`${emoji} ${userIds.length}${mine ? ', including you' : ''}`}
+                  style={[
+                    styles.reaction,
+                    {
+                      backgroundColor: colors.raised,
+                      borderColor: mine ? colors.foreground : colors.border,
+                    },
+                  ]}
+                >
+                  <Text style={styles.reactionEmoji}>{emoji}</Text>
+                  {userIds.length > 1 ? (
+                    <Text style={[styles.reactionCount, { color: colors.foreground }]}>
+                      {userIds.length}
+                    </Text>
+                  ) : null}
+                </PressableScale>
+              );
+            })}
+          </View>
+        ) : null}
+
+        {showMeta ? (
+          <View style={styles.meta}>
+            {pinned ? (
+              <View accessibilityLabel='Pinned' style={styles.metaPin}>
+                <Pin size={11} color={colors.mutedForeground} strokeWidth={2.2} />
+              </View>
+            ) : null}
+            {starred ? (
+              <Ionicons
+                name='star'
+                size={11}
+                color={colors.mutedForeground}
+                accessibilityLabel='Starred'
+              />
+            ) : null}
+            {message.editedAt ? (
+              <Text style={[styles.time, { color: colors.mutedForeground }]}>Edited ·</Text>
+            ) : null}
+            <Text style={[styles.time, { color: colors.mutedForeground }]}>
+              {formatTime(message.createdAt)}
+            </Text>
+            {isOwn && status ? <MessageReceipt status={status} /> : null}
+          </View>
+        ) : null}
+
+        {failed ? (
+          <PressableScale
+            onPress={() => onRetry(message)}
+            hitSlop={8}
+            accessibilityRole='button'
+            style={styles.meta}
+          >
+            <MaterialCommunityIcons name='alert-circle' size={14} color={colors.destructive} />
+            <Text style={[styles.failed, { color: colors.destructive }]}>
+              {message.error || 'Not sent'}. Tap to retry
+            </Text>
+          </PressableScale>
+        ) : null}
+      </View>
+    </View>
+  );
+
+  if (selectMode) {
+    return (
+      <Pressable
+        disabled={!canSelect}
+        onPress={() => canSelect && onToggleSelect?.(message)}
+        accessibilityRole='checkbox'
+        accessibilityState={{ checked: isSelected, disabled: !canSelect }}
+      >
+        {row}
+      </Pressable>
+    );
+  }
+
   return (
     // Only a message the server has can be quoted.
     <SwipeToReply onReply={() => onReply(message)} enabled={message.id != null}>
-      <View
-        style={highlighted ? [styles.highlight, { backgroundColor: `${colors.primary}26` }] : null}
-      >
-        <View
-          style={[
-            styles.container,
-            isOwn ? styles.own : styles.other,
-            { marginTop: startsGroup ? 10 : 2 },
-          ]}
-        >
-          {message.forwarded ? (
-            <View style={styles.forwarded} accessibilityLabel='Forwarded'>
-              <Ionicons name='arrow-redo' size={12} color={colors.mutedForeground} />
-              <Text style={[styles.forwardedText, { color: colors.mutedForeground }]}>
-                Forwarded
-              </Text>
-            </View>
-          ) : null}
-          {card ? (
-            <SongCard message={message} isOwn={isOwn} corners={corners} onLongPress={openActions} />
-          ) : null}
-          {roomCard ? (
-            <RoomInviteCard
-              message={message}
-              isOwn={isOwn}
-              corners={corners}
-              onLongPress={openActions}
-            />
-          ) : null}
-          {attachment ? (
-            <AttachmentView
-              message={message}
-              isOwn={isOwn}
-              sending={sending}
-              corners={corners}
-              onOpenMedia={onOpenMedia}
-              onLongPress={openActions}
-              onCancel={onCancel}
-            />
-          ) : null}
-
-          {body || reply ? (
-            <PressableScale
-              onPress={handleTap}
-              onLongPress={openActions}
-              delayLongPress={LONG_PRESS_MS}
-              scaleTo={ROW_PRESS_SCALE}
-              unstable_pressDelay={LIST_PRESS_DELAY}
-              accessibilityHint='Hold for options, swipe right to reply'
-              style={[
-                styles.bubble,
-                corners,
-                { backgroundColor: isOwn ? colors.primary : colors.raised },
-                attachment || card || roomCard ? styles.afterImage : null,
-              ]}
-            >
-              {reply ? (
-                <PressableScale
-                  onPress={() => !reply.deleted && onJump(reply.id)}
-                  onLongPress={openActions}
-                  delayLongPress={LONG_PRESS_MS}
-                  scaleTo={ROW_PRESS_SCALE}
-                  unstable_pressDelay={LIST_PRESS_DELAY}
-                  disabled={reply.deleted}
-                  accessibilityRole='button'
-                  accessibilityLabel={`Reply to ${reply.senderId === meId ? 'you' : peerName}: ${
-                    reply.deleted ? 'deleted message' : replyLabel(reply)
-                  }. Tap to see it`}
-                  style={[styles.reply, { borderLeftColor: textColor }]}
-                >
-                  <Text style={[styles.replyAuthor, { color: textColor }]} numberOfLines={1}>
-                    {reply.senderId === meId ? 'You' : peerName}
-                  </Text>
-                  <Text
-                    style={[
-                      styles.replyText,
-                      { color: textColor },
-                      reply.deleted ? styles.italic : null,
-                    ]}
-                    numberOfLines={2}
-                  >
-                    {reply.deleted ? 'Deleted message' : replyLabel(reply)}
-                  </Text>
-                </PressableScale>
-              ) : null}
-              {message.sound ? (
-                <SoundMessageRow
-                  title={highlight(message.sound.name)}
-                  msg={{ soundName: message.sound.name, soundUrl: message.sound.url }}
-                  isOwn={isOwn}
-                />
-              ) : body ? (
-                <Text style={[styles.text, { color: textColor }]}>
-                  {splitLinks(body).map((part, i) =>
-                    part.url ? (
-                      <Text
-                        key={i}
-                        onPress={() => openLink(part.url!)}
-                        onLongPress={openActions}
-                        accessibilityRole='link'
-                        style={styles.link}
-                      >
-                        {highlight(part.text)}
-                      </Text>
-                    ) : (
-                      highlight(part.text)
-                    )
-                  )}
-                </Text>
-              ) : null}
-              {message.link ? (
-                <PressableScale
-                  onPress={() => openLink(message.link!.url)}
-                  onLongPress={openActions}
-                  delayLongPress={LONG_PRESS_MS}
-                  scaleTo={ROW_PRESS_SCALE}
-                  unstable_pressDelay={LIST_PRESS_DELAY}
-                  accessibilityRole='link'
-                  accessibilityLabel={`${message.link.title ?? message.link.siteName}, on ${message.link.siteName}`}
-                  style={[styles.preview, { borderLeftColor: textColor }]}
-                >
-                  <Text style={[styles.previewSite, { color: textColor }]} numberOfLines={1}>
-                    {message.link.siteName}
-                  </Text>
-                  {message.link.title ? (
-                    <Text style={[styles.previewTitle, { color: textColor }]} numberOfLines={2}>
-                      {message.link.title}
-                    </Text>
-                  ) : null}
-                  {message.link.description ? (
-                    <Text style={[styles.previewText, { color: textColor }]} numberOfLines={2}>
-                      {message.link.description}
-                    </Text>
-                  ) : null}
-                </PressableScale>
-              ) : null}
-            </PressableScale>
-          ) : null}
-
-          {message.reactions.length > 0 ? (
-            <View style={styles.reactions}>
-              {message.reactions.map(({ emoji, userIds }) => {
-                const mine = meId != null && userIds.includes(meId);
-                return (
-                  <PressableScale
-                    key={emoji}
-                    onPress={() => onReact(message, emoji)}
-                    hitSlop={6}
-                    accessibilityRole='button'
-                    accessibilityLabel={`${emoji} ${userIds.length}${mine ? ', including you' : ''}`}
-                    style={[
-                      styles.reaction,
-                      {
-                        backgroundColor: colors.raised,
-                        borderColor: mine ? colors.foreground : colors.border,
-                      },
-                    ]}
-                  >
-                    <Text style={styles.reactionEmoji}>{emoji}</Text>
-                    {userIds.length > 1 ? (
-                      <Text style={[styles.reactionCount, { color: colors.foreground }]}>
-                        {userIds.length}
-                      </Text>
-                    ) : null}
-                  </PressableScale>
-                );
-              })}
-            </View>
-          ) : null}
-
-          {showMeta ? (
-            <View style={styles.meta}>
-              {pinned ? (
-                <View accessibilityLabel='Pinned' style={styles.metaPin}>
-                  <Pin size={11} color={colors.mutedForeground} strokeWidth={2.2} />
-                </View>
-              ) : null}
-              {starred ? (
-                <Ionicons
-                  name='star'
-                  size={11}
-                  color={colors.mutedForeground}
-                  accessibilityLabel='Starred'
-                />
-              ) : null}
-              {message.editedAt ? (
-                <Text style={[styles.time, { color: colors.mutedForeground }]}>Edited ·</Text>
-              ) : null}
-              <Text style={[styles.time, { color: colors.mutedForeground }]}>
-                {formatTime(message.createdAt)}
-              </Text>
-              {isOwn && status ? <MessageReceipt status={status} /> : null}
-            </View>
-          ) : null}
-
-          {failed ? (
-            <PressableScale
-              onPress={() => onRetry(message)}
-              hitSlop={8}
-              accessibilityRole='button'
-              style={styles.meta}
-            >
-              <MaterialCommunityIcons name='alert-circle' size={14} color={colors.destructive} />
-              <Text style={[styles.failed, { color: colors.destructive }]}>
-                {message.error || 'Not sent'}. Tap to retry
-              </Text>
-            </PressableScale>
-          ) : null}
-        </View>
-      </View>
+      {row}
     </SwipeToReply>
   );
 };
@@ -402,6 +448,18 @@ const TUCKED = 6;
 const styles = StyleSheet.create({
   metaPin: { transform: [{ rotate: '45deg' }] },
   container: { maxWidth: '80%' },
+  selectRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  selectContainer: { flex: 1, maxWidth: undefined },
+  selectCheck: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 6,
+  },
+  selectHidden: { opacity: 0 },
   highlight: { borderRadius: 12 },
   forwarded: {
     flexDirection: 'row',
