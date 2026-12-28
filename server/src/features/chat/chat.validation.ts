@@ -178,25 +178,38 @@ export const asObject = (value: unknown): Record<string, unknown> =>
     ? (value as Record<string, unknown>)
     : {};
 
-export function klipyVariant(url: unknown, kind: 'preview' | 'mp4'): url is string {
+export function klipyVariant(url: unknown, kind: 'preview' | 'mp4' | 'room'): url is string {
   return (
     typeof url === 'string' &&
     url.length <= 500 &&
-    /^https:\/\/static\.klipy\.com\/[a-zA-Z0-9_/-]+\.(jpg|jpeg|webp|mp4)$/.test(url) &&
-    url.endsWith('.mp4') === (kind === 'mp4')
+    /^https:\/\/static\.klipy\.com\/[a-zA-Z0-9_/-]+\.(gif|jpg|jpeg|webp|mp4)$/.test(url) &&
+    (kind === 'room' || (!url.endsWith('.gif') && url.endsWith('.mp4') === (kind === 'mp4')))
+  );
+}
+
+function isSoundUrl(url: unknown): url is string {
+  return (
+    typeof url === 'string' &&
+    url.length <= 500 &&
+    /^https:\/\/(?:www\.)?myinstants\.com\/media\/sounds\/[a-zA-Z0-9_%.~-]+\.mp3$/i.test(url)
   );
 }
 
 export function parseSound(value: unknown) {
   const { url, name } = (value ?? {}) as Record<string, unknown>;
-  if (
-    typeof name !== 'string' ||
-    !name.trim() ||
-    name.length > 160 ||
-    typeof url !== 'string' ||
-    url.length > 500 ||
-    !/^https:\/\/(?:www\.)?myinstants\.com\/media\/sounds\/[a-zA-Z0-9_%.~-]+\.mp3$/i.test(url)
-  )
+  if (typeof name !== 'string' || !name.trim() || name.length > 160 || !isSoundUrl(url))
     throw invalid('Invalid sound');
   return { name: name.trim(), url };
+}
+
+// Both room clients fall back to playing the message body for legacy sounds.
+// Reject missing sources as well as off-host URLs, including on replay.
+export function validRoomMedia(value: object) {
+  const { messageType, soundUrl, gifUrl, gifPreview, gifMp4 } = value as Record<string, unknown>;
+  return (
+    (soundUrl == null ? messageType !== 'sound' : isSoundUrl(soundUrl)) &&
+    (gifUrl == null ? messageType !== 'gif' : klipyVariant(gifUrl, 'room')) &&
+    (gifPreview == null || klipyVariant(gifPreview, 'preview')) &&
+    (gifMp4 == null || klipyVariant(gifMp4, 'mp4'))
+  );
 }

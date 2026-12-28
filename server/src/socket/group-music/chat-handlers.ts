@@ -1,4 +1,4 @@
-import { klipyVariant } from '@/features/chat/chat.validation';
+import { klipyVariant, validRoomMedia } from '@/features/chat/chat.validation';
 import type { Server, Socket } from 'socket.io';
 import { appendMessage, getHistory, toggleReaction } from './chat-history';
 import { findMember, generateMessageId, isMuted, musicGroups, type MusicGroup } from './state';
@@ -17,7 +17,6 @@ const MAX_REPLY_PREVIEW_LENGTH = 140;
 const MAX_EMOJI_LENGTH = 16;
 /** Messages and their reactions are kept in memory for as long as the room is. */
 const MAX_MESSAGE_LENGTH = 4000;
-const MAX_URL_LENGTH = 2000;
 const MAX_NAME_LENGTH = 200;
 const MAX_SONG_REACTION_LENGTH = 2000;
 
@@ -139,10 +138,10 @@ export const setupChatHandlers = (io: Server, socket: Socket, userId?: UserId): 
       userName: member.userName,
       message: clip(data.message, MAX_MESSAGE_LENGTH),
       messageType: clip(data.messageType, MAX_NAME_LENGTH) || 'text',
-      gifUrl: clip(data.gifUrl, MAX_URL_LENGTH) || null,
+      gifUrl: data.gifUrl || null,
       ...(klipyVariant(data.gifPreview, 'preview') ? { gifPreview: data.gifPreview } : {}),
       ...(klipyVariant(data.gifMp4, 'mp4') ? { gifMp4: data.gifMp4 } : {}),
-      soundUrl: clip(data.soundUrl, MAX_URL_LENGTH) || null,
+      soundUrl: data.soundUrl || null,
       soundName: clip(data.soundName, MAX_NAME_LENGTH) || null,
       soundId:
         typeof data.soundId === 'number'
@@ -152,6 +151,7 @@ export const setupChatHandlers = (io: Server, socket: Socket, userId?: UserId): 
       timestamp: Date.now(),
     };
 
+    if (!validRoomMedia(message)) return;
     appendMessage(groupId, message);
     io.to(roomOf(groupId)).emit('new-message', message);
   });
@@ -162,7 +162,9 @@ export const setupChatHandlers = (io: Server, socket: Socket, userId?: UserId): 
     const groupId = data?.groupId;
     const group = groupId ? musicGroups.get(groupId) : undefined;
     if (!group || !group.features.realtimeChat || !isMember(group, userId)) return;
-    socket.emit('chat-history', { groupId, messages: await getHistory(groupId) });
+    // Redis can still contain messages from before the media host checks.
+    const messages = (await getHistory(groupId)).filter(validRoomMedia);
+    socket.emit('chat-history', { groupId, messages });
   });
 
   // Toggle a reaction on a chat message. The server owns reaction state and

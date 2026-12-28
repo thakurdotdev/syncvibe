@@ -9,6 +9,7 @@ import {
   parseEmoji,
   parseGif,
   parseSound,
+  validRoomMedia,
   parseId,
   parseSearch,
   parsePageSize,
@@ -147,4 +148,31 @@ test('accepts picker sounds only on the trusted sound host', () => {
     'file:///a.mp3',
   ])
     rejects(() => parseSound({ ...sound, url }));
+});
+
+test('room media uses picker hosts, including replay and legacy sound fallbacks', () => {
+  const media = 'https://static.klipy.com/ii/a';
+  const soundUrl = 'https://myinstants.com/media/sounds/bell.mp3';
+  assert.ok(validRoomMedia({ messageType: 'text', gifUrl: null, soundUrl: null }));
+  assert.ok(validRoomMedia({ messageType: 'sound', soundUrl }));
+  for (const ext of ['gif', 'webp', 'mp4', 'jpg']) {
+    assert.ok(
+      validRoomMedia({
+        messageType: 'gif',
+        gifUrl: media + '.' + ext,
+        gifPreview: media + '.jpg',
+        gifMp4: media + '.mp4',
+      })
+    );
+  }
+  for (const message of [
+    { messageType: 'sound', message: 'https://example.org/a.mp3' },
+    { messageType: 'sound', soundUrl: 'https://myinstants.com.evil.example/media/sounds/a.mp3' },
+    { messageType: 'text', soundUrl: 'file:///a.mp3' },
+    { messageType: 'gif', gifUrl: 'https://static.klipy.com.evil.example/a.gif' },
+    { gifUrl: media + '.gif', gifPreview: 'https://example.org/a.jpg' },
+    { gifUrl: media + '.gif', gifMp4: 'https://example.org/a.mp4' },
+    { gifUrl: [media + '.gif'] },
+  ])
+    assert.equal(validRoomMedia(message), false);
 });
