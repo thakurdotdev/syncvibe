@@ -205,3 +205,18 @@ it('previews resolved music on Android uncertainty without authorizing extra act
     assert.equal(decide(input, quick).mode, 'clarify');
   }
 });
+
+it('uses familiarity only as ordinary playback evidence and preserves competing speech', () => {
+  const song = 'play Tum Hi Ho';
+  const first = { text: song, confidence: 0.38 };
+  const assess = (rest = [], partial = song) =>
+    assessSpeech([first, ...rest], undefined, partial, true, true);
+  assert.equal(assess(), 'ordinary');
+  assert.equal(assess([], 'play something else'), 'weak');
+  assert.equal(assess([{ text: 'cancel', confidence: 0.31 }]), 'conflict');
+  assert.equal(assessSpeech([first], undefined, song, true), 'weak');
+  assert.equal(
+    assessSpeech([{ text: song, confidence: NaN }], undefined, song, true, true),
+    'weak'
+  );
+});

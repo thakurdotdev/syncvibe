@@ -40,6 +40,7 @@ export type Music = {
   kind: 'music';
   sourcePlaylistId?: number;
   preview?: boolean;
+  familiarSongId?: string;
   playRequested?: boolean;
   sleepMinutes?: number;
   destination?: Parameters<typeof destinationDevice>[0];

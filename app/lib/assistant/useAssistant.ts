@@ -670,7 +670,7 @@ export function useAssistant(
 
   async function execute(
     request: string,
-    source: InputQuality | (() => InputQuality),
+    source: InputQuality | ((familiarPlayback?: boolean) => InputQuality),
     active: Active,
     titles?: string[],
     choosing?: PlaylistChoice,
@@ -1280,14 +1280,28 @@ export function useAssistant(
       if (minutes && (result.kind !== 'music' || (!ownerMode && remoteDeviceOf(sessionState()))))
         throw new Error('Start music on this phone to use a sleep timer.');
       if (result.kind === 'draft') return presentDraft(result, request, quality, active);
+      const playbackOnly =
+        result.kind === 'music' &&
+        !result.filters.playlist &&
+        !result.destination &&
+        !result.sleepMinutes &&
+        !minutes;
+      // History is evidence only for the current play request. Never reuse it
+      // on a follow-up, a device transfer, or an action that writes data.
+      const familiar =
+        playbackOnly &&
+        result === agent &&
+        !result.preview &&
+        result.songs.length === 1 &&
+        !!result.familiarSongId &&
+        result.familiarSongId === result.songs[0]?.id;
       const decision = decide(
-        quality,
+        familiar && quality === 'weak' && typeof source === 'function' ? source(true) : quality,
         result.kind === 'music'
           ? {
               kind: 'music',
               autoplay: shouldPlay(command, result),
-              playbackOnly:
-                !result.filters.playlist && !result.destination && !result.sleepMinutes && !minutes,
+              playbackOnly,
             }
           : { kind: result.kind }
       );
@@ -1502,7 +1516,7 @@ export function useAssistant(
           setTyping(true);
           throw new Error('Check the text and tap send to continue.');
         }
-        const input = () =>
+        const input = (familiarPlayback = false) =>
           assessSpeech(
             results,
             (a, b) => {
@@ -1524,7 +1538,8 @@ export function useAssistant(
               );
             },
             lastPartial,
-            ownerMode
+            ownerMode,
+            familiarPlayback
           );
         await execute(
           transcript,

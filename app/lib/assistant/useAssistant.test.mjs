@@ -51,6 +51,7 @@ async function clarify(confidence, missingFinal = false, control = false) {
         if (missingFinal) {
           events.onPartial(missingFinal.text);
           events.onEndOfSpeech();
+          if (missingFinal.final) return [{ text: missingFinal.text, confidence }];
           if (missingFinal.error)
             throw Object.assign(new Error('Recognition failed'), { code: missingFinal.error });
           return [];
@@ -159,4 +160,19 @@ it('executes a recognized local control without calling the planner', async () =
 
 it('uses the connected player acknowledgment without a planner or duplicate local control', async () => {
   assert.equal(await clarify(0.98, false, 'connected'), 0);
+});
+
+it('plays a familiar low-confidence request without turning a preview or other song into autoplay', async () => {
+  const plan = {
+    kind: 'music',
+    filters: { title: 'Tum Hi Ho', artists: [], limit: 1 },
+    songs: [{ id: '1', name: 'Tum Hi Ho' }],
+    preview: false,
+  };
+  const request = (extra) =>
+    clarify(0.41, { text: 'play Tum Hi Ho', final: true, plan: { ...plan, ...extra } });
+  assert.equal(await request({ familiarSongId: '1' }), 1);
+  assert.equal(await request({ familiarSongId: '2' }), 0);
+  assert.equal(await request({ familiarSongId: '1', preview: true }), 0);
+  assert.equal(await request({}), 0);
 });
