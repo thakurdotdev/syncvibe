@@ -38,8 +38,7 @@ const date = (s: Song) => String(s.release_date || '9999');
 const year = (s: Song) => Number(s.year) || Infinity;
 
 // Only compare equally good title matches. Allow a second of rounding on either side of the recording length.
-export function preferredRecording(songs: Song[], affinity: (song: Song) => number) {
-  if (!songs.length) return;
+function recordingGroups(songs: Song[], affinity: (song: Song) => number) {
   const groups: {
     key: string | null;
     duration: number;
@@ -66,6 +65,18 @@ export function preferredRecording(songs: Song[], affinity: (song: Song) => numb
     )
       group.song = song;
   }
+  return groups;
+}
+
+// Keep catalog relevance order when choosing representatives for the bounded shortlist.
+export function distinctRecordings(songs: Song[]) {
+  const representatives = new Set(recordingGroups(songs, () => 0).map((group) => group.song));
+  return songs.filter((song) => representatives.has(song));
+}
+
+export function preferredRecording(songs: Song[], affinity: (song: Song) => number) {
+  if (!songs.length) return;
+  const groups = recordingGroups(songs, affinity);
   if (groups.length === 1) return groups[0]!.song;
   groups.sort((a, b) => b.affinity - a.affinity);
   if (groups[0]!.affinity - groups[1]!.affinity >= 0.5) return groups[0]!.song;

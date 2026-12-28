@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import { measure } from './timing';
 import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 import { moodHints } from './privacy.logic';
@@ -6,6 +7,30 @@ import { decodeMood, moodTool, withCatalog } from './catalog.mcp';
 type Call = { id: string; function: { name: string; arguments: string } };
 
 type Choice = { finish_reason: string; message: { content?: string; tool_calls?: Call[] } };
+const primary = 'openai/gpt-oss-20b';
+const cooldown = new Map<string, number>();
+
+function models() {
+  const backup = process.env.GROQ_FALLBACK_MODEL?.trim();
+  return backup && backup !== primary ? [primary, backup] : [primary];
+}
+
+function remaining(model: string) {
+  return Math.max(0, (cooldown.get(model) ?? 0) - Date.now());
+}
+
+export function providerRetrySeconds() {
+  return Math.ceil(Math.min(...models().map(remaining)) / 1000);
+}
+
+function retryDelay(header: string | null) {
+  if (!header?.trim()) return null;
+  const ms = /^\d+(?:\.\d+)?$/.test(header)
+    ? Number(header) * 1000
+    : Date.parse(header) - Date.now();
+  return Number.isFinite(ms) ? Math.max(0, Math.ceil(ms)) : null;
+}
+
 export async function complete(
   payload: Record<string, unknown>,
   signal: AbortSignal,
@@ -13,32 +38,56 @@ export async function complete(
 ) {
   const key = process.env.GROQ_API_KEY;
   if (!key || signal.aborted) return null;
-  const done = measure('groq');
-  try {
-    const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-      method: 'POST',
-      redirect: 'error',
-      signal,
-      headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model: 'openai/gpt-oss-20b',
-        temperature: 0,
-        reasoning_effort: 'low',
-        max_completion_tokens: 384,
-        ...payload,
-      }),
-    });
-    if (!response.ok) {
-      done(response.status, round);
-      return null;
+  const available = models();
+  // Only retry inference. Tool dispatch and validation stay outside this loop.
+  let waited = false;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const model = available.toSorted((a, b) => remaining(a) - remaining(b))[0]!;
+    const wait = remaining(model);
+    if (wait > 0) {
+      if (waited || wait > 1000) return null;
+      waited = true;
+      await delay(wait, undefined, { signal });
+      if (remaining(model)) return null;
     }
-    const body = (await response.json()) as { choices?: Choice[] };
-    done(response.status, round);
-    return body.choices?.[0] ?? null;
-  } catch (error) {
-    done(signal.aborted ? 'aborted' : 'error', round);
-    throw error;
+    if (signal.aborted) return null;
+    const done = measure('groq');
+    try {
+      const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+        method: 'POST',
+        redirect: 'error',
+        signal,
+        headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model,
+          ...(model.startsWith('openai/gpt-oss-') && { reasoning_effort: 'low' }),
+          temperature: 0,
+          max_completion_tokens: 384,
+          ...payload,
+        }),
+      });
+      if (!response.ok) {
+        done(response.status, round);
+        void response.body?.cancel().catch(() => {});
+        if (response.status !== 429 && response.status !== 503) return null;
+        const ms = retryDelay(response.headers.get('retry-after'));
+        if (ms !== null) {
+          cooldown.set(model, Math.max(cooldown.get(model) ?? 0, Date.now() + ms));
+        }
+        // With no recovery time, use another capacity pool or fail promptly.
+        if (ms === null || ms > 1000) available.splice(available.indexOf(model), 1);
+        if (!available.length) return null;
+        continue;
+      }
+      const body = (await response.json()) as { choices?: Choice[] };
+      done(response.status, round);
+      return body.choices?.[0] ?? null;
+    } catch (error) {
+      done(signal.aborted ? 'aborted' : 'error', round);
+      throw error;
+    }
   }
+  return null;
 }
 
 export async function searchWithGroq(

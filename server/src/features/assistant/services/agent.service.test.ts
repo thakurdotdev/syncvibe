@@ -1112,3 +1112,92 @@ it('keeps neural candidates review-only even for an explicit playback request', 
   assert.ok(plan?.kind === 'music' && plan.preview && !plan.playRequested && !plan.sleepMinutes);
   assert.deepEqual(plan.songs, [{ id: 'suggestion' }]);
 });
+
+it('advertises music filters once but still validates nested room and clarification filters', async (t) => {
+  const requests = provider(
+    t,
+    [call('create_room', { name: 'Radio', music: { limit: 51 } })],
+    [call('clarify', { topic: 'music', play: true, filters: { unknownField: true } })],
+    [call('create_room', { name: 'Radio', music: { title: 'Yellow' } })]
+  );
+  const run = (select: Parameters<typeof runPlan>[1]) =>
+    runPlan(
+      'Start room Radio with Yellow',
+      select,
+      signal(),
+      async () => [],
+      noSearch,
+      true,
+      true,
+      async () => [],
+      { semantic: true, hasSelection: true, canFindSimilar: true }
+    );
+  assert.equal(await run(noSearch), null);
+  assert.equal(await run(noSearch), null);
+  assert.equal((await run(async () => [{ id: 'song' }]))?.kind, 'create_room');
+  const request = JSON.parse(requests[0]!);
+  const tools = new Map<string, Record<string, unknown>>(
+    request.tools.map(
+      (entry: {
+        function: { name: string; parameters: { properties: Record<string, unknown> } };
+      }) => [entry.function.name, entry.function.parameters.properties]
+    )
+  );
+  assert.ok(
+    tools.has('refine_selection') && tools.has('similar_music') && tools.has('draft_message')
+  );
+  assert.match(JSON.stringify(tools.get('search_music')), /excludeRecentDays/);
+  assert.doesNotMatch(JSON.stringify(tools.get('clarify')), /excludeRecentDays/);
+  assert.doesNotMatch(JSON.stringify(tools.get('create_room')), /excludeRecentDays/);
+});
+
+it('allows empty device labels only for category targets', async (t) => {
+  provider(
+    t,
+    ...[
+      { target: 'here', name: '' },
+      { target: 'named', name: '' },
+      { target: 'here', name: 'Speaker' },
+      { target: 'named', name: 'Speaker' },
+    ].map((args) => [call('transfer_playback', args)])
+  );
+  const run = () =>
+    runPlan('Play here on Speaker', noSearch, signal(), async () => [], undefined, true);
+  assert.deepEqual(await run(), { kind: 'device', target: 'here' });
+  assert.equal(await run(), null);
+  assert.equal(await run(), null);
+  assert.deepEqual(await run(), { kind: 'device', target: { name: 'Speaker' } });
+});
+
+it('plans direct requests without inferring availability from empty playback snapshots', async (t) => {
+  const requests = provider(
+    t,
+    [call('control', { action: 'pause' })],
+    [call('transfer_playback', { target: 'here' })],
+    [call('refine_selection', { field: 'language', value: 'hindi' })],
+    [call('show_context', { source: 'list_devices' })]
+  );
+  const reads: string[] = [];
+  const plan = (text: string) =>
+    runPlan(
+      text,
+      noSearch,
+      signal(),
+      async () => [],
+      noSearch,
+      true,
+      true,
+      async (name) => {
+        reads.push(name);
+        return name === 'list_devices' ? ['Private speaker'] : [];
+      },
+      { hasSelection: true, semantic: true, canFindSimilar: true }
+    );
+  assert.deepEqual(await plan('Gaana rok do'), { kind: 'control', action: 'pause' });
+  assert.deepEqual(await plan('Play here'), { kind: 'device', target: 'here' });
+  assert.equal((await plan('Hindi mein'))?.kind, 'follow');
+  assert.deepEqual(reads, []);
+  assert.equal((await plan('List my devices'))?.kind, 'answer');
+  assert.deepEqual(reads, ['list_devices']);
+  for (const request of requests) assert.doesNotMatch(request, /playbackFacts|Private speaker/);
+});

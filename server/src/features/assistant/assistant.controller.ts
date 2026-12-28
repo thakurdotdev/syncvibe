@@ -1,3 +1,4 @@
+import { homeListens } from '../music/services/recommendation.scoring';
 import { neuralCandidates } from './services/neural.service';
 import { getIO } from '@/utils/socket-emitter';
 import { turnId } from './services/turn';
@@ -6,9 +7,11 @@ import { listConversations } from '../chat/services/conversation.service';
 import { measure } from './services/timing';
 import { agentContext } from './services/agent.context';
 import { listSavedRooms } from '../rooms/services/saved-rooms.service';
+import { providerRetrySeconds } from './services/groq.service';
 import { assistantPlan } from './services/agent.service';
 import { boundedInt } from '@/utils/helpers';
 import { privateRequest } from './services/privacy.logic';
+import type { Selection } from './services/music.logic';
 import { catalogRanker } from './services/ranking.service';
 import { planMusic } from './services/planner.service';
 import { saveSelection } from './services/playlist.service';
@@ -245,6 +248,7 @@ export const plan: RequestHandler = (req, res) =>
     try {
       const titles = titleAlternatives(req.body.titleAlternatives);
       const getProfile = requestProfile(req.user!.userid);
+      const review = new WeakMap<Selection, Record<string, unknown>[]>();
       const trackSearch =
         (select: ReturnType<typeof musicSelector>) =>
         (...args: Parameters<typeof select>) => {
@@ -256,7 +260,9 @@ export const plan: RequestHandler = (req, res) =>
       const result = await withinTurn(signal, () =>
         assistantPlan(
           text,
-          trackSearch(musicSelector(req.user!.userid, catalogRanker(signal), titles, getProfile)),
+          trackSearch(
+            musicSelector(req.user!.userid, catalogRanker(signal), titles, getProfile, review)
+          ),
           signal,
           () => listSavedRooms(req.user!.userid),
           trackSearch(musicSelector(req.user!.userid, undefined, titles, getProfile)),
@@ -270,6 +276,8 @@ export const plan: RequestHandler = (req, res) =>
                 suggestions:
                   req.body.semantic === true
                     ? async (filters) => {
+                        const matches = review.get(filters);
+                        if (matches?.length) return matches;
                         const candidateIds = await neuralCandidates(filters.title!, titles, signal);
                         if (!candidateIds.length || signal.aborted) return [];
                         return musicSelector(
@@ -289,12 +297,32 @@ export const plan: RequestHandler = (req, res) =>
       );
       if (interactive && (!result || result.kind === 'failure')) {
         const reason = signal.aborted ? 'unavailable' : (result?.reason ?? 'unsupported');
+        const retry = reason === 'unavailable' ? providerRetrySeconds() : 0;
+        if (retry) res.set('Retry-After', String(retry));
         res.status(reason === 'unavailable' ? 503 : 422).json({ reason, searched });
         return;
       }
       if (!result) {
         res.status(422).json({ message: 'No matching action or music.' });
         return;
+      }
+      // Only return evidence for this resolved track, never the listener's history.
+      if (
+        interactive &&
+        result.kind === 'music' &&
+        result.filters.title &&
+        !result.preview &&
+        !result.destination &&
+        !result.sleepMinutes &&
+        !result.filters.playlist &&
+        result.songs.length === 1
+      ) {
+        const id = String(result.songs[0]!.id);
+        const { listens } = await getProfile();
+        if (homeListens(listens.filter((item) => item.songId === id)).length) {
+          res.json({ ...result, familiarSongId: id });
+          return;
+        }
       }
       res.json(result);
     } catch (error) {

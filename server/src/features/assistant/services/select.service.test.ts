@@ -11,7 +11,7 @@ it('plays Tinku Jia instead of Ye Dil Deewana even when Tinku Jiya appears in cr
   });
   process.env.DATABASE_URL = 'postgres://localhost/assistant_test';
   const { default: db } = await import('@/utils/sequelize');
-  const { selectMusic } = await import('./select.service');
+  const { selectMusic, musicSelector } = await import('./select.service');
   const wrong = {
     id: 'wrong',
     name: 'Ye Dil Deewana',
@@ -75,6 +75,13 @@ it('plays Tinku Jia instead of Ye Dil Deewana even when Tinku Jiya appears in cr
   );
   assert.deepEqual(shortlist, [track, remix]);
   assert.deepEqual(picked, [track]);
+  const review = new WeakMap();
+  const request = { artists: [], title: 'Tinku Jiya', limit: 1 };
+  const lookup = musicSelector(1, async () => [], [], restricted, review);
+  assert.deepEqual(await lookup(request), []);
+  assert.deepEqual(review.get(request), [track, remix]);
+  assert.equal(review.get({ ...request }), undefined);
+
   const alternate = {
     id: 'eligible',
     name: 'Channa Mereya',
@@ -172,6 +179,26 @@ it('plays Tinku Jia instead of Ye Dil Deewana even when Tinku Jiya appears in cr
     [requested]
   );
 
+  const history = (songId, age, skips = 0) => ({
+    songId,
+    playedCount: 5,
+    totalPlayTime: 800,
+    skipCount: skips,
+    completionRate: 90,
+    lastPlayedAt: new Date(Date.now() - age * 86400000),
+  });
+  const chooseFor = (listens) =>
+    selectMusic(
+      1,
+      { title: 'Hanuman Chalisa', artists: [], limit: 1 },
+      undefined,
+      async () => ({ ...profileData, listens }),
+      async () => []
+    );
+  const profileData = await profile();
+  assert.deepEqual(await chooseFor([history('hari', 1), history('other', 90)]), [requested]);
+  assert.deepEqual(await chooseFor([history('hari', 1, 5), history('other', 90)]), [rows[0]]);
+  assert.deepEqual(await chooseFor([]), []);
   const popular = { id: 'popular', name: 'Popular' };
   const preferred = {
     id: 'preferred',

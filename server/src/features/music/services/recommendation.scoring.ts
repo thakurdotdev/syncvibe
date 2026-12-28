@@ -190,6 +190,10 @@ export function discoveryScore(item: Fused, artistAffinity: number, selected: bo
   return item.score * (1 + artistAffinity + Number(selected));
 }
 
+export const recentEngagement = (listen: Listen, now: Date) =>
+  engagement(listen) *
+  (listen.lastPlayedAt ? 0.5 ** (daysSince(listen.lastPlayedAt, now) / RECENCY_HALF_LIFE_DAYS) : 1);
+
 /** How much this listener's recent listening leans on each artist, the top one being 1. */
 export const artistWeights = (listens: Listen[], now: Date): Map<string, number> => {
   const weights = new Map<string, number>();
@@ -197,8 +201,7 @@ export const artistWeights = (listens: Listen[], now: Date): Map<string, number>
     if (isMostlySkipped(listen)) continue;
     const artist = normalize(listen.artist);
     if (!artist) continue;
-    const weight =
-      engagement(listen) * 0.5 ** (daysSince(listen.lastPlayedAt, now) / RECENCY_HALF_LIFE_DAYS);
+    const weight = recentEngagement(listen, now);
     weights.set(artist, (weights.get(artist) ?? 0) + weight);
   }
   const top = Math.max(...weights.values(), 0);
@@ -212,8 +215,7 @@ export const pickSeeds = (listens: Listen[], now: Date): Seed[] => {
     .filter((listen) => !isMostlySkipped(listen))
     .map((listen) => ({
       listen,
-      weight:
-        engagement(listen) * 0.5 ** (daysSince(listen.lastPlayedAt, now) / RECENCY_HALF_LIFE_DAYS),
+      weight: recentEngagement(listen, now),
     }))
     .sort((a, b) => b.weight - a.weight);
 
