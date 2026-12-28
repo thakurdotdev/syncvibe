@@ -1150,3 +1150,21 @@ it('advertises music filters once but still validates nested room and clarificat
   assert.doesNotMatch(JSON.stringify(tools.get('clarify')), /excludeRecentDays/);
   assert.doesNotMatch(JSON.stringify(tools.get('create_room')), /excludeRecentDays/);
 });
+
+it('allows empty device labels only for category targets', async (t) => {
+  provider(
+    t,
+    ...[
+      { target: 'here', name: '' },
+      { target: 'named', name: '' },
+      { target: 'here', name: 'Speaker' },
+      { target: 'named', name: 'Speaker' },
+    ].map((args) => [call('transfer_playback', args)])
+  );
+  const run = () =>
+    runPlan('Play here on Speaker', noSearch, signal(), async () => [], undefined, true);
+  assert.deepEqual(await run(), { kind: 'device', target: 'here' });
+  assert.equal(await run(), null);
+  assert.equal(await run(), null);
+  assert.deepEqual(await run(), { kind: 'device', target: { name: 'Speaker' } });
+});

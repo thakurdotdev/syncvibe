@@ -225,7 +225,7 @@ const extendedTools = [
   tool(
     'transfer_playback',
     'Choose playback device. here means local playback. Use a device category or literal name.',
-    { target: { type: 'string', enum: [...devices, 'named'] }, name: field },
+    { target: { type: 'string', enum: [...devices, 'named'] }, name: optionalName },
     ['target']
   ),
   tool(
@@ -516,8 +516,7 @@ export async function assistantPlan(
         break;
       }
       case 'transfer_playback':
-        if (args.target === 'named' ? !literal(args.name) : args.name !== undefined)
-          return 'invalid';
+        if (args.target === 'named' ? !literal(args.name) : !!roomName) return 'invalid';
         plan = {
           kind: 'device',
           target:
@@ -778,7 +777,7 @@ export async function assistantPlan(
             (interactive
               ? conversationalInstructions +
                 (conversation?.hasSelection
-                  ? 'There is a prior music selection. Short filter corrections (language, mood, era, artist) and replay use refine_selection directly, preserving other constraints. Track navigation uses control.'
+                  ? 'The user is discussing the previous music selection. A fragment specifying a language, mood or artist updates that selection via refine_selection (e.g. field=language, value=punjabi). Preserve other constraints. Track navigation uses control.'
                   : 'No previous selection.')
               : ''),
       },
