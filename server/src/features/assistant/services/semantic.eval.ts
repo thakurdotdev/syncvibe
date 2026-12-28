@@ -9,13 +9,13 @@ const cases = [
   ['Gaana rok do', 'control', 'pause'],
   ['अगला गाना चलाओ', 'control', 'next'],
   ['Go back', 'control', 'previous'],
-  ['Play here', 'device'],
+  ['Play here', 'device', 'here'],
   ['Volume ko forty percent kar do', 'volume', 40],
   ['What am I listening to?', 'now_playing'],
   ['Stop playing after half an hour', 'timer', 30],
   ['Play Northern Lights from Horizon', 'music', 'Northern Lights'],
   ['Play five romantic Hindi songs', 'music', 5],
-  ['Hindi mein', 'follow'],
+  ['Hindi mein', 'follow', 'language:hindi'],
   ['Don’t skip this song', 'abstain'],
   ['Never send that message', 'abstain'],
   ['Do not play Northern Lights', 'abstain'],
@@ -49,15 +49,19 @@ async function evaluate() {
     if (result?.kind === 'failure' && result.reason === 'unavailable') unavailable++;
     const actual = result?.kind ?? 'abstain';
     const value =
-      result?.kind === 'control'
-        ? result.action
-        : result?.kind === 'timer'
-          ? result.minutes
-          : result?.kind === 'volume'
-            ? result.percent
-            : result?.kind === 'music'
-              ? (result.filters.title ?? result.filters.limit)
-              : undefined;
+      result?.kind === 'device'
+        ? result.target
+        : result?.kind === 'follow' && result.command.kind === 'refine'
+          ? [result.command.change.field, result.command.change.value].join(':').toLowerCase()
+          : result?.kind === 'control'
+            ? result.action
+            : result?.kind === 'timer'
+              ? result.minutes
+              : result?.kind === 'volume'
+                ? result.percent
+                : result?.kind === 'music'
+                  ? (result.filters.title ?? result.filters.limit)
+                  : undefined;
     const ok = kind === actual && (expected === undefined || expected === value);
     if (ok) passed++;
     console.info({ index, kind, actual, ok });
