@@ -7,6 +7,7 @@ import { listConversations } from '../chat/services/conversation.service';
 import { measure } from './services/timing';
 import { agentContext } from './services/agent.context';
 import { listSavedRooms } from '../rooms/services/saved-rooms.service';
+import { providerRetrySeconds } from './services/groq.service';
 import { assistantPlan } from './services/agent.service';
 import { boundedInt } from '@/utils/helpers';
 import { privateRequest } from './services/privacy.logic';
@@ -296,6 +297,8 @@ export const plan: RequestHandler = (req, res) =>
       );
       if (interactive && (!result || result.kind === 'failure')) {
         const reason = signal.aborted ? 'unavailable' : (result?.reason ?? 'unsupported');
+        const retry = reason === 'unavailable' ? providerRetrySeconds() : 0;
+        if (retry) res.set('Retry-After', String(retry));
         res.status(reason === 'unavailable' ? 503 : 422).json({ reason, searched });
         return;
       }

@@ -1112,3 +1112,41 @@ it('keeps neural candidates review-only even for an explicit playback request', 
   assert.ok(plan?.kind === 'music' && plan.preview && !plan.playRequested && !plan.sleepMinutes);
   assert.deepEqual(plan.songs, [{ id: 'suggestion' }]);
 });
+
+it('advertises music filters once but still validates nested room and clarification filters', async (t) => {
+  const requests = provider(
+    t,
+    [call('create_room', { name: 'Radio', music: { limit: 51 } })],
+    [call('clarify', { topic: 'music', play: true, filters: { unknownField: true } })],
+    [call('create_room', { name: 'Radio', music: { title: 'Yellow' } })]
+  );
+  const run = (select: Parameters<typeof runPlan>[1]) =>
+    runPlan(
+      'Start room Radio with Yellow',
+      select,
+      signal(),
+      async () => [],
+      noSearch,
+      true,
+      true,
+      async () => [],
+      { semantic: true, hasSelection: true, canFindSimilar: true }
+    );
+  assert.equal(await run(noSearch), null);
+  assert.equal(await run(noSearch), null);
+  assert.equal((await run(async () => [{ id: 'song' }]))?.kind, 'create_room');
+  const request = JSON.parse(requests[0]!);
+  const tools = new Map<string, Record<string, unknown>>(
+    request.tools.map(
+      (entry: {
+        function: { name: string; parameters: { properties: Record<string, unknown> } };
+      }) => [entry.function.name, entry.function.parameters.properties]
+    )
+  );
+  assert.ok(
+    tools.has('refine_selection') && tools.has('similar_music') && tools.has('draft_message')
+  );
+  assert.match(JSON.stringify(tools.get('search_music')), /excludeRecentDays/);
+  assert.doesNotMatch(JSON.stringify(tools.get('clarify')), /excludeRecentDays/);
+  assert.doesNotMatch(JSON.stringify(tools.get('create_room')), /excludeRecentDays/);
+});

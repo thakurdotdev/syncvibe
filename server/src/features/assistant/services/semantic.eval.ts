@@ -1,5 +1,7 @@
 // Run explicitly with node --import tsx src/features/assistant/services/semantic.eval.ts.
 // Uses synthetic prompts and real inference. No database, device actions or message delivery.
+// Set ASSISTANT_EVAL_INTERVAL_MS to space out live calls on a limited quota.
+import { setTimeout as delay } from 'node:timers/promises';
 import { assistantPlan } from './agent.service';
 
 const cases = [
@@ -22,9 +24,14 @@ const cases = [
 async function evaluate() {
   if (!process.env.GROQ_API_KEY)
     throw new Error('Configure the evaluation provider before running.');
+  const interval = Number(process.env.ASSISTANT_EVAL_INTERVAL_MS ?? 0);
+  if (!Number.isSafeInteger(interval) || interval < 0 || interval > 2147483647)
+    throw new Error('Invalid evaluation interval.');
   const durations: number[] = [];
+  let unavailable = 0;
   let passed = 0;
   for (const [index, [text, kind, expected]] of cases.entries()) {
+    if (index && interval) await delay(interval);
     const start = performance.now();
     const select = async () => [{ id: 'fixture' }];
     const result = await assistantPlan(
@@ -39,6 +46,7 @@ async function evaluate() {
       { hasSelection: true, semantic: true, canFindSimilar: true }
     );
     durations.push(Math.round(performance.now() - start));
+    if (result?.kind === 'failure' && result.reason === 'unavailable') unavailable++;
     const actual = result?.kind ?? 'abstain';
     const value =
       result?.kind === 'control'
@@ -57,6 +65,7 @@ async function evaluate() {
   durations.sort((a, b) => a - b);
   console.info({
     passed,
+    unavailable,
     total: cases.length,
     p50: durations[Math.ceil(cases.length * 0.5) - 1],
     p95: durations[Math.ceil(cases.length * 0.95) - 1],
