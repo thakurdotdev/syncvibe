@@ -9,6 +9,7 @@ import { listSavedRooms } from '../rooms/services/saved-rooms.service';
 import { assistantPlan } from './services/agent.service';
 import { boundedInt } from '@/utils/helpers';
 import { privateRequest } from './services/privacy.logic';
+import type { Selection } from './services/music.logic';
 import { catalogRanker } from './services/ranking.service';
 import { planMusic } from './services/planner.service';
 import { saveSelection } from './services/playlist.service';
@@ -245,6 +246,7 @@ export const plan: RequestHandler = (req, res) =>
     try {
       const titles = titleAlternatives(req.body.titleAlternatives);
       const getProfile = requestProfile(req.user!.userid);
+      const review = new WeakMap<Selection, Record<string, unknown>[]>();
       const trackSearch =
         (select: ReturnType<typeof musicSelector>) =>
         (...args: Parameters<typeof select>) => {
@@ -256,7 +258,9 @@ export const plan: RequestHandler = (req, res) =>
       const result = await withinTurn(signal, () =>
         assistantPlan(
           text,
-          trackSearch(musicSelector(req.user!.userid, catalogRanker(signal), titles, getProfile)),
+          trackSearch(
+            musicSelector(req.user!.userid, catalogRanker(signal), titles, getProfile, review)
+          ),
           signal,
           () => listSavedRooms(req.user!.userid),
           trackSearch(musicSelector(req.user!.userid, undefined, titles, getProfile)),
@@ -270,6 +274,8 @@ export const plan: RequestHandler = (req, res) =>
                 suggestions:
                   req.body.semantic === true
                     ? async (filters) => {
+                        const matches = review.get(filters);
+                        if (matches?.length) return matches;
                         const candidateIds = await neuralCandidates(filters.title!, titles, signal);
                         if (!candidateIds.length || signal.aborted) return [];
                         return musicSelector(

@@ -1,6 +1,11 @@
 import { it } from 'node:test';
 import assert from 'node:assert/strict';
-import { preferredRecording, numberedAlbum, soundtrackAlias } from './recording.logic';
+import {
+  distinctRecordings,
+  preferredRecording,
+  numberedAlbum,
+  soundtrackAlias,
+} from './recording.logic';
 import { chooseTitle } from './ranking.service';
 
 const song = (id: string, singer: string, plays: number) => ({
@@ -23,6 +28,7 @@ it('groups matching reissues despite rounding and compilation credits, without m
     artist_map: { ...deluxe.artist_map, primary_artists: [{ name: 'Composer' }] },
   };
   assert.equal(preferredRecording([compilation, original], neutral), original);
+  assert.deepEqual(distinctRecordings([compilation, deluxe, original, other]), [original, other]);
   assert.equal(
     preferredRecording([{ ...deluxe, duration: 211 }, compilation, original], neutral),
     original

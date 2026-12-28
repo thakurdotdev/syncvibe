@@ -2,7 +2,12 @@ import { AmbiguousTrack, type MusicMatch } from './resolve.logic';
 import { rankTitles, words } from './title.logic';
 import { measure } from './timing';
 import Song from '@/models/music/song.model';
-import { numberedAlbum, primaryCredits, soundtrackAlias } from './recording.logic';
+import {
+  distinctRecordings,
+  numberedAlbum,
+  primaryCredits,
+  soundtrackAlias,
+} from './recording.logic';
 import { Op, QueryTypes, type Transaction } from 'sequelize';
 import sequelize from '@/utils/sequelize';
 import { currentThemes } from '../../music/services/themes.service';
@@ -62,13 +67,10 @@ export function musicSelector(
   userId: number,
   rank?: Rank,
   alternatives: readonly string[] = [],
-  getProfile = requestProfile(userId)
+  getProfile = requestProfile(userId),
+  review?: WeakMap<Selection, SongData[]>
 ) {
   let hadTitleCandidates = false;
-  const rankTitle: Rank = async (songs, intent) => {
-    hadTitleCandidates = true;
-    return rank ? rank(songs, intent) : null;
-  };
   return async (
     filters: CatalogSelection,
     match?: MusicMatch,
@@ -77,8 +79,18 @@ export function musicSelector(
   ) => {
     // Don't reinterpret an ambiguous or declined title as an artist credit.
     if (match === 'exactArtist' && hadTitleCandidates) return [];
-    if (filters.title || filters.personal || filters.mostPlayed)
+    if (filters.title || filters.personal || filters.mostPlayed) {
+      const rankTitle: Rank = async (songs, intent) => {
+        hadTitleCandidates = true;
+        const candidates = distinctRecordings(songs);
+        const chosen = rank ? await rank(candidates, intent) : null;
+        // Keep filtered title candidates for review if the ranker abstains.
+        // Key by tool invocation so a retry cannot inherit earlier constraints.
+        if (!chosen?.length) review?.set(filters, candidates.slice(0, 5));
+        return chosen;
+      };
       return selectMusic(userId, filters, match, getProfile, rankTitle, alternatives);
+    }
     const rerank = rank && hints.length > 0;
     const limit = rerank ? Math.max(10, filters.limit) : filters.limit;
     const artists = [...new Set(filters.artists)];

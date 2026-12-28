@@ -11,7 +11,7 @@ it('plays Tinku Jia instead of Ye Dil Deewana even when Tinku Jiya appears in cr
   });
   process.env.DATABASE_URL = 'postgres://localhost/assistant_test';
   const { default: db } = await import('@/utils/sequelize');
-  const { selectMusic } = await import('./select.service');
+  const { selectMusic, musicSelector } = await import('./select.service');
   const wrong = {
     id: 'wrong',
     name: 'Ye Dil Deewana',
@@ -75,6 +75,13 @@ it('plays Tinku Jia instead of Ye Dil Deewana even when Tinku Jiya appears in cr
   );
   assert.deepEqual(shortlist, [track, remix]);
   assert.deepEqual(picked, [track]);
+  const review = new WeakMap();
+  const request = { artists: [], title: 'Tinku Jiya', limit: 1 };
+  const lookup = musicSelector(1, async () => [], [], restricted, review);
+  assert.deepEqual(await lookup(request), []);
+  assert.deepEqual(review.get(request), [track, remix]);
+  assert.equal(review.get({ ...request }), undefined);
+
   const alternate = {
     id: 'eligible',
     name: 'Channa Mereya',

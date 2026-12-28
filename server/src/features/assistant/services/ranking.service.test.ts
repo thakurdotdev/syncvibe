@@ -185,3 +185,35 @@ it('does not resolve competing recordings or spellings by the order of alternati
   assert.deepEqual(await choose([track, another], ['Tinku Jia']), []);
   assert.deepEqual(await choose([track, similar], ['Tinku Jina']), [similar]);
 });
+
+it('compares soundtrack and compilation metadata when title credits disagree', async (t) => {
+  const original = {
+    ...track,
+    name: 'Tujhe Sochta Hoon',
+    album: 'Jannat 2',
+    year: 2012,
+    duration: 314,
+    language: 'hindi',
+    artist_map: { primary_artists: [{ name: 'KK' }, { name: 'Pritam' }] },
+  };
+  const edition = {
+    ...original,
+    id: 'compilation',
+    album: 'Remembering KK',
+    year: 2023,
+    artist_map: {
+      primary_artists: [...original.artist_map.primary_artists, { name: 'Sayeed Quadri' }],
+    },
+  };
+  const remix = { ...original, id: 'flip', name: original.name + ' (Lofi Flip)' };
+  const calls = provider(t, () => response({ ids: [1] }));
+  for (const title of ['Tujhe Sochta Hun', original.name]) {
+    const pool = [edition, original, remix, wrong];
+    assert.deepEqual(await chooseTitle(title, pool, ranker()), [original]);
+    const { candidates } = JSON.parse(calls.at(-1)!.messages[1].content);
+    assert.equal(candidates[1].year, 2012);
+    assert.equal(candidates[1].duration, 314);
+    assert.equal(candidates.length, title === original.name ? 2 : 3);
+    assert.deepEqual(await chooseTitle(title, pool, async () => []), []);
+  }
+});
