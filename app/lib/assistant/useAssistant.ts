@@ -638,7 +638,8 @@ export function useAssistant(
     active: Active,
     titles?: string[],
     choosing?: PlaylistChoice,
-    repeated = false
+    repeated = false,
+    recovered = false
   ): Promise<void> {
     setPhase('thinking');
     if (!pending.current) return;
@@ -648,7 +649,9 @@ export function useAssistant(
     // Skip planning for playback on this phone. A connected player still
     // acknowledges the command, and pending replies stay with their question.
     const local =
-      !choosing && !waiting && !repeated && source !== 'typed' ? localCommand(request, true) : null;
+      !recovered && !choosing && !waiting && !repeated && source !== 'typed'
+        ? localCommand(request, true)
+        : null;
     if (
       local?.kind === 'control' &&
       !remoteDeviceOf(sessionState()) &&
@@ -677,6 +680,22 @@ export function useAssistant(
           })
         : undefined;
     if (!active()) return;
+    // A provider can return NO_MATCH after a complete live transcript. Restore
+    // music and read-only recovery without authorizing edits or other actions.
+    if (
+      recovered &&
+      agent?.kind !== 'answer' &&
+      agent?.kind !== 'now_playing' &&
+      !(
+        agent?.kind === 'music' &&
+        !agent.filters.playlist &&
+        !agent.destination &&
+        !agent.sleepMinutes
+      )
+    ) {
+      setTyping(true);
+      throw new Error('Check the text and tap send to continue.');
+    }
     const input =
       agent?.kind === 'now_playing'
         ? source === 'typed'
@@ -1443,7 +1462,7 @@ export function useAssistant(
           throw new Error('Try a shorter request without private details.');
         }
         setText(transcript);
-        if (recovered) {
+        if (recovered && (!agentEnabled || choosing || waiting)) {
           setTyping(true);
           throw new Error('Check the text and tap send to continue.');
         }
@@ -1471,7 +1490,15 @@ export function useAssistant(
             lastPartial,
             ownerMode
           );
-        await execute(transcript, input, active, titleAlternatives(results), choosing);
+        await execute(
+          transcript,
+          recovered ? 'unscored' : input,
+          active,
+          titleAlternatives(results),
+          choosing,
+          false,
+          recovered
+        );
         if (active()) timing('request complete');
       },
       'starting',

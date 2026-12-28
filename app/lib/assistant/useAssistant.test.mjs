@@ -45,8 +45,10 @@ async function clarify(confidence, missingFinal = false, control = false) {
       readBack: async () => true,
       listenForRequest: async (_, events) => {
         if (missingFinal) {
-          events.onPartial('Play something');
+          events.onPartial(missingFinal.text);
           events.onEndOfSpeech();
+          if (missingFinal.error)
+            throw Object.assign(new Error('Recognition failed'), { code: missingFinal.error });
           return [];
         }
         if (control) return [{ text: 'Pause the music', confidence }];
@@ -61,14 +63,14 @@ async function clarify(confidence, missingFinal = false, control = false) {
         plays++;
       },
       prepareAgent: async () =>
-        ++plans === 1
+        ++plans === 1 && !missingFinal
           ? { kind: 'clarify', topic: 'music', play: true }
-          : {
+          : (missingFinal?.plan ?? {
               kind: 'music',
               filters: { artists: [], limit: 1 },
               songs: [{ id: '1', name: 'Here' }],
               preview: false,
-            },
+            }),
       playSelection: async () => {
         plays++;
       },
@@ -113,8 +115,11 @@ async function clarify(confidence, missingFinal = false, control = false) {
     .speak();
   await new Promise((resolve) => setImmediate(resolve));
   require('./conversation.ts').recentSelection.clear();
-  assert.deepEqual(errors, missingFinal ? ['Check the text and tap send to continue.'] : []);
-  assert.equal(plans, missingFinal || control ? 0 : 2);
+  assert.deepEqual(
+    errors,
+    missingFinal?.review ? ['Check the text and tap send to continue.'] : []
+  );
+  assert.equal(plans, missingFinal ? 1 : control ? 0 : 2);
   assert.equal(acknowledgements, control === 'connected' ? 1 : 0);
   return plays;
 }
@@ -123,8 +128,19 @@ it('uses the spoken answer’s own evidence when the first turn is confident', a
   assert.equal(await clarify(0.95), 1);
 });
 
-it('keeps unfinished speech out of planning and playback', async () => {
-  assert.equal(await clarify(0.98, true), 0);
+it('plays a recovered song request when Android ends without a final transcript', async () => {
+  for (const error of [undefined, 'ERR_VOICE_NO_SPEECH', 'ERR_VOICE_TIMEOUT']) {
+    assert.equal(await clarify(0.98, { text: 'play Dilruba', error }), 1);
+  }
+});
+
+it('keeps recovered controls, sends and timers out of execution', async () => {
+  for (const [text, plan] of [
+    ['pause the music', { kind: 'control', action: 'pause' }],
+    ['send a message', { kind: 'message' }],
+    ['play Dilruba for ten minutes', { kind: 'music', filters: {}, sleepMinutes: 10 }],
+  ])
+    assert.equal(await clarify(0.98, { text, plan, review: true }), 0);
 });
 
 it('executes a recognized local control without calling the planner', async () => {

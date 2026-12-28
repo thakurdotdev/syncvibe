@@ -220,6 +220,14 @@ class AssistantVoiceModule : Module() {
     val promise = pending ?: return
     pending = null
     recordingId = null
+    // Some services consume external PCM but never finalize it. Let the
+    // provider own the mic on the next attempt, without splicing recordings.
+    activeSession?.let { session ->
+      if (session.input != null && session.last.isNotBlank() &&
+        (code == "ERR_VOICE_NO_SPEECH" || code == "ERR_VOICE_TIMEOUT")) {
+        inputSupport.failed(SystemClock.elapsedRealtime())
+      }
+    }
     activeSession?.input?.close()
     activeSession = null
     main.removeCallbacks(timeout)
@@ -354,11 +362,12 @@ class AssistantVoiceModule : Module() {
         session.input?.let { input ->
           if (!input.consumed()) return inputFailed(session, true)
           if (session.manualFinish && !input.delivered()) return inputFailed(session)
-          inputSupport.verified(SystemClock.elapsedRealtime())
+
         }
         listening = false
         val text = best(data)
         if (text.isNullOrBlank()) return finish(null, "ERR_VOICE_NO_SPEECH", "No speech")
+        if (session.input != null) inputSupport.verified(SystemClock.elapsedRealtime())
         if (session.localeRetried && session.locale != "en-IN") {
           preferredEnglish = session.locale
           localeRetryAt = SystemClock.elapsedRealtime() + RETRY_LANGUAGE_MS
@@ -477,8 +486,6 @@ class AssistantVoiceModule : Module() {
     session.input = source
     source.attach(intent)
     source.start(
-      context.applicationContext,
-      onEndpoint = { main.post { if (session.input === source) endSpeech(session) } },
       onStarted = { at ->
         main.post {
           if (activeSession !== session) return@post
