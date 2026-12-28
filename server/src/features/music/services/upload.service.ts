@@ -1,10 +1,19 @@
-import { createHash } from 'node:crypto';
+import {
+  attachmentsEnabled,
+  signUpload,
+  readStart,
+  removeObject,
+} from '../../chat/services/attachment.storage';
+import { randomUUID, createHash } from 'node:crypto';
 import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { audiusMatches, searchTitle, type AudiusTrack } from './audius.logic';
 import { Op } from 'sequelize';
 import { Song } from '@/models/index';
 import {
   audioDuration,
+  maxMusicBytes,
+  stagingKey,
+  validMusicSize,
   mergeAlbumSongs,
   trackInfo,
   uploadData,
@@ -96,14 +105,64 @@ export async function findStreams(trackId: string) {
   return audiusMatches(track, data);
 }
 
+function ensureStorage() {
+  const { R2_ENDPOINT, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET_NAME, R2_PUBLIC_URL } =
+    process.env;
+  if (
+    !R2_ENDPOINT ||
+    !R2_ACCESS_KEY_ID ||
+    !R2_SECRET_ACCESS_KEY ||
+    !R2_BUCKET_NAME ||
+    !R2_PUBLIC_URL?.startsWith('https://')
+  )
+    throw new UploadError('Music storage is not configured');
+}
+
+export async function prepareMusicUpload(userId: number, trackId: string, size: number) {
+  ensureStorage();
+  if (!attachmentsEnabled() || process.env.R2_CHAT_BUCKET_NAME === process.env.R2_BUCKET_NAME)
+    throw new UploadError('Private upload storage is not configured');
+  if (!validMusicSize(size)) throw new UploadError('Choose an MP3 up to 32 MB');
+  if (await Song.findOne({ where: { songId: 'upload-' + trackId } }))
+    throw new UploadError('This recording is already published');
+  const uploadId = randomUUID();
+  const key = stagingKey(userId, trackId, uploadId);
+  if (!key) throw new UploadError('Invalid recording');
+  return { uploadId, ...(await signUpload(key, 'audio/mpeg', size)) };
+}
+
+export async function publishStaged(
+  userId: number,
+  trackId: string,
+  albumId: string,
+  uploadId: unknown
+) {
+  const key = stagingKey(userId, trackId, uploadId);
+  if (!key || typeof uploadId !== 'string') throw new UploadError('Invalid upload reference');
+  try {
+    const song = await publishTrack(trackId, albumId, { key, uploadId });
+    void removeObject(key).catch(() => console.warn('Could not clear staged music upload'));
+    return song;
+  } catch (error) {
+    if ((error as { name?: string }).name === 'NoSuchKey')
+      throw new UploadError('The temporary upload expired. Retry to send the file again.');
+    if (error instanceof UploadError)
+      void removeObject(key).catch(() => console.warn('Could not clear rejected music upload'));
+    throw error;
+  }
+}
+
 export async function publishTrack(
   trackId: string,
   albumId: string,
-  source: { audio: Buffer } | { audiusId: string }
+  source: { audio: Buffer } | { audiusId: string } | { key: string; uploadId: string }
 ) {
   const songId = 'upload-' + trackId;
-  if (await Song.findOne({ where: { songId } }))
-    throw new UploadError('This recording is already published');
+  const existing = await Song.findOne({ where: { songId } });
+  // A timed-out browser can repeat finalization after the catalog insert succeeded.
+  if (existing && 'uploadId' in source && existing.songData.uploadId === source.uploadId)
+    return existing.songData;
+  if (existing) throw new UploadError('This recording is already published');
   const [track, album] = await Promise.all([
     recording(trackId),
     albumId ? albumById(albumId) : null,
@@ -122,17 +181,15 @@ export async function publishTrack(
     });
     return song.songData;
   }
-  const bytes = source.audio;
+  ensureStorage();
   const { R2_ENDPOINT, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET_NAME, R2_PUBLIC_URL } =
     process.env;
-  if (
-    !R2_ENDPOINT ||
-    !R2_ACCESS_KEY_ID ||
-    !R2_SECRET_ACCESS_KEY ||
-    !R2_BUCKET_NAME ||
-    !R2_PUBLIC_URL?.startsWith('https://')
-  )
-    throw new UploadError('Music storage is not configured');
+  const signal = AbortSignal.timeout(16000);
+  const bytes =
+    'audio' in source
+      ? source.audio
+      : Buffer.from(await readStart(source.key, maxMusicBytes + 1, signal));
+  if (!validMusicSize(bytes.length)) throw new UploadError('Choose an MP3 up to 32 MB');
   const duration = await audioDuration(bytes);
   if (!duration) throw new UploadError('Choose a valid MP3 file');
   if (Math.abs(duration - trackInfo(track).duration) > 10)
@@ -152,13 +209,16 @@ export async function publishTrack(
         Body: bytes,
         ContentType: 'audio/mpeg',
         CacheControl: 'public, max-age=31536000, immutable',
-      })
+      }),
+      { abortSignal: signal }
     );
   } finally {
     s3.destroy();
   }
   const songData = uploadData(track, album, duration, R2_PUBLIC_URL.replace(/\/$/, '') + '/' + key);
   // Only the fixed providers and the server's own object URL supply catalog fields.
-  const song = await Song.getOrCreate(songData);
+  const song = await Song.getOrCreate(
+    'uploadId' in source ? { ...songData, uploadId: source.uploadId } : songData
+  );
   return song.songData;
 }

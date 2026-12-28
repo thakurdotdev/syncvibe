@@ -1,3 +1,4 @@
+import { maxMusicBytes, validMusicSize } from './services/upload.logic';
 import { searchYoutube, videoId, youtubeAudio, YoutubeError } from './services/youtube.service';
 import type { RequestHandler } from 'express';
 import { audiusId } from './services/audius.logic';
@@ -9,11 +10,13 @@ import {
   findAlbums,
   fullAlbum,
   publishTrack,
+  prepareMusicUpload,
+  publishStaged,
   UploadError,
 } from './services/upload.service';
 
 const receive = multer({
-  limits: { fileSize: 32 * 1024 * 1024, files: 1, fields: 3, fieldSize: 128 },
+  limits: { fileSize: maxMusicBytes, files: 1, fields: 3, fieldSize: 128 },
 }).single('audio');
 export const receiveAudio: RequestHandler = (req, res, next) => {
   receive(req, res, (error) => {
@@ -45,28 +48,49 @@ export const searchUpload: RequestHandler = async (req, res) => {
   }
 };
 
+export const signMusicUpload: RequestHandler = async (req, res) => {
+  const { trackId, size, authorized } = req.body ?? {};
+  if (!validId(trackId) || !validMusicSize(size) || authorized !== true) {
+    res.status(400).json({ message: 'Confirm permission and choose an MP3 up to 32 MB' });
+    return;
+  }
+  res.set('Cache-Control', 'private, no-store');
+  try {
+    res.json({ data: await prepareMusicUpload(req.user!.userid, trackId, size) });
+  } catch (error) {
+    if (error instanceof UploadError) res.status(400).json({ message: error.message });
+    else res.status(502).json({ message: 'Could not prepare the upload. Try again.' });
+  }
+};
+
+// Keep multipart requests working for tabs opened before the direct upload rollout.
 export const publishUpload: RequestHandler = async (req, res) => {
-  const { trackId, albumId = '', authorized, audiusId: streamId } = req.body ?? {};
+  const { trackId, albumId = '', authorized, uploadId, audiusId: streamId } = req.body ?? {};
   if (
-    (req.file ? streamId !== undefined : !audiusId(streamId)) ||
+    [req.file, streamId, uploadId].filter((source) => source !== undefined).length !== 1 ||
+    (streamId !== undefined && !audiusId(streamId)) ||
     !validId(trackId) ||
     (albumId !== '' && !validId(albumId)) ||
-    authorized !== 'true'
+    (authorized !== 'true' && authorized !== true)
   ) {
     res.status(400).json({ message: 'Choose a recording and confirm permission to share it' });
     return;
   }
   try {
-    res.status(201).json({
-      data: await publishTrack(
-        trackId,
-        albumId,
-        req.file ? { audio: req.file.buffer } : { audiusId: streamId }
-      ),
-    });
+    const data =
+      uploadId !== undefined
+        ? await publishStaged(req.user!.userid, trackId, albumId, uploadId)
+        : await publishTrack(
+            trackId,
+            albumId,
+            req.file ? { audio: req.file.buffer } : { audiusId: streamId }
+          );
+    if (!res.headersSent) res.status(201).json({ data });
   } catch (error) {
+    if (res.headersSent) return;
     if (error instanceof UploadError) res.status(400).json({ message: error.message });
-    else res.status(502).json({ message: 'Could not publish the track. Please retry.' });
+    else
+      res.status(502).json({ message: 'Could not verify or publish the recording. Please retry.' });
   }
 };
 

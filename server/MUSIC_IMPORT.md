@@ -17,3 +17,9 @@ ffmpeg -hide_banner -encoders | grep libmp3lame
 Choose a recording and optionally link its album. Open Import from YouTube and search or paste a single video link. Check the channel and recording before confirming download permission. Prepare MP3 converts a single available audio stream and returns it to the admin for preview. Nothing is written to R2 until Publish to catalog. Only use recordings authorized for download, conversion and public sharing.
 
 The API accepts one YouTube request at a time, allows 90 seconds for preparation, limits source audio to 40 MiB and MP3 output to 32 MiB, and checks the length against the selected recording within ten seconds. If a video is restricted, unavailable or a different length, choose another authorized source or use a local MP3.
+
+## Direct MP3 uploads
+
+The browser requests a 15-minute PUT URL from `/api/music/uploads/presign`. It sends the MP3 directly to the private R2 bucket already used for attachments, under the separate `music-staging/` prefix. The signed headers bind the file size and `audio/mpeg` type. Only the upload ID and catalog choices go back to the publication endpoint. The API reads and validates the staged MP3, writes those checked bytes to public music storage, and removes the temporary object.
+
+Configure `R2_CHAT_BUCKET_NAME` as a private bucket distinct from `R2_BUCKET_NAME`. Its CORS policy must allow PUT with the Content-Type header from the web app origin. Use a one-day expiration rule scoped to `music-staging/` for abandoned uploads. Do not apply that rule to chat files or published music. Existing multipart clients continue to work during rollout.

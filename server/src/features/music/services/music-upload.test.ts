@@ -1,0 +1,96 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  S3Client,
+  GetObjectCommand,
+  PutObjectCommand,
+  DeleteObjectCommand,
+} from '@aws-sdk/client-s3';
+import { maxMusicBytes, stagingKey, validMusicSize } from './upload.logic';
+
+test('staging keys belong to one user and recording and accept no paths', () => {
+  const id = '597d85c3-1760-4c10-97ab-451ddbf9496e';
+  assert.equal(stagingKey(42, '123', id), 'music-staging/42/123/' + id);
+  assert.notEqual(stagingKey(42, '123', id), stagingKey(43, '123', id));
+  assert.notEqual(stagingKey(42, '123', id), stagingKey(42, '124', id));
+  for (const invalid of ['../chat/1', null, {}, id + '/x', 'https://example.org'])
+    assert.equal(stagingKey(42, '123', invalid), null);
+  for (const size of [null, 0, -1, 1.5, '42', maxMusicBytes + 1])
+    assert.equal(validMusicSize(size), false);
+  assert.equal(validMusicSize(maxMusicBytes), true);
+});
+
+test('signs restricted PUTs, validates private bytes, and can retry a lost publish response', async (t) => {
+  const old = process.env;
+  process.env = {
+    ...old,
+    DATABASE_URL: 'postgres://localhost/music_test',
+    R2_ENDPOINT: 'https://storage.example.org',
+    R2_CHAT_BUCKET_NAME: 'private',
+    R2_BUCKET_NAME: 'public',
+    R2_PUBLIC_URL: 'https://music.example.org',
+    R2_ACCESS_KEY_ID: 'test',
+    R2_SECRET_ACCESS_KEY: 'test',
+    R2_CHAT_ACCESS_KEY_ID: 'test',
+    R2_CHAT_SECRET_ACCESS_KEY: 'test',
+  };
+  t.after(() => {
+    process.env = old;
+  });
+  const { Song } = await import('@/models/index');
+  const { prepareMusicUpload, publishStaged } = await import('./upload.service');
+  let row;
+  t.mock.method(Song, 'findOne', async () => row);
+  t.mock.method(Song, 'getOrCreate', async (songData) => {
+    row = { songData };
+    return row;
+  });
+  t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({
+      results: [
+        {
+          trackId: 123,
+          kind: 'song',
+          trackName: 'Test',
+          artistName: 'Artist',
+          collectionName: 'Album',
+          trackTimeMillis: 3000,
+        },
+      ],
+    })
+  );
+  const frame = Buffer.alloc(417);
+  frame.set([255, 251, 144, 0]);
+  const audio = Buffer.concat(Array(100).fill(frame));
+  const ticket = await prepareMusicUpload(42, '123', audio.length);
+  const url = new URL(ticket.url);
+  assert.equal(url.pathname, '/music-staging/42/123/' + ticket.uploadId);
+  assert.equal(url.searchParams.get('X-Amz-Expires'), '900');
+  assert.match(url.searchParams.get('X-Amz-SignedHeaders'), /content-length;content-type/);
+  assert.equal(ticket.headers['Content-Type'], 'audio/mpeg');
+  let bytes = Buffer.from('not audio');
+  let writes = 0;
+  t.mock.method(S3Client.prototype, 'send', async (cmd) => {
+    if (cmd instanceof GetObjectCommand) {
+      assert.equal(cmd.input.Bucket, 'private');
+      return { Body: { transformToByteArray: async () => bytes } };
+    }
+    if (cmd instanceof PutObjectCommand) {
+      writes++;
+      assert.equal(cmd.input.Bucket, 'public');
+      assert.deepEqual(cmd.input.Body, audio);
+      return {};
+    }
+    assert.ok(cmd instanceof DeleteObjectCommand);
+    assert.equal(cmd.input.Bucket, 'private');
+    return {};
+  });
+  await assert.rejects(publishStaged(42, '123', '', ticket.uploadId), /valid MP3/);
+  assert.equal(writes, 0);
+  bytes = audio;
+  const next = await prepareMusicUpload(42, '123', audio.length);
+  const song = await publishStaged(42, '123', '', next.uploadId);
+  assert.equal(song.id, 'upload-123');
+  assert.deepEqual(await publishStaged(42, '123', '', next.uploadId), song);
+  assert.equal(writes, 1);
+});
