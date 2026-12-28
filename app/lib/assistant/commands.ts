@@ -1,9 +1,10 @@
-import weights from './controlWeights.js';
+import weights, { minimumCoverage } from './controlWeights.js';
 
 const labels = ['pause', 'resume', 'next', 'previous'] as const;
 
 // Multinomial logistic regression with a separate out-of-domain class.
-// Unknown features contribute to the norm so unfamiliar requests can abstain.
+// Keep unfamiliar utterances with the planner. Ignoring unseen features can
+// give the known part of a longer request an artificially confident score.
 export function offlineControl(value: string) {
   const text =
     '^' +
@@ -17,13 +18,16 @@ export function offlineControl(value: string) {
   for (let n = 2; n <= 5; n++)
     for (let i = 0; i + n <= text.length; i++) features.add(text.slice(i, i + n));
   const scores = [0, 0, 0, 0, 0];
+  let supported = 0;
   for (const feature of features) {
     const row = (weights as Record<string, number[]>)[feature];
-    if (Array.isArray(row))
-      row.forEach((v, i) => {
-        scores[i] += v;
-      });
+    if (!Array.isArray(row)) return null;
+    if (row.some((weight, i) => i < labels.length && weight > 0)) supported++;
+    row.forEach((v, i) => {
+      scores[i] += v;
+    });
   }
+  if (supported / features.size < minimumCoverage) return null;
   const mass = scores.map((logit) => Math.exp(logit / (100 * Math.sqrt(features.size))));
   const best = Math.max(...mass);
   const action = labels[mass.indexOf(best)];
