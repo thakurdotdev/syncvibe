@@ -81,7 +81,7 @@ export async function fullAlbum(id: string) {
   };
 }
 
-async function recording(id: string) {
+export async function recording(id: string) {
   const track = (await apple('lookup?id=' + id)).find((t) => String(t.trackId) === id);
   if (!track) throw new UploadError('Recording unavailable');
   return track;

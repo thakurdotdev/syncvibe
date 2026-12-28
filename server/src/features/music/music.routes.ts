@@ -1,4 +1,10 @@
-import { getAlbum, publishUpload, receiveAudio, searchUpload } from './upload.controller';
+import {
+  youtubeImport,
+  getAlbum,
+  publishUpload,
+  receiveAudio,
+  searchUpload,
+} from './upload.controller';
 import { Router, type Request, type Response } from 'express';
 import { authMiddleware, optionalAuthMiddleware } from '@/middleware/auth.middleware';
 import { requirePermission } from '@/middleware/admin.middleware';
@@ -71,6 +77,7 @@ musicRouter.use(['/sync', '/play-next/rebuild'], authMiddleware, requirePermissi
 musicRouter.get('/music/albums/:id', getAlbum);
 musicRouter.use('/music/uploads', authMiddleware, requirePermission('music.manage'));
 musicRouter.get('/music/uploads/:kind', searchUpload);
+musicRouter.post('/music/uploads/youtube', youtubeImport);
 musicRouter.post('/music/uploads', receiveAudio, publishUpload);
 
 // Playlists

@@ -1,8 +1,10 @@
+import { searchYoutube, videoId, youtubeAudio, YoutubeError } from './services/youtube.service';
 import type { RequestHandler } from 'express';
 import { audiusId } from './services/audius.logic';
 import multer from 'multer';
 import {
   findTracks,
+  recording,
   findStreams,
   findAlbums,
   fullAlbum,
@@ -78,5 +80,48 @@ export const getAlbum: RequestHandler = async (req, res) => {
     res.json({ data: await fullAlbum(id) });
   } catch {
     res.sendStatus(502);
+  }
+};
+
+// A single conversion at a time bounds memory on the API host.
+let importing = false;
+export const youtubeImport: RequestHandler = async (req, res) => {
+  const { trackId, url, permitted } = req.body ?? {};
+  const search = url === undefined;
+  if (!validId(trackId) || (!search && (permitted !== true || !videoId(url)))) {
+    res
+      .status(400)
+      .json({ message: 'Choose a YouTube video and confirm permission to download it.' });
+    return;
+  }
+  if (importing) {
+    res.status(429).json({ message: 'Another YouTube request is running. Try again shortly.' });
+    return;
+  }
+  importing = true;
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), search ? 24000 : 90000);
+  // Only this admin route can outlast the normal 30s timer. Cancel its processes on disconnect.
+  req.clearTimeout();
+  res.once('close', () => stop.abort());
+  res.set('Cache-Control', 'private, no-store');
+  try {
+    const track = await recording(trackId);
+    if (search) res.json({ data: await searchYoutube(track, stop.signal) });
+    else res.type('audio/mpeg').send(await youtubeAudio(track, url, stop.signal));
+  } catch (err) {
+    if (res.destroyed || res.headersSent) return;
+    if (err instanceof YoutubeError) res.status(400).json({ message: err.message });
+    else if ((err as NodeJS.ErrnoException).code === 'ENOENT')
+      res.status(503).json({ message: 'The server needs yt-dlp and FFmpeg for YouTube imports.' });
+    else
+      res.status(502).json({
+        message: search
+          ? 'YouTube search unavailable. Paste a video link or choose an MP3.'
+          : 'Could not import this video. Check availability or use an MP3.',
+      });
+  } finally {
+    clearTimeout(timer);
+    importing = false;
   }
 };
