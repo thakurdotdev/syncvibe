@@ -117,8 +117,72 @@ async function download(url) {
   return new File(chunks, 'recording.mp3', { type: 'audio/mpeg' });
 }
 
+function AudiusResults({ track, selected, onSelect }) {
+  const { data, isPending, isError, refetch } = useQuery({
+    queryKey: ['music-upload', 'audius', track.id],
+    queryFn: async ({ signal }) =>
+      (
+        await axios.get(endpoint + '/audius', {
+          params: { q: track.id },
+          signal,
+          withCredentials: true,
+        })
+      ).data.data,
+    staleTime: 60000,
+    retry: false,
+  });
+  return (
+    <div className='space-y-3'>
+      <h3 className='font-medium text-sm'>Audius streams</h3>
+      <div aria-live='polite' className='text-sm text-muted-foreground'>
+        {isPending ? (
+          'Looking for full recordings…'
+        ) : isError ? (
+          <>
+            Audius is unavailable.{' '}
+            <button type='button' className='underline' onClick={() => refetch()}>
+              Try again
+            </button>
+          </>
+        ) : !data?.length ? (
+          'No matching stream found. You can still add an MP3.'
+        ) : (
+          'Choose a stream and listen before publishing. Playback stays on Audius.'
+        )}
+      </div>
+      {data?.map((item) => (
+        <button
+          key={item.id}
+          type='button'
+          aria-pressed={selected?.id === item.id}
+          className='flex w-full gap-3 items-center text-left rounded-lg border p-3 hover:bg-muted aria-pressed:bg-muted aria-pressed:border-foreground'
+          onClick={() => onSelect(selected?.id === item.id ? null : item)}
+        >
+          <span className='min-w-0 flex-1 text-sm [overflow-wrap:anywhere]'>
+            <strong className='block'>{item.title}</strong>
+            <span className='block text-muted-foreground'>
+              {item.uploader} · {item.verified ? 'Verified uploader' : 'Unverified uploader'}
+            </span>
+            <span className='text-xs text-muted-foreground'>
+              {item.artistMatch
+                ? 'Artist name matches'
+                : item.albumMatch
+                  ? 'Album matches · Check artist'
+                  : 'Check artist and album'}{' '}
+              · {time(item.duration)}
+            </span>
+          </span>
+          {selected?.id === item.id && <Check className='size-4 shrink-0' />}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function Recording({ track, onReset }) {
   const [album, setAlbum] = useState(null);
+  const [stream, setStream] = useState(null);
+  const [played, setPlayed] = useState(false);
   const [file, setFile] = useState(null);
   const audioRef = useRef(null);
   const [busy, setBusy] = useState('');
@@ -133,7 +197,9 @@ function Recording({ track, onReset }) {
     return () => URL.revokeObjectURL(url);
   }, [file]);
 
-  function choose(audio) {
+  function choose(audio, candidate = null) {
+    setStream(candidate);
+    setPlayed(false);
     setAuthorized(false);
     setError('');
     setFile(null);
@@ -167,7 +233,8 @@ function Recording({ track, onReset }) {
     body.append('trackId', track.id);
     if (album) body.append('albumId', album.id);
     body.append('authorized', String(authorized));
-    body.append('audio', file);
+    if (stream) body.append('audiusId', stream.id);
+    else body.append('audio', file);
     try {
       const result = await axios.post(endpoint, body, { withCredentials: true });
       setPublished(result.data.data);
@@ -222,43 +289,81 @@ function Recording({ track, onReset }) {
       </Card>
       <Card className='space-y-4 p-4 sm:p-6'>
         <h2 className='font-semibold'>Full recording</h2>
-        <p className='text-sm text-muted-foreground'>
-          Use a direct MP3 link or choose a file up to 32 MB. Streaming pages and previews won’t
-          work.
-        </p>
-        <form className='flex gap-2' onSubmit={load}>
-          <Input
-            className='min-w-0'
-            type='url'
-            name='url'
-            placeholder='https://…'
-            aria-label='Direct MP3 link'
-            required
-          />
-          <Button type='submit' variant='outline'>
-            Load
-          </Button>
-        </form>
-        <Input
-          type='file'
-          aria-label='MP3 file'
-          accept='.mp3,audio/mpeg'
-          onChange={(e) => {
-            choose(e.target.files[0]);
-            e.target.value = '';
-          }}
+        <AudiusResults
+          track={track}
+          selected={stream}
+          onSelect={(candidate) => choose(null, candidate)}
         />
-        {file && (
-          <div className='space-y-2'>
-            <p className='text-sm truncate'>{file.name}</p>
-            {/* oxlint-disable-next-line jsx-a11y/media-has-caption -- Local recording preview has no caption source. */}
+        {stream ? (
+          <div className='space-y-3'>
+            {stream.url && (
+              <a href={stream.url} target='_blank' rel='noreferrer' className='text-sm underline'>
+                View on Audius
+              </a>
+            )}
+            {/* oxlint-disable-next-line jsx-a11y/media-has-caption -- Provider supplies only audio for this recording. */}
             <audio
+              key={stream.id}
+              aria-label='Audius preview'
               controls
+              preload='none'
               className='w-full'
-              ref={audioRef}
-              aria-label={track.name + ' audio preview'}
-              onError={() => setError('This file could not be played. Check the MP3 source.')}
+              src={stream.stream}
+              onPlaying={() => {
+                setPlayed(true);
+                setError('');
+              }}
+              onError={() => {
+                setPlayed(false);
+                setAuthorized(false);
+                setError('Stream unavailable. Choose another recording or use an MP3.');
+              }}
             />
+            <Button type='button' variant='outline' size='sm' onClick={() => choose(null)}>
+              Use an MP3 instead
+            </Button>
+          </div>
+        ) : (
+          <div className='space-y-3 border-t pt-4'>
+            <p className='text-sm text-muted-foreground'>
+              Use a direct MP3 link or choose a file up to 32 MB. Streaming pages and previews won’t
+              work.
+            </p>
+            <form className='flex gap-2' onSubmit={load}>
+              <Input
+                className='min-w-0'
+                type='url'
+                name='url'
+                placeholder='https://…'
+                aria-label='Direct MP3 link'
+                required
+              />
+              <Button type='submit' variant='outline'>
+                Load
+              </Button>
+            </form>
+            <Input
+              type='file'
+              aria-label='MP3 file'
+              accept='.mp3,audio/mpeg'
+              onChange={(e) => {
+                choose(e.target.files[0]);
+                e.target.value = '';
+              }}
+            />
+            {file && (
+              <div className='space-y-2'>
+                <p className='text-sm truncate'>{file.name}</p>
+                {/* oxlint-disable-next-line jsx-a11y/media-has-caption -- Local recording preview has no caption source. */}
+                <audio
+                  controls
+                  className='w-full'
+                  ref={audioRef}
+                  aria-label={track.name + ' audio preview'}
+                  onError={() => setError('This file could not be played. Check the MP3 source.')}
+                />
+              </div>
+            )}
           </div>
         )}
         <label className='flex items-start gap-2 text-sm'>
@@ -268,16 +373,22 @@ function Recording({ track, onReset }) {
             checked={authorized}
             onChange={(e) => setAuthorized(e.target.checked)}
           />
-          I have permission to share this recording publicly.
+          {stream
+            ? 'I checked the recording and have permission to stream it in SyncVibe.'
+            : 'I have permission to share this recording publicly.'}
         </label>
         {error && (
           <p role='alert' className='text-destructive text-sm'>
             {error}
           </p>
         )}
-        <Button className='w-full' disabled={!file || !authorized || !!busy} onClick={publish}>
+        <Button
+          className='w-full'
+          disabled={(!file && !(stream && played)) || !authorized || !!busy}
+          onClick={publish}
+        >
           <Upload />
-          {busy || 'Publish to catalog'}
+          {busy || (stream ? 'Publish stream' : 'Publish to catalog')}
         </Button>
       </Card>
     </fieldset>
@@ -305,8 +416,8 @@ export default function PublishMusic() {
         <Card className='space-y-4 p-4 sm:p-6'>
           <h2 className='font-semibold'>Find a recording</h2>
           <p className='text-sm text-muted-foreground'>
-            Search the iTunes catalog for song details. Choose a match, then add the full audio for
-            everyone on SyncVibe.
+            Search the iTunes catalog for song details. Choose a recording to find Audius streams or
+            add your own MP3.
           </p>
           <Lookup kind='tracks' onSelect={setTrack} />
         </Card>
