@@ -48,6 +48,8 @@ export default function ChatSearchHeader({ conversationId, onClose, onMatch }) {
     change(text);
   }
   const next = (delta) => {
+    // A single match still needs a fresh jump after manual scrolling.
+    if (count === 1 && selected) return onMatch(query, selected.id);
     if (count) setPage((p) => (p + delta + count) % count);
   };
   const status = !active
@@ -104,8 +106,8 @@ export default function ChatSearchHeader({ conversationId, onClose, onMatch }) {
           variant='ghost'
           className='size-11 shrink-0'
           disabled={i !== 2 && !count}
-          aria-label={['Previous match', 'Next match', 'Close search'][i]}
-          onClick={() => (i === 2 ? onClose() : next(i ? 1 : -1))}
+          aria-label={['Older match', 'Newer match', 'Close search'][i]}
+          onClick={() => (i === 2 ? onClose() : next(i ? -1 : 1))}
         >
           <Icon />
         </Button>

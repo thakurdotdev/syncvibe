@@ -46,7 +46,7 @@ import {
 } from './actions';
 import { bridgeNativeState } from '@/stores/trackPlayerBridge';
 import { remoteDeviceOf, sessionState, usePlayerSessionStore } from '@/stores/playerSessionStore';
-import { waitForPlayback } from './playback';
+import { waitForPlayback, watchLateStart } from './playback';
 import {
   localCommand,
   musicRequest,
@@ -91,13 +91,21 @@ import {
 } from './speech';
 
 // A backend or proxy error can contain the original input. Only display fixed messages.
-function requestError(status?: number, reason?: unknown) {
+function requestError(status?: number, reason?: unknown, retryAfter?: unknown) {
   if (status === 422 && reason === 'ambiguous_track')
     return 'Several recordings match. Say the title with the artist or full album name.';
   if (status === 422 && reason === 'no_matches')
     return 'I couldn’t identify a match. Try adding the artist or album.';
   if (status === 422 && reason === 'unsupported')
     return 'I couldn’t carry out that request. Try one supported action at a time.';
+  if (
+    (status === 503 || status === 429) &&
+    typeof retryAfter === 'string' &&
+    /^[1-9]\d{0,2}$/.test(retryAfter)
+  ) {
+    const seconds = Number(retryAfter);
+    return `The assistant is busy. Try again in ${seconds} ${seconds === 1 ? 'second' : 'seconds'}.`;
+  }
   if (status === 503) return 'The assistant is temporarily unavailable. Try again shortly.';
   switch (status) {
     case 403:
@@ -129,18 +137,35 @@ type Phase =
   | 'confirming'
   | 'sending'
   | 'done';
-function playbackState() {
+function playbackState(load?: { destinationId?: string }) {
+  const destinationId = load?.destinationId;
   if (usePlayerStore.getState().activePlayerMode === 'group') return null;
   const session = sessionState();
-  if (!remoteDeviceOf(session)) return bridgeNativeState();
   const remote = session.playback;
-  return remote?.activeOnline
-    ? {
-        songId: remote.song?.id ?? null,
-        playing: remote.timeline.playing,
-        positionSec: positionMsOf(remote) / 1000,
-      }
-    : null;
+  // An explicit transfer can still be settling. A matching song on the
+  // previous device is not a receipt for the requested destination.
+  if (destinationId && remote?.active?.deviceId !== destinationId)
+    return { songId: null, playing: false };
+  if (!remoteDeviceOf(session)) return bridgeNativeState();
+  if (!remote?.activeOnline) {
+    if (!load) return null;
+    // The shared player starts untargeted loads here when the previous device is offline.
+    return destinationId ? { songId: null, playing: false } : bridgeNativeState();
+  }
+  return {
+    songId: remote.song?.id ?? null,
+    playing: remote.timeline.playing,
+    positionSec: positionMsOf(remote) / 1000,
+  };
+}
+
+function subscribePlayback(check: () => void) {
+  const offPlayer = usePlayerStore.subscribe(check);
+  const offSession = usePlayerSessionStore.subscribe(check);
+  return () => {
+    offPlayer();
+    offSession();
+  };
 }
 
 type Active = () => boolean;
@@ -161,15 +186,8 @@ export function useAssistant(
       args[0],
       args[1],
       args[2],
-      5000,
-      (check) => {
-        const offPlayer = usePlayerStore.subscribe(check);
-        const offSession = usePlayerSessionStore.subscribe(check);
-        return () => {
-          offPlayer();
-          offSession();
-        };
-      },
+      undefined,
+      subscribePlayback,
       pending.current?.signal
     );
   }
@@ -224,6 +242,11 @@ export function useAssistant(
     return () => clearTimeout(timer);
   }, [waiting]);
 
+  const lateStart = useRef<(() => void) | undefined>(undefined);
+  const stopWatching = useCallback(() => {
+    lateStart.current?.();
+    lateStart.current = undefined;
+  }, []);
   const retry = useRef<MusicRun | null>(null);
 
   const forget = useCallback(() => {
@@ -241,6 +264,7 @@ export function useAssistant(
   const recording = useRef<VoiceSession | undefined>(undefined);
 
   const cancel = useCallback(() => {
+    stopWatching();
     setWaiting(undefined);
     voiceRequest.current = false;
     setSuccess(false);
@@ -258,7 +282,7 @@ export function useAssistant(
     recording.current?.cancel();
     recording.current = undefined;
     setPhase('idle');
-  }, []);
+  }, [stopWatching]);
   // A mode save pauses requests without triggering focus cleanup, which erases the draft.
   const focusGeneration = useRef(0);
   useFocusEffect(
@@ -291,6 +315,7 @@ export function useAssistant(
   }, [cancel, forget]);
 
   function edit(value: string) {
+    stopWatching();
     setSuccess(false);
     setDestination('none');
     setSteps([]);
@@ -319,6 +344,7 @@ export function useAssistant(
   ) {
     if (pending.current || !userId || !canRequest || !focused || AppState.currentState !== 'active')
       return;
+    stopWatching();
     setSuccess(false);
     setDestination('none');
     setSteps([]);
@@ -337,7 +363,11 @@ export function useAssistant(
       if (active())
         setError(
           axios.isAxiosError(e)
-            ? requestError(e.response?.status, e.response?.data?.reason)
+            ? requestError(
+                e.response?.status,
+                e.response?.data?.reason,
+                e.response?.headers?.['retry-after']
+              )
             : e instanceof Error
               ? e.message
               : 'Please try again.'
@@ -443,7 +473,7 @@ export function useAssistant(
     const selection = { ...music, filters: { ...music.filters, playlist: undefined } };
     setPlan(selection);
     const matching = () => {
-      const current = playbackState();
+      const current = playbackState(job);
       return onTarget() &&
         current?.playing &&
         sameSelection(music.songs, usePlayerStore.getState().playlist, current.songId)
@@ -459,6 +489,7 @@ export function useAssistant(
     const labels = { save: 'Save playlist', play: 'Start music', timer: 'Set sleep timer' };
     const steps = job.steps.map((step) => ({ label: labels[step.kind], done: false }));
     if (steps.length > 1) setSteps(steps);
+    let awaitingStart = false;
     const outcome = await executeSteps(job, {
       onAcknowledged: () => {
         if (active() && steps.length > 1) {
@@ -485,9 +516,10 @@ export function useAssistant(
         }
         const verified = await observePlayback(
           { songId: continuing || music.songs[0]!.id, action: 'play' },
-          playbackState,
+          () => playbackState(job),
           active
         );
+        awaitingStart = !verified && !continuing;
         return verified && onTarget() && (!job.savedAs || !!matching());
       },
       timer: async (minutes) => {
@@ -504,6 +536,22 @@ export function useAssistant(
     if (outcome.error) {
       retry.current = job;
       setError(outcome.error);
+      // A timeout ends the busy state, but audio can still start. Reconcile
+      // only this single play request, never resume a chain of side effects.
+      if (awaitingStart && steps.length === 1 && !job.savedAs && voiceRequest.current) {
+        const song = music.songs[0]!;
+        lateStart.current = watchLateStart(
+          song.id,
+          () => playbackState(job),
+          subscribePlayback,
+          () => {
+            if (retry.current !== job) return;
+            rememberMusic(selection, true);
+            setError('');
+            succeeded('Playing ' + song.name, 'player');
+          }
+        );
+      }
     } else
       succeeded(
         outcome.message ||
@@ -532,8 +580,8 @@ export function useAssistant(
       (!choice.destinationId || sessionState().playback?.active?.deviceId === choice.destinationId);
     const verified = await observePlayback(
       { songId: songs[0]!.id, action: 'play' },
-      playbackState,
-      current
+      () => playbackState(choice),
+      () => active() && usePlayerStore.getState().activePlayerMode !== 'group'
     );
     if (!active()) return;
     if (!verified || !current())
@@ -634,7 +682,7 @@ export function useAssistant(
 
   async function execute(
     request: string,
-    source: InputQuality | (() => InputQuality),
+    source: InputQuality | ((familiarPlayback?: boolean) => InputQuality),
     active: Active,
     titles?: string[],
     choosing?: PlaylistChoice,
@@ -1244,14 +1292,28 @@ export function useAssistant(
       if (minutes && (result.kind !== 'music' || (!ownerMode && remoteDeviceOf(sessionState()))))
         throw new Error('Start music on this phone to use a sleep timer.');
       if (result.kind === 'draft') return presentDraft(result, request, quality, active);
+      const playbackOnly =
+        result.kind === 'music' &&
+        !result.filters.playlist &&
+        !result.destination &&
+        !result.sleepMinutes &&
+        !minutes;
+      // History is evidence only for the current play request. Never reuse it
+      // on a follow-up, a device transfer, or an action that writes data.
+      const familiar =
+        playbackOnly &&
+        result === agent &&
+        !result.preview &&
+        result.songs.length === 1 &&
+        !!result.familiarSongId &&
+        result.familiarSongId === result.songs[0]?.id;
       const decision = decide(
-        quality,
+        familiar && quality === 'weak' && typeof source === 'function' ? source(true) : quality,
         result.kind === 'music'
           ? {
               kind: 'music',
               autoplay: shouldPlay(command, result),
-              playbackOnly:
-                !result.filters.playlist && !result.destination && !result.sleepMinutes && !minutes,
+              playbackOnly,
             }
           : { kind: result.kind }
       );
@@ -1466,7 +1528,7 @@ export function useAssistant(
           setTyping(true);
           throw new Error('Check the text and tap send to continue.');
         }
-        const input = () =>
+        const input = (familiarPlayback = false) =>
           assessSpeech(
             results,
             (a, b) => {
@@ -1488,7 +1550,8 @@ export function useAssistant(
               );
             },
             lastPartial,
-            ownerMode
+            ownerMode,
+            familiarPlayback
           );
         await execute(
           transcript,

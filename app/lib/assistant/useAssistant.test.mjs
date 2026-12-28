@@ -26,7 +26,13 @@ async function clarify(confidence, missingFinal = false, control = false) {
       useState: (value) => [
         value,
         (update) => {
-          if (typeof update === 'string' && update.startsWith('Unexpected')) errors.push(update);
+          if (
+            typeof update === 'string' &&
+            (update.startsWith('The assistant is') ||
+              update.startsWith('Unexpected') ||
+              update.includes('Couldn’t confirm playback'))
+          )
+            errors.push(update);
         },
       ],
       useRef: (current) => ({ current }),
@@ -47,6 +53,7 @@ async function clarify(confidence, missingFinal = false, control = false) {
         if (missingFinal) {
           events.onPartial(missingFinal.text);
           events.onEndOfSpeech();
+          if (missingFinal.final) return [{ text: missingFinal.text, confidence }];
           if (missingFinal.error)
             throw Object.assign(new Error('Recognition failed'), { code: missingFinal.error });
           return [];
@@ -62,15 +69,19 @@ async function clarify(confidence, missingFinal = false, control = false) {
         assert.equal(action, 'pause');
         plays++;
       },
-      prepareAgent: async () =>
-        ++plans === 1 && !missingFinal
+      prepareAgent: async () => {
+        plans++;
+        if (missingFinal?.busy)
+          throw { response: { status: 503, headers: { 'retry-after': missingFinal.busy } } };
+        return plans === 1 && !missingFinal
           ? { kind: 'clarify', topic: 'music', play: true }
           : (missingFinal?.plan ?? {
               kind: 'music',
               filters: { artists: [], limit: 1 },
               songs: [{ id: '1', name: 'Here' }],
               preview: false,
-            }),
+            });
+      },
       playSelection: async () => {
         plays++;
       },
@@ -79,9 +90,11 @@ async function clarify(confidence, missingFinal = false, control = false) {
     '@/stores/playerSessionStore': {
       usePlayerSessionStore: state,
       sessionState: () => ({ live: control === 'connected' }),
-      remoteDeviceOf: () => null,
+      remoteDeviceOf: () => (missingFinal?.offlineRemote ? { deviceId: 'browser' } : null),
     },
-    '@/stores/trackPlayerBridge': { bridgeNativeState: () => ({ songId: '1' }) },
+    '@/stores/trackPlayerBridge': {
+      bridgeNativeState: () => ({ songId: '1', playing: !control && plays > 0 }),
+    },
     '@/lib/player': {
       sharedControl: async (action) => {
         assert.equal(action, 'pause');
@@ -89,11 +102,12 @@ async function clarify(confidence, missingFinal = false, control = false) {
         return { current: () => true };
       },
     },
-    './playback': { waitForPlayback: async () => true },
+    './playback': require('./playback.ts'),
     axios: {
       __esModule: true,
       default: {
         isAxiosError: (error) => {
+          if (error.response) return true;
           errors.push(error.message);
           return false;
         },
@@ -117,7 +131,11 @@ async function clarify(confidence, missingFinal = false, control = false) {
   require('./conversation.ts').recentSelection.clear();
   assert.deepEqual(
     errors,
-    missingFinal?.review ? ['Check the text and tap send to continue.'] : []
+    missingFinal?.expectedError
+      ? [missingFinal.expectedError]
+      : missingFinal?.review
+        ? ['Check the text and tap send to continue.']
+        : []
   );
   assert.equal(plans, missingFinal ? 1 : control ? 0 : 2);
   assert.equal(acknowledgements, control === 'connected' ? 1 : 0);
@@ -132,6 +150,10 @@ it('plays a recovered song request when Android ends without a final transcript'
   for (const error of [undefined, 'ERR_VOICE_NO_SPEECH', 'ERR_VOICE_TIMEOUT']) {
     assert.equal(await clarify(0.98, { text: 'play Dilruba', error }), 1);
   }
+});
+
+it('confirms native playback when the former remote is offline', async () => {
+  assert.equal(await clarify(0.98, { text: 'play Tum Hi Ho', offlineRemote: true }), 1);
 });
 
 it('keeps recovered controls, sends and timers out of execution', async () => {
@@ -149,4 +171,31 @@ it('executes a recognized local control without calling the planner', async () =
 
 it('uses the connected player acknowledgment without a planner or duplicate local control', async () => {
   assert.equal(await clarify(0.98, false, 'connected'), 0);
+});
+
+it('plays a familiar low-confidence request without turning a preview or other song into autoplay', async () => {
+  const plan = {
+    kind: 'music',
+    filters: { title: 'Tum Hi Ho', artists: [], limit: 1 },
+    songs: [{ id: '1', name: 'Tum Hi Ho' }],
+    preview: false,
+  };
+  const request = (extra) =>
+    clarify(0.41, { text: 'play Tum Hi Ho', final: true, plan: { ...plan, ...extra } });
+  assert.equal(await request({ familiarSongId: '1' }), 1);
+  assert.equal(await request({ familiarSongId: '2' }), 0);
+  assert.equal(await request({ familiarSongId: '1', preview: true }), 0);
+  assert.equal(await request({}), 0);
+});
+
+it('shows only a validated retry interval and never repeats the command on a busy response', async () => {
+  for (const [busy, expectedError] of [
+    ['7', 'The assistant is busy. Try again in 7 seconds.'],
+    ['1', 'The assistant is busy. Try again in 1 second.'],
+    ['private response', 'The assistant is temporarily unavailable. Try again shortly.'],
+  ])
+    assert.equal(
+      await clarify(0.98, { text: 'play Dilruba', final: true, busy, expectedError }),
+      0
+    );
 });

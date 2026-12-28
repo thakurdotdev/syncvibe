@@ -697,11 +697,13 @@ export const bridgeHandlePrevSong = (uid?: number, force = false) => {
 export const bridgeNativeState = () => {
   if (!initialized) return { songId: null, positionSec: 0, playing: false, ready: false };
   try {
+    const state = TrackPlayer.getPlaybackState();
     return {
       songId: TrackPlayer.getActiveMediaItem()?.mediaId ?? null,
       positionSec: TrackPlayer.getProgress().position,
       playing: TrackPlayer.isPlaying(),
-      ready: TrackPlayer.getPlaybackState() === 'ready',
+      ready: state === 'ready',
+      buffering: state === 'buffering',
     };
   } catch {
     return { songId: null, positionSec: 0, playing: false, ready: false };

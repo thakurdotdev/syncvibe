@@ -26,20 +26,30 @@ export function assessSpeech(
   results: readonly Recognition[],
   equivalentRequest?: (a: Recognition, b: Recognition) => boolean | 'wording',
   lastPartial?: string,
-  ownerMode = false
+  ownerMode = false,
+  familiarPlayback = false
 ): InputQuality {
   const first = results[0];
   if (!first?.text.trim()) return 'weak';
   const score = first.confidence;
-  if (score != null && (!valid(score) || score < minimum)) return 'weak';
+  if (score != null && !valid(score)) return 'weak';
   // A matching live transcript supports the final result, but can never replace one.
   const stable = !!lastPartial && comparable(lastPartial) === comparable(first.text);
+  // Only an already resolved, familiar track can corroborate a low score.
+  // Check competing transcripts below even when they also scored poorly.
+  const low = score != null && score < minimum;
+  if (low && (!familiarPlayback || (lastPartial && !stable))) return 'weak';
   const gap = stable && score != null && score >= strong ? 0.12 : competingGap;
   let wording = false;
   for (const other of results.slice(1)) {
     if (!other.text.trim()) continue;
     const alt = other.confidence;
-    if (alt != null && valid(alt) && (alt < minimum || (score != null && alt < score - gap)))
+    if (
+      !low &&
+      alt != null &&
+      valid(alt) &&
+      (alt < minimum || (score != null && alt < score - gap))
+    )
       continue;
     if (comparable(first.text) === comparable(other.text)) continue;
     const agreement = equivalentRequest?.(first, other);
@@ -47,6 +57,7 @@ export function assessSpeech(
     if (agreement === 'wording') wording = true;
   }
   if (wording) return 'wording';
+  if (low) return 'ordinary';
   // Promote a stable owner transcript only after checking every competing result.
   if (stable && (score == null || ownerMode)) return 'strong';
   return score == null ? 'unscored' : score >= strong ? 'strong' : 'ordinary';
