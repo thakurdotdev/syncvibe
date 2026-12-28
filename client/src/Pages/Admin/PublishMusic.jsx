@@ -145,7 +145,7 @@ function AudiusResults({ track, selected, onSelect }) {
             </button>
           </>
         ) : !data?.length ? (
-          'No matching stream found. You can still add an MP3.'
+          'No matching stream found. Try YouTube or add an MP3.'
         ) : (
           'Choose a stream and listen before publishing. Playback stays on Audius.'
         )}
@@ -176,6 +176,125 @@ function AudiusResults({ track, selected, onSelect }) {
         </button>
       ))}
     </div>
+  );
+}
+
+function YoutubeImport({ track, choose, busy, setBusy }) {
+  const [results, setResults] = useState(null);
+  const [url, setUrl] = useState('');
+  const [allowed, setAllowed] = useState(false);
+  const [message, setMessage] = useState('');
+  function select(value) {
+    choose(null);
+    setAllowed(false);
+    setMessage('');
+    setUrl(value);
+  }
+  async function request(search) {
+    setBusy(search ? 'Searching YouTube…' : 'Preparing MP3…');
+    setMessage('');
+    if (search) setResults(null);
+    else choose(null);
+    try {
+      const response = await axios.post(
+        endpoint + '/youtube',
+        search ? { trackId: track.id } : { trackId: track.id, url, permitted: allowed },
+        { withCredentials: true, responseType: search ? 'json' : 'blob', timeout: 95000 }
+      );
+      if (search) setResults(response.data.data);
+      else {
+        if (response.data.type !== 'audio/mpeg') throw new Error();
+        choose(new File([response.data], track.name + ' (YouTube).mp3', { type: 'audio/mpeg' }));
+        setAllowed(false);
+        setMessage('MP3 ready. Preview it below before publishing.');
+      }
+    } catch (error) {
+      let body = error.response?.data;
+      if (body instanceof Blob)
+        body = await body
+          .text()
+          .then(JSON.parse)
+          .catch(() => null);
+      setMessage(body?.message || 'YouTube is unavailable. Try a direct MP3 or a local file.');
+    } finally {
+      setBusy('');
+    }
+  }
+  return (
+    <details className='border-b pb-4'>
+      <summary className='cursor-pointer text-sm font-medium'>Import from YouTube</summary>
+      <div className='mt-3 space-y-3'>
+        <p className='text-sm text-muted-foreground'>
+          Search by title and artist or paste a video link. Only import recordings you’re allowed to
+          download and share.
+        </p>
+        <Button variant='outline' type='button' onClick={() => request(true)}>
+          <Search />
+          Search YouTube
+        </Button>
+        {results?.length === 0 && (
+          <p className='text-sm text-muted-foreground'>No videos matched the title and length.</p>
+        )}
+        {results?.map((video) => {
+          const link = 'https://www.youtube.com/watch?v=' + video.id;
+          return (
+            <div className='flex gap-2 items-center' key={video.id}>
+              <button
+                type='button'
+                className='min-w-0 flex-1 text-left rounded-md border p-2 text-sm hover:bg-muted aria-pressed:bg-muted aria-pressed:border-foreground [overflow-wrap:anywhere]'
+                aria-pressed={url === link}
+                onClick={() => select(link)}
+              >
+                <span className='block font-medium'>{video.title}</span>
+                <span className='text-muted-foreground'>
+                  {video.channel} · {time(video.duration)}
+                </span>
+              </button>
+              <a
+                className='text-sm underline'
+                href={link}
+                target='_blank'
+                rel='noreferrer'
+                aria-label={'Watch ' + video.title}
+              >
+                Watch
+              </a>
+            </div>
+          );
+        })}
+        <Input
+          aria-label='YouTube video link'
+          type='url'
+          value={url}
+          onChange={(e) => select(e.target.value)}
+          placeholder='https://www.youtube.com/watch?v=…'
+        />
+        {url && (
+          <>
+            <label className='flex items-start gap-2 text-sm'>
+              <input
+                type='checkbox'
+                className='mt-1'
+                checked={allowed}
+                onChange={(e) => setAllowed(e.target.checked)}
+              />
+              I have permission to download and convert this video.
+            </label>
+            <Button
+              type='button'
+              variant='outline'
+              disabled={!allowed}
+              onClick={() => request(false)}
+            >
+              Prepare MP3
+            </Button>
+          </>
+        )}
+        <p aria-live='polite' className='text-sm'>
+          {busy || message}
+        </p>
+      </div>
+    </details>
   );
 }
 
@@ -325,6 +444,7 @@ function Recording({ track, onReset }) {
           </div>
         ) : (
           <div className='space-y-3 border-t pt-4'>
+            <YoutubeImport track={track} choose={choose} busy={busy} setBusy={setBusy} />
             <p className='text-sm text-muted-foreground'>
               Use a direct MP3 link or choose a file up to 32 MB. Streaming pages and previews won’t
               work.
@@ -375,7 +495,7 @@ function Recording({ track, onReset }) {
           />
           {stream
             ? 'I checked the recording and have permission to stream it in SyncVibe.'
-            : 'I have permission to share this recording publicly.'}
+            : 'I have permission to store this MP3 in public R2 storage and share it with everyone on SyncVibe.'}
         </label>
         {error && (
           <p role='alert' className='text-destructive text-sm'>
