@@ -46,7 +46,7 @@ import {
 } from './actions';
 import { bridgeNativeState } from '@/stores/trackPlayerBridge';
 import { remoteDeviceOf, sessionState, usePlayerSessionStore } from '@/stores/playerSessionStore';
-import { waitForPlayback } from './playback';
+import { waitForPlayback, watchLateStart } from './playback';
 import {
   localCommand,
   musicRequest,
@@ -151,6 +151,15 @@ function playbackState(load?: { destinationId?: string }) {
   };
 }
 
+function subscribePlayback(check: () => void) {
+  const offPlayer = usePlayerStore.subscribe(check);
+  const offSession = usePlayerSessionStore.subscribe(check);
+  return () => {
+    offPlayer();
+    offSession();
+  };
+}
+
 type Active = () => boolean;
 type Task = (active: Active) => Promise<void>;
 
@@ -170,14 +179,7 @@ export function useAssistant(
       args[1],
       args[2],
       undefined,
-      (check) => {
-        const offPlayer = usePlayerStore.subscribe(check);
-        const offSession = usePlayerSessionStore.subscribe(check);
-        return () => {
-          offPlayer();
-          offSession();
-        };
-      },
+      subscribePlayback,
       pending.current?.signal
     );
   }
@@ -232,6 +234,11 @@ export function useAssistant(
     return () => clearTimeout(timer);
   }, [waiting]);
 
+  const lateStart = useRef<(() => void) | undefined>(undefined);
+  const stopWatching = useCallback(() => {
+    lateStart.current?.();
+    lateStart.current = undefined;
+  }, []);
   const retry = useRef<MusicRun | null>(null);
 
   const forget = useCallback(() => {
@@ -249,6 +256,7 @@ export function useAssistant(
   const recording = useRef<VoiceSession | undefined>(undefined);
 
   const cancel = useCallback(() => {
+    stopWatching();
     setWaiting(undefined);
     voiceRequest.current = false;
     setSuccess(false);
@@ -266,7 +274,7 @@ export function useAssistant(
     recording.current?.cancel();
     recording.current = undefined;
     setPhase('idle');
-  }, []);
+  }, [stopWatching]);
   // A mode save pauses requests without triggering focus cleanup, which erases the draft.
   const focusGeneration = useRef(0);
   useFocusEffect(
@@ -299,6 +307,7 @@ export function useAssistant(
   }, [cancel, forget]);
 
   function edit(value: string) {
+    stopWatching();
     setSuccess(false);
     setDestination('none');
     setSteps([]);
@@ -327,6 +336,7 @@ export function useAssistant(
   ) {
     if (pending.current || !userId || !canRequest || !focused || AppState.currentState !== 'active')
       return;
+    stopWatching();
     setSuccess(false);
     setDestination('none');
     setSteps([]);
@@ -467,6 +477,7 @@ export function useAssistant(
     const labels = { save: 'Save playlist', play: 'Start music', timer: 'Set sleep timer' };
     const steps = job.steps.map((step) => ({ label: labels[step.kind], done: false }));
     if (steps.length > 1) setSteps(steps);
+    let awaitingStart = false;
     const outcome = await executeSteps(job, {
       onAcknowledged: () => {
         if (active() && steps.length > 1) {
@@ -496,6 +507,7 @@ export function useAssistant(
           () => playbackState(job),
           active
         );
+        awaitingStart = !verified && !continuing;
         return verified && onTarget() && (!job.savedAs || !!matching());
       },
       timer: async (minutes) => {
@@ -512,6 +524,22 @@ export function useAssistant(
     if (outcome.error) {
       retry.current = job;
       setError(outcome.error);
+      // A timeout ends the busy state, but audio can still start. Reconcile
+      // only this single play request, never resume a chain of side effects.
+      if (awaitingStart && steps.length === 1 && !job.savedAs && voiceRequest.current) {
+        const song = music.songs[0]!;
+        lateStart.current = watchLateStart(
+          song.id,
+          () => playbackState(job),
+          subscribePlayback,
+          () => {
+            if (retry.current !== job) return;
+            rememberMusic(selection, true);
+            setError('');
+            succeeded('Playing ' + song.name, 'player');
+          }
+        );
+      }
     } else
       succeeded(
         outcome.message ||

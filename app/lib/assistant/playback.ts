@@ -1,4 +1,9 @@
-type Snapshot = { songId: string | null; playing: boolean; positionSec?: number };
+type Snapshot = {
+  songId: string | null;
+  playing: boolean;
+  buffering?: boolean;
+  positionSec?: number;
+};
 type Goal = {
   songId: string;
   action: 'play' | 'pause' | 'resume' | 'next' | 'previous';
@@ -57,7 +62,10 @@ export async function waitForPlayback(
           resolve(true);
           return;
         }
-        const remaining = end - Date.now();
+        // Give a load already buffering on the right track one more bounded
+        // window. A paused, unrelated or missing player gets no extension.
+        const loading = goal.action === 'play' && state.songId === goal.songId && state.buffering;
+        const remaining = end + (loading ? timeout : 0) - Date.now();
         if (remaining <= 0) return cancel();
         timer = setTimeout(check, Math.min(remaining, subscribe ? 350 : 150));
       } catch (error) {
@@ -68,4 +76,32 @@ export async function waitForPlayback(
     signal?.addEventListener('abort', cancel);
     check();
   });
+}
+
+// While the timeout screen is visible, listen for a late native or remote
+// receipt without polling or issuing another play command.
+export function watchLateStart(
+  songId: string,
+  read: () => Snapshot | null,
+  subscribe: Subscribe,
+  onStarted: () => void
+) {
+  let listening = true;
+  const unsubscribe = subscribe(check);
+  function stop() {
+    if (!listening) return;
+    listening = false;
+    unsubscribe();
+  }
+  function check() {
+    if (!listening) return;
+    const state = read();
+    if (!state || (state.songId && state.songId !== songId && state.playing)) return stop();
+    if (reached({ songId, action: 'play' }, state)) {
+      stop();
+      onStarted();
+    }
+  }
+  check();
+  return stop;
 }

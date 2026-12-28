@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 import { musicRequest, sameTimedMusic, shouldPlay } from './commands.ts';
-import { reached, waitForPlayback } from './playback.ts';
+import { reached, waitForPlayback, watchLateStart } from './playback.ts';
 
 it('requires explicit creation, playback and a matching playlist name', () => {
   const plan = { filters: { playlist: 'Drive' }, preview: true, playRequested: true };
@@ -189,4 +189,64 @@ it('never acknowledges an unrelated song even after a slow start', async (t) => 
   );
   t.mock.timers.tick(13000);
   assert.equal(await pending, false);
+});
+
+it('clears a late playback failure once, without reviving cancelled or superseded requests', () => {
+  for (const outcome of ['started', 'cancelled', 'different', 'room']) {
+    let notify,
+      removed = 0,
+      success = 0;
+    let state = { songId: 'requested', playing: false };
+    const stop = watchLateStart(
+      'requested',
+      () => state,
+      (fn) => {
+        notify = fn;
+        return () => removed++;
+      },
+      () => success++
+    );
+    assert.equal(success, 0);
+    if (outcome === 'cancelled') stop();
+    state =
+      outcome === 'room'
+        ? null
+        : { songId: outcome === 'different' ? 'other' : 'requested', playing: true };
+    notify();
+    state = { songId: 'requested', playing: true };
+    notify();
+    stop();
+    assert.equal(removed, 1);
+    assert.equal(success, Number(outcome === 'started'));
+  }
+});
+
+it('keeps working during a confirmed buffer but bounds a permanently stalled load', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  for (const starts of [true, false]) {
+    const state = { songId: 'target', playing: false, buffering: true };
+    let removed = false,
+      notify;
+    const pending = waitForPlayback(
+      { songId: 'target', action: 'play' },
+      () => state,
+      () => true,
+      undefined,
+      (fn) => {
+        notify = fn;
+        return () => {
+          removed = true;
+        };
+      }
+    );
+    t.mock.timers.tick(12500);
+    assert.equal(removed, false);
+    if (starts) {
+      state.playing = true;
+      state.buffering = false;
+      notify();
+    } else t.mock.timers.tick(12000);
+    assert.equal(await pending, starts);
+    assert.ok(removed);
+  }
 });
