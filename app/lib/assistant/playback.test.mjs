@@ -123,3 +123,35 @@ it('separates a duration before sleep timer and compares the actual song request
     assert.deepEqual(musicRequest(input), { text: input });
   }
 });
+
+it('verifies the intended skip target and its playback state', () => {
+  const goal = { songId: 'a', action: 'next', targetId: 'b' };
+  assert.equal(reached(goal, { songId: 'c', playing: true }), false);
+  assert.equal(reached(goal, { songId: 'b', playing: false }), false);
+  assert.equal(reached(goal, { songId: 'b', playing: true }), true);
+  assert.equal(reached({ ...goal, playing: false }, { songId: 'b', playing: false }), true);
+});
+it('unsubscribes immediately on acknowledgement or cancellation', async () => {
+  for (const cancel of [true, false]) {
+    let changed,
+      removed = 0,
+      playing = false;
+    const controller = new AbortController();
+    const work = waitForPlayback(
+      { songId: 'a', action: 'play' },
+      () => ({ songId: 'a', playing }),
+      () => true,
+      5000,
+      (fn) => {
+        changed = fn;
+        return () => removed++;
+      },
+      controller.signal
+    );
+    playing = true;
+    if (cancel) controller.abort();
+    else changed();
+    assert.equal(await work, !cancel);
+    assert.equal(removed, 1);
+  }
+});

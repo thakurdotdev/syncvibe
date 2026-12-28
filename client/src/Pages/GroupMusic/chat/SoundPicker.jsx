@@ -1,18 +1,7 @@
 import { memo, useState, useEffect, useRef, useCallback } from 'react';
 import ReactDOM from 'react-dom';
-import { motion, AnimatePresence } from 'framer-motion';
-import {
-  Search,
-  X,
-  Volume2,
-  Play,
-  Square,
-  Send,
-  Sparkles,
-  Loader2,
-  RefreshCw,
-  Music2,
-} from 'lucide-react';
+import { motion } from 'framer-motion';
+import { Search, X, Volume2, Play, Square, Send, Loader2, RefreshCw, Music2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { fetchSoundFeed, searchSounds, QUICK_SOUND_PRESETS } from '@/api/soundEffects';
 import { soundEffectsManager } from '@/lib/soundEffectsManager';
@@ -36,7 +25,7 @@ const SoundItemCard = memo(({ sound, isPlaying, onTogglePlay, onSend }) => {
         onClick={() => onTogglePlay(sound)}
         title={isPlaying ? 'Stop preview' : 'Preview sound'}
         className={cn(
-          'shrink-0 h-8 w-8 rounded-lg flex items-center justify-center cursor-pointer transition-colors duration-150 border-0',
+          'shrink-0 h-10 w-10 rounded-lg flex items-center justify-center cursor-pointer transition-colors duration-150 border-0',
           isPlaying
             ? 'bg-primary text-primary-foreground shadow-sm shadow-scrim/30'
             : 'bg-background/80 hover:bg-background text-foreground hover:scale-105 shadow-xs'
@@ -50,8 +39,9 @@ const SoundItemCard = memo(({ sound, isPlaying, onTogglePlay, onSend }) => {
       </button>
 
       {/* Sound Title & Equalizer */}
-      <div
-        className='flex-1 min-w-0 cursor-pointer'
+      <button
+        type='button'
+        className='flex-1 min-w-0 cursor-pointer text-left'
         onClick={() => onTogglePlay(sound)}
         title={sound.name}
       >
@@ -70,7 +60,7 @@ const SoundItemCard = memo(({ sound, isPlaying, onTogglePlay, onSend }) => {
             <span className='text-[10px] text-muted-foreground/45'>Tap to preview</span>
           )}
         </div>
-      </div>
+      </button>
 
       {/* Send to Chat Button */}
       <button
@@ -79,9 +69,9 @@ const SoundItemCard = memo(({ sound, isPlaying, onTogglePlay, onSend }) => {
           e.stopPropagation();
           onSend(sound);
         }}
-        title={`Send "${sound.name}" to group`}
+        title={`Send "${sound.name}"`}
         className={cn(
-          'shrink-0 h-8 px-2.5 rounded-lg flex items-center gap-1 cursor-pointer transition-all duration-200 border-0 text-[11px] font-medium',
+          'shrink-0 h-11 min-w-11 justify-center px-2.5 rounded-lg flex items-center gap-1 cursor-pointer transition-all duration-200 border-0 text-[11px] font-medium',
           'bg-primary/10 hover:bg-primary text-primary hover:text-primary-foreground hover:scale-105 active:scale-95'
         )}
       >
@@ -92,6 +82,9 @@ const SoundItemCard = memo(({ sound, isPlaying, onTogglePlay, onSend }) => {
   );
 });
 
+function focusSearch(node) {
+  node?.focus();
+}
 const SoundPicker = ({ anchorRef, toggleRef, onSelect, onClose }) => {
   const [query, setQuery] = useState('');
   const [sounds, setSounds] = useState([]);
@@ -167,6 +160,7 @@ const SoundPicker = ({ anchorRef, toggleRef, onSelect, onClose }) => {
         res = await fetchSoundFeed(pageNum, signal);
       }
 
+      if (signal.aborted) return;
       const newItems = res.data || [];
       setSounds((prev) => (append ? [...prev, ...newItems] : newItems));
       setHasMore(newItems.length > 0);
@@ -176,14 +170,17 @@ const SoundPicker = ({ anchorRef, toggleRef, onSelect, onClose }) => {
         console.error('Failed to load sound effects:', err);
       }
     } finally {
-      setLoading(false);
-      setLoadingMore(false);
+      if (!signal.aborted) {
+        setLoading(false);
+        setLoadingMore(false);
+      }
     }
   }, []);
 
   // Initial load
   useEffect(() => {
-    loadSounds('', 1, false);
+    const timer = setTimeout(() => loadSounds('', 1, false), 0);
+    return () => clearTimeout(timer);
   }, [loadSounds]);
 
   // Handle Search Input Change
@@ -225,12 +222,9 @@ const SoundPicker = ({ anchorRef, toggleRef, onSelect, onClose }) => {
         return;
       }
 
+      // Starting a new preview synchronously ends the previous one.
+      soundEffectsManager.playPreview(sound.url, () => setPlayingId(null));
       setPlayingId(sound.id);
-      soundEffectsManager.playPreview(
-        sound.url,
-        () => setPlayingId(null),
-        () => setPlayingId(null)
-      );
     },
     [playingId]
   );
@@ -277,17 +271,14 @@ const SoundPicker = ({ anchorRef, toggleRef, onSelect, onClose }) => {
           <div className='flex min-w-0 items-center gap-1.5'>
             <Volume2 className='h-4 w-4 shrink-0 text-primary' />
             <h3 className='truncate text-xs font-semibold tracking-tight text-foreground'>
-              Sound Effects Soundboard
+              Sounds
             </h3>
-            <span className='text-[9.5px] px-1.5 py-0.5 rounded-full bg-primary/10 text-primary font-medium'>
-              Live
-            </span>
           </div>
           <button
             type='button'
             onClick={onClose}
             aria-label='Close soundboard'
-            className='h-6 w-6 shrink-0 rounded-md flex items-center justify-center cursor-pointer border-0 bg-transparent text-muted-foreground/50 hover:text-foreground hover:bg-accent/40 transition-colors'
+            className='h-10 w-10 shrink-0 rounded-md flex items-center justify-center cursor-pointer border-0 bg-transparent text-muted-foreground/50 hover:text-foreground hover:bg-accent/40 transition-colors'
           >
             <X className='h-3.5 w-3.5' />
           </button>
@@ -297,7 +288,7 @@ const SoundPicker = ({ anchorRef, toggleRef, onSelect, onClose }) => {
         <div className='relative'>
           <Search className='absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground/40 pointer-events-none' />
           <input
-            autoFocus
+            ref={focusSearch}
             value={query}
             onChange={(e) => handleSearchChange(e.target.value)}
             placeholder='Search sound effects (e.g. bruh, vine boom)...'

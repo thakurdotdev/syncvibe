@@ -2,7 +2,7 @@ import PressableScale from '@/components/ui/PressableScale';
 import React, { memo, useState, useEffect, useRef, useCallback } from 'react';
 import {
   ActivityIndicator,
-  Dimensions,
+  useWindowDimensions,
   FlatList,
   NativeScrollEvent,
   NativeSyntheticEvent,
@@ -50,6 +50,8 @@ const SoundItemCard = memo<SoundItemCardProps>(({ sound, isPlaying, onTogglePlay
     >
       {/* Play/Stop Preview */}
       <PressableScale
+        accessibilityRole='button'
+        accessibilityLabel={(isPlaying ? 'Stop ' : 'Preview ') + sound.name}
         onPress={() => onTogglePlay(sound)}
         style={[
           styles.previewBtn,
@@ -83,6 +85,8 @@ const SoundItemCard = memo<SoundItemCardProps>(({ sound, isPlaying, onTogglePlay
 
       {/* Send to Room Button */}
       <PressableScale
+        accessibilityRole='button'
+        accessibilityLabel={'Send ' + sound.name}
         onPress={() => onSend(sound)}
         style={[styles.sendSoundBtn, { backgroundColor: colors.primary }]}
       >
@@ -105,6 +109,8 @@ export const SoundPickerModal: React.FC<SoundPickerModalProps> = ({
   onSelectSound,
 }) => {
   const { colors } = useTheme();
+  const { height } = useWindowDimensions();
+  const sheetHeight = Math.min(480, height * 0.78);
   const [query, setQuery] = useState('');
   const [sounds, setSounds] = useState<SoundEffectItem[]>([]);
   const [page, setPage] = useState(1);
@@ -130,6 +136,7 @@ export const SoundPickerModal: React.FC<SoundPickerModalProps> = ({
       abortControllerRef.current.abort();
     }
     abortControllerRef.current = new AbortController();
+    const signal = abortControllerRef.current.signal;
 
     if (pageNum === 1) {
       setLoading(true);
@@ -140,11 +147,12 @@ export const SoundPickerModal: React.FC<SoundPickerModalProps> = ({
     try {
       let res;
       if (searchQuery.trim()) {
-        res = await searchSounds(searchQuery.trim(), pageNum, abortControllerRef.current.signal);
+        res = await searchSounds(searchQuery.trim(), pageNum, signal);
       } else {
-        res = await fetchSoundFeed(pageNum, abortControllerRef.current.signal);
+        res = await fetchSoundFeed(pageNum, signal);
       }
 
+      if (signal.aborted) return;
       const newItems = res.data || [];
       setSounds((prev) => (append ? [...prev, ...newItems] : newItems));
       setHasMore(newItems.length > 0);
@@ -154,19 +162,18 @@ export const SoundPickerModal: React.FC<SoundPickerModalProps> = ({
         console.error('Failed to load soundboard sounds:', err);
       }
     } finally {
-      setLoading(false);
-      setLoadingMore(false);
+      if (!signal.aborted) {
+        setLoading(false);
+        setLoadingMore(false);
+      }
     }
   }, []);
 
   useEffect(() => {
-    if (isOpen) {
-      loadSounds('', 1, false);
-    } else {
-      soundEffectsManager.stopPreview();
-      setPlayingId(null);
-    }
+    if (!isOpen) return;
+    const timer = setTimeout(() => loadSounds('', 1, false), 0);
     return () => {
+      clearTimeout(timer);
       soundEffectsManager.stopPreview();
       if (searchTimeoutRef.current) clearTimeout(searchTimeoutRef.current);
       if (abortControllerRef.current) abortControllerRef.current.abort();
@@ -209,12 +216,9 @@ export const SoundPickerModal: React.FC<SoundPickerModalProps> = ({
         return;
       }
 
+      // Starting a new preview synchronously ends the previous one.
+      soundEffectsManager.playPreview(sound.url, () => setPlayingId(null));
       setPlayingId(sound.id);
-      soundEffectsManager.playPreview(
-        sound.url,
-        () => setPlayingId(null),
-        () => setPlayingId(null)
-      );
     },
     [playingId]
   );
@@ -250,8 +254,8 @@ export const SoundPickerModal: React.FC<SoundPickerModalProps> = ({
     <SwipeableModal
       isVisible={isOpen}
       onClose={onClose}
-      maxHeight={Dimensions.get('window').height * 0.85}
-      style={{ height: Dimensions.get('window').height * 0.85 }}
+      maxHeight={sheetHeight}
+      style={{ height: sheetHeight }}
       scrollable={true}
       scrollOffset={scrollOffset}
     >
@@ -261,11 +265,13 @@ export const SoundPickerModal: React.FC<SoundPickerModalProps> = ({
           <View style={styles.headerTitleWrap}>
             <Ionicons name='volume-high' size={19} color={colors.primary} />
             <Text style={[styles.headerTitle, { color: colors.foreground }]}>Soundboard</Text>
-            <View style={[styles.liveBadge, { backgroundColor: colors.primary + '20' }]}>
-              <Text style={[styles.liveBadgeText, { color: colors.primary }]}>LIVE</Text>
-            </View>
           </View>
-          <PressableScale onPress={onClose} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+          <PressableScale
+            accessibilityRole='button'
+            accessibilityLabel='Close sounds'
+            onPress={onClose}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          >
             <Feather name='x' size={20} color={colors.mutedForeground} />
           </PressableScale>
         </View>
@@ -489,9 +495,9 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   previewBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -508,6 +514,9 @@ const styles = StyleSheet.create({
     fontSize: 10.5,
   },
   sendSoundBtn: {
+    minHeight: 44,
+    minWidth: 44,
+    justifyContent: 'center',
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 10,

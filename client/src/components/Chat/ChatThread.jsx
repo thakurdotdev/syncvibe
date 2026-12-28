@@ -120,6 +120,7 @@ const OpenThread = ({ conversation }) => {
   const [mediaIndex, setMediaIndex] = useState(null);
   const [previewing, setPreviewing] = useState(null);
   const [forwarding, setForwarding] = useState(null);
+  const [match, setMatch] = useState(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [infoOpen, setInfoOpen] = useState(false);
   const [staged, setStaged] = useState([]);
@@ -383,27 +384,40 @@ const OpenThread = ({ conversation }) => {
   return (
     <>
       <div className='relative flex h-full flex-col' {...dropHandlers}>
-        <ChatHeader
-          peer={peer}
-          online={online}
-          lastSeenAt={lastSeenAt}
-          typing={typing}
-          listening={listening}
-          onBack={isMobile ? () => setActive(null) : null}
-          onOpenProfile={() => setInfoOpen(true)}
-          onCall={inCall || conversation.blocked ? null : () => startCall(conversation.peer)}
-          onBlend={() => navigate(paths.blend(peer.userid))}
-          onListenTogether={conversation.blocked ? null : () => listenTogether(peer)}
-          onSearch={() => setSearchOpen(true)}
-          muted={Boolean(conversation.muted)}
-          blocked={Boolean(conversation.blocked)}
-          onMute={(on) => setMuted(conversation.id, on).catch(report("Couldn't change that"))}
-          onBlock={(on) =>
-            setBlocked(conversation.id, on)
-              .then(() => toast(on ? `You blocked ${firstName}` : `You unblocked ${firstName}`))
-              .catch(report("Couldn't change that"))
-          }
-        />
+        {searchOpen ? (
+          <ChatSearchDialog
+            conversationId={activeId}
+            onClose={() => {
+              setSearchOpen(false);
+              setMatch(null);
+            }}
+            onMatch={(term, id) => {
+              setMatch(id ? { term, id } : null);
+            }}
+          />
+        ) : (
+          <ChatHeader
+            peer={peer}
+            online={online}
+            lastSeenAt={lastSeenAt}
+            typing={typing}
+            listening={listening}
+            onBack={isMobile ? () => setActive(null) : null}
+            onOpenProfile={() => setInfoOpen(true)}
+            onCall={inCall || conversation.blocked ? null : () => startCall(conversation.peer)}
+            onBlend={() => navigate(paths.blend(peer.userid))}
+            onListenTogether={conversation.blocked ? null : () => listenTogether(peer)}
+            onSearch={() => setSearchOpen(true)}
+            muted={Boolean(conversation.muted)}
+            blocked={Boolean(conversation.blocked)}
+            onMute={(on) => setMuted(conversation.id, on).catch(report("Couldn't change that"))}
+            onBlock={(on) =>
+              setBlocked(conversation.id, on)
+                .then(() => toast(on ? `You blocked ${firstName}` : `You unblocked ${firstName}`))
+                .catch(report("Couldn't change that"))
+            }
+          />
+        )}
 
         <PinnedBar
           pins={pins}
@@ -412,6 +426,7 @@ const OpenThread = ({ conversation }) => {
         />
 
         <MessageList
+          match={match}
           conversation={conversation}
           thread={thread}
           meId={meId}
@@ -448,6 +463,10 @@ const OpenThread = ({ conversation }) => {
             onCancelEdit={() => setEditing(null)}
             onSaveEdit={handleSaveEdit}
             onSend={handleSend}
+            onSendSound={(sound) => {
+              void sendMessage(activeId, { body: '🔊 ' + sound.name, sound, replyTo });
+              setReplyTo(null);
+            }}
             onSendGif={handleSendGif}
             onSendSong={handleSendSong}
             onSendVoice={handleSendVoice}
@@ -497,18 +516,6 @@ const OpenThread = ({ conversation }) => {
         conversation={conversation}
         meId={meId}
         onViewProfile={() => navigate(`/u/${peer.username}`, { state: { user: peer } })}
-      />
-
-      <ChatSearchDialog
-        open={searchOpen}
-        onOpenChange={setSearchOpen}
-        conversationId={conversation.id}
-        meId={meId}
-        peerName={peer.name}
-        onPick={(message) => {
-          setSearchOpen(false);
-          useChatStore.getState().requestJump(conversation.id, message.id);
-        }}
       />
 
       <SendToChatDialog

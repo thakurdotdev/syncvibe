@@ -161,3 +161,14 @@ it('waits for the remote timer acknowledgement and retries only that step on fai
   assert.match((await executeSteps(run, { ...fx, timer: async () => true })).message, /10 minutes/);
   assert.equal(plays, 1);
 });
+
+it('reports only acknowledged steps and never checks off an unverified play', async () => {
+  const { job, fx } = fixture();
+  const remaining = [];
+  fx.onAcknowledged = () => remaining.push(job.steps.map((s) => s.kind));
+  const failed = await executeSteps(job, { ...fx, play: async () => false });
+  assert.ok(failed.error);
+  assert.deepEqual(remaining, [['play', 'timer']]);
+  await executeSteps(job, fx);
+  assert.deepEqual(remaining, [['play', 'timer'], ['timer'], []]);
+});

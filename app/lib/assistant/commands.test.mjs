@@ -135,3 +135,35 @@ it('allows a title without a verb while reserving controls and sensitive request
   assert.equal(localCommand('Invite a friend')?.kind, 'invalid');
   assert.equal(localCommand('My private messages')?.kind, 'invalid');
 });
+
+it('generalizes offline controls and abstains on unrelated or negated speech', async () => {
+  const { offlineControl } = await import('./commands.ts');
+  assert.equal(offlineControl('Pause the music')?.action, 'pause');
+  assert.equal(offlineControl('Skip this track')?.action, 'next');
+  for (const text of [
+    'not the previous song',
+    'play the previous song by KK',
+    'अगला गाना नहीं',
+    'गाना रोक दो मत',
+    'never skip',
+    'please play hello',
+    'send pause',
+    'I said do not pause',
+    'play it',
+    'go back to my playlist',
+  ])
+    assert.equal(offlineControl(text), null, text);
+});
+
+it('defers unfamiliar device and time qualifiers to the planner', () => {
+  for (const request of [
+    'pause the music on my laptop',
+    'pause the music tomorrow',
+    'pause the music at 9',
+    'pause the music for ten minutes',
+    'next track on my TV',
+    'previous song on my laptop',
+    'अगला गाना कल',
+  ])
+    assert.equal(localCommand(request, true), null, request);
+});

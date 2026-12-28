@@ -9,7 +9,9 @@ import { RequestComposer } from '@/components/assistant/RequestComposer';
 import { MessagePreview, MusicPreview } from '@/components/assistant/Preview';
 import { VoiceAura, useVoiceLevel } from '@/components/assistant/VoiceAura';
 import { usePlayerStore } from '@/stores/playerStore';
-import { VoicePanel, useVoiceMode } from '@/components/assistant/VoicePanel';
+import Animated, { FadeIn, LinearTransition } from 'react-native-reanimated';
+import { useVoiceTransition } from '@/components/assistant/useVoiceTransition';
+import { ResultIcon, VoicePanel, useVoiceMode } from '@/components/assistant/VoicePanel';
 import Toggle from '@/components/ui/Toggle';
 import { Button } from '@/components/ui/button';
 import { useTheme } from '@/context/ThemeContext';
@@ -68,6 +70,8 @@ export default function AssistantScreen() {
   const { plan, busy, typing, edit, run, success } = assistant;
   const showReview = assistant.showReview && !success;
   const navigation = useNavigation();
+  const transition = useVoiceTransition(assistant, info);
+  const { close } = transition;
   const dismiss = success && assistant.visible && !info && ready;
   useLayoutEffect(() => {
     if (!dismiss) return;
@@ -75,9 +79,9 @@ export default function AssistantScreen() {
       assistant.answer,
       (ms) => AccessibilityInfo.getRecommendedTimeoutMillis(ms),
       () => navigation.isFocused() && AppState.currentState === 'active' && router.canGoBack(),
-      () => router.back()
+      close
     );
-  }, [dismiss, navigation, assistant.answer]);
+  }, [dismiss, navigation, assistant.answer, close]);
   const mode = useVoiceMode(assistant);
   const listening = allowed && !typing && assistant.visible && !info && mode === 'listening';
   const level = useVoiceLevel(listening);
@@ -106,148 +110,166 @@ export default function AssistantScreen() {
     assistant.setTyping(!typing);
   };
   return (
-    <View style={[styles.flex, { backgroundColor: colors.background }]}>
-      {allowed && !typing && <VoiceAura listening={listening} />}
-      <StackHeader
-        title={!allowed || typing ? 'Ask SyncVibe' : undefined}
-        leading={
-          voiceOnly ? (
-            <HeaderOrb
-              label='Cancel and close assistant'
-              icon='close'
-              onPress={() => {
-                assistant.cancel();
-                if (router.canGoBack()) router.back();
-                else router.navigate('/(tabs)/home');
-              }}
-            />
-          ) : undefined
-        }
-        right={
-          success || voiceOnly ? undefined : busy ? (
-            <HeaderOrb label='Cancel request' icon='close' onPress={assistant.cancel} />
-          ) : allowed ? (
-            <>
-              {privacy}
-              <HeaderOrb
-                label={typing ? 'Voice mode' : 'Type a request'}
-                icon={typing ? 'mic-outline' : 'keypad-outline'}
-                onPress={toggle}
-              />
-            </>
-          ) : undefined
-        }
-      />
-      {typing && allowed ? (
-        <RequestComposer assistant={assistant} agent={agent} />
-      ) : (
-        <KeyboardAwareScrollView
-          keyboardShouldPersistTaps='handled'
-          contentContainerStyle={[
-            styles.body,
-            fullScreen && styles.center,
-            { paddingBottom: insets.bottom + (fullScreen ? 64 : 24) },
-          ]}
-        >
-          {access.isPending ? (
-            <ActivityIndicator color={colors.primary} />
-          ) : access.isError && !allowed ? (
-            <Button title='Retry access check' onPress={() => void access.refetch()} />
-          ) : !allowed ? (
-            <Text style={{ color: colors.foreground }}>Available to admins only.</Text>
-          ) : (
-            <>
-              <VoicePanel
-                level={level}
-                assistant={assistant}
-                mode={mode}
-                onToggle={() => playback()}
-              />
-              {showReview && (
-                <View
-                  pointerEvents={busy ? 'none' : 'auto'}
-                  importantForAccessibility={busy ? 'no-hide-descendants' : 'auto'}
-                >
-                  {plan?.kind === 'playlist_choice' && (
-                    <SettingsGroup
-                      card
-                      title={
-                        plan.request.action === 'queue'
-                          ? 'Add to queue'
-                          : plan.request.action === 'shuffle'
-                            ? 'Shuffle playlist'
-                            : 'Play playlist'
-                      }
-                    >
-                      {plan.matches.map((item, index) => (
+    <View style={styles.flex}>
+      <Animated.View
+        style={[
+          styles.flex,
+          { backgroundColor: colors.background, overflow: 'hidden' },
+          transition.surface,
+        ]}
+      >
+        {allowed && !typing && <VoiceAura listening={listening} />}
+        <StackHeader
+          onBack={close}
+          title={!allowed || typing ? 'Ask SyncVibe' : undefined}
+          leading={
+            voiceOnly ? (
+              <HeaderOrb label='Cancel and close assistant' icon='close' onPress={close} />
+            ) : undefined
+          }
+          right={
+            success || voiceOnly ? undefined : busy ? (
+              <HeaderOrb label='Cancel request' icon='close' onPress={assistant.cancel} />
+            ) : allowed ? (
+              <>
+                {privacy}
+                <HeaderOrb
+                  label={typing ? 'Voice mode' : 'Type a request'}
+                  icon={typing ? 'mic-outline' : 'keypad-outline'}
+                  onPress={toggle}
+                />
+              </>
+            ) : undefined
+          }
+        />
+        {typing && allowed ? (
+          <RequestComposer assistant={assistant} agent={agent} />
+        ) : (
+          <KeyboardAwareScrollView
+            keyboardShouldPersistTaps='handled'
+            contentContainerStyle={[
+              styles.body,
+              fullScreen && styles.center,
+              { paddingBottom: insets.bottom + (fullScreen ? 64 : 24) },
+            ]}
+          >
+            {access.isPending ? (
+              <ActivityIndicator color={colors.primary} />
+            ) : access.isError && !allowed ? (
+              <Button title='Retry access check' onPress={() => void access.refetch()} />
+            ) : !allowed ? (
+              <Text style={{ color: colors.foreground }}>Available to admins only.</Text>
+            ) : (
+              <>
+                <VoicePanel
+                  level={level}
+                  transition={transition}
+                  assistant={assistant}
+                  mode={mode}
+                  onToggle={() => playback()}
+                />
+                {showReview && (
+                  <Animated.View
+                    entering={FadeIn.duration(180)}
+                    layout={LinearTransition.duration(200)}
+                    pointerEvents={busy ? 'none' : 'auto'}
+                    importantForAccessibility={busy ? 'no-hide-descendants' : 'auto'}
+                  >
+                    {plan?.kind === 'playlist_choice' && (
+                      <SettingsGroup
+                        card
+                        title={
+                          plan.request.action === 'queue'
+                            ? 'Add to queue'
+                            : plan.request.action === 'shuffle'
+                              ? 'Shuffle playlist'
+                              : 'Play playlist'
+                        }
+                      >
+                        {plan.matches.map((item, index) => (
+                          <SettingsRow
+                            key={item.id}
+                            icon='music'
+                            label={index + 1 + '. ' + item.name}
+                            detail={[
+                              item.songCount + (item.songCount === 1 ? ' song' : ' songs'),
+                              item.previewSongs?.[0]?.name,
+                              new Date(item.createdat).toLocaleDateString(),
+                            ]
+                              .filter(Boolean)
+                              .join(' · ')}
+                            onPress={() => assistant.choosePlaylist(plan, item.id)}
+                          />
+                        ))}
+                      </SettingsGroup>
+                    )}
+                    {plan?.kind === 'change' && (
+                      <SettingsGroup title={plan.label} card>
                         <SettingsRow
-                          key={item.id}
-                          icon='music'
-                          label={index + 1 + '. ' + item.name}
-                          detail={[
-                            item.songCount + (item.songCount === 1 ? ' song' : ' songs'),
-                            item.previewSongs?.[0]?.name,
-                            new Date(item.createdat).toLocaleDateString(),
-                          ]
-                            .filter(Boolean)
-                            .join(' · ')}
-                          onPress={() => assistant.choosePlaylist(plan, item.id)}
+                          icon='check'
+                          label={plan.button}
+                          onPress={() => assistant.confirmChange(plan)}
                         />
-                      ))}
-                    </SettingsGroup>
-                  )}
-                  {plan?.kind === 'change' && (
-                    <SettingsGroup title={plan.label} card>
-                      <SettingsRow
-                        icon='check'
-                        label={plan.button}
-                        onPress={() => assistant.confirmChange(plan)}
+                        <SettingsRow icon='x' label='Cancel' onPress={assistant.cancel} />
+                      </SettingsGroup>
+                    )}
+                    {plan &&
+                      plan.kind !== 'change' &&
+                      plan.kind !== 'playlist_choice' &&
+                      plan.kind !== 'music' &&
+                      plan.kind !== 'draft' && <RoomPreview plan={plan} assistant={assistant} />}
+                    {plan?.kind === 'draft' && (
+                      <MessagePreview
+                        draft={plan}
+                        busy={busy}
+                        onSend={(person, draft) =>
+                          void run(async (active) => {
+                            assistant.setSending({
+                              recipient: person.name,
+                              body: draft.song?.name || draft.body,
+                            });
+                            await deliver(person, draft, active);
+                            if (active()) edit('');
+                          }, 'sending')
+                        }
                       />
-                      <SettingsRow icon='x' label='Cancel' onPress={assistant.cancel} />
-                    </SettingsGroup>
-                  )}
-                  {plan &&
-                    plan.kind !== 'change' &&
-                    plan.kind !== 'playlist_choice' &&
-                    plan.kind !== 'music' &&
-                    plan.kind !== 'draft' && <RoomPreview plan={plan} assistant={assistant} />}
-                  {plan?.kind === 'draft' && (
-                    <MessagePreview
-                      draft={plan}
-                      busy={busy}
-                      onSend={(person, draft) =>
-                        void run(async (active) => {
-                          await deliver(person, draft, active);
-                          if (active()) edit('');
-                        }, 'sending')
-                      }
-                    />
-                  )}
-                  {plan?.kind === 'music' && (
-                    <MusicPreview
-                      music={plan}
-                      busy={busy}
-                      onPlay={playback}
-                      onAsk={assistant.speak}
-                      onSave={(name, alsoPlay) =>
-                        void run(async (active) => {
-                          await save(name, plan.songs, active);
-                          if (!active()) return;
-                          edit('');
-                          assistant.rememberMusic(plan, alsoPlay, name);
-                          if (alsoPlay) {
-                            await playSelection(plan);
-                            assistant.complete('Saved ' + name);
-                          } else assistant.succeeded('Saved ' + name);
-                        }, 'saving')
-                      }
-                    />
-                  )}
-                </View>
-              )}
-            </>
-          )}
-        </KeyboardAwareScrollView>
+                    )}
+                    {plan?.kind === 'music' && (
+                      <MusicPreview
+                        music={plan}
+                        busy={busy}
+                        onPlay={playback}
+                        onAsk={assistant.speak}
+                        onSave={(name, alsoPlay) =>
+                          void run(async (active) => {
+                            await save(name, plan.songs, active);
+                            if (!active()) return;
+                            edit('');
+                            assistant.rememberMusic(plan, alsoPlay, name);
+                            if (alsoPlay) {
+                              await playSelection(plan);
+                              assistant.complete('Saved ' + name);
+                            } else assistant.succeeded('Saved ' + name, 'library');
+                          }, 'saving')
+                        }
+                      />
+                    )}
+                  </Animated.View>
+                )}
+              </>
+            )}
+          </KeyboardAwareScrollView>
+        )}
+      </Animated.View>
+      {success && (
+        <Animated.View
+          pointerEvents='none'
+          accessible={false}
+          importantForAccessibility='no-hide-descendants'
+          style={[{ position: 'absolute' }, transition.flying]}
+        >
+          <ResultIcon assistant={assistant} />
+        </Animated.View>
       )}
       <SwipeableModal
         isVisible={assistant.visible && allowed && info}

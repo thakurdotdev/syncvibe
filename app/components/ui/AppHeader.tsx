@@ -1,3 +1,5 @@
+import { voiceOrigin } from '@/lib/assistant/motion';
+import { measureRect } from '@/lib/playerMorph';
 import { HaloIcon } from '@/components/assistant/HaloIcon';
 import { useAssistantAccess } from '@/lib/assistant/access';
 import { discardVoiceRequest, requestVoice } from '@/lib/assistant/speech';
@@ -173,6 +175,7 @@ export const HeaderOrb = memo(function HeaderOrb({
 export function HeaderAsk({ hidden = false }: { hidden?: boolean }) {
   const access = useAssistantAccess();
   const userId = useUser().user?.userid;
+  const anchor = useRef<View>(null);
   const visible = !hidden && access.allowed && !!userId;
   useFocusEffect(
     useCallback(() => {
@@ -182,6 +185,7 @@ export function HeaderAsk({ hidden = false }: { hidden?: boolean }) {
   if (!visible || !userId) return null;
   function askByVoice() {
     if (!userId || !requestVoice(userId)) return;
+    void measureRect(anchor.current, 22).then((rect) => voiceOrigin.set(rect));
     try {
       router.push('/assistant');
     } catch (error) {
@@ -190,15 +194,23 @@ export function HeaderAsk({ hidden = false }: { hidden?: boolean }) {
     }
   }
   return (
-    <PressableScale
-      onPress={askByVoice}
-      scaleTo={BUTTON_PRESS_SCALE}
-      accessibilityRole='button'
-      accessibilityLabel='Ask SyncVibe by voice'
-      style={styles.orb}
+    <View
+      ref={anchor}
+      collapsable={false}
+      onLayout={() => {
+        void measureRect(anchor.current, 22).then((rect) => voiceOrigin.set(rect));
+      }}
     >
-      <HaloIcon />
-    </PressableScale>
+      <PressableScale
+        onPress={askByVoice}
+        scaleTo={BUTTON_PRESS_SCALE}
+        accessibilityRole='button'
+        accessibilityLabel='Ask SyncVibe by voice'
+        style={styles.orb}
+      >
+        <HaloIcon />
+      </PressableScale>
+    </View>
   );
 }
 

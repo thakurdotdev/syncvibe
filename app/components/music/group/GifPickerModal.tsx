@@ -40,6 +40,8 @@ const TAB_PLACEHOLDERS: Record<MediaType, string> = {
 export interface MediaSize {
   width: number;
   height: number;
+  preview?: string;
+  mp4?: string;
 }
 
 type OnSelect = (mediaUrl: string, size?: MediaSize) => void;
@@ -67,15 +69,38 @@ const MediaThumbnail = React.memo(
     const isSticker = type === 'stickers';
     const isClip = type === 'clips';
     const mediaUrl = item.gif || item.mp4 || item.preview;
-    const displayImage = item.gif || item.preview;
-    const size = useRef<MediaSize | undefined>(undefined);
+    const displayImage = item.preview || item.gif;
+    const [failed, setFailed] = useState(false);
+    const [attempt, retry] = useState(0);
+    const [loaded, setLoaded] = useState(false);
+    const size = useRef<MediaSize>({ width: 4, height: 3, preview: item.preview, mp4: item.mp4 });
     const onLoad = (e: ImageLoadEventData) => {
-      size.current = { width: e.source.width, height: e.source.height };
+      setLoaded(true);
+      size.current = {
+        preview: item.preview,
+        mp4: item.mp4,
+        width: e.source.width,
+        height: e.source.height,
+      };
     };
 
+    if (failed)
+      return (
+        <PressableScale
+          style={{ width: itemWidth, aspectRatio: 1 }}
+          onPress={() => {
+            retry((n) => n + 1);
+            setFailed(false);
+          }}
+        >
+          <Text style={{ color: colors.foreground }}>Retry</Text>
+        </PressableScale>
+      );
     if (isSticker) {
       return (
         <PressableScale
+          accessibilityRole='button'
+          accessibilityLabel={item.title || 'GIF'}
           onPress={() => onSelect(mediaUrl, size.current)}
           style={[
             thumbnailStyles.stickerCard,
@@ -87,6 +112,8 @@ const MediaThumbnail = React.memo(
           ]}
         >
           <CachedImage
+            key={attempt}
+            onError={() => setFailed(true)}
             source={{ uri: displayImage }}
             style={thumbnailStyles.stickerImage}
             contentFit='contain'
@@ -98,6 +125,8 @@ const MediaThumbnail = React.memo(
 
     return (
       <PressableScale
+        accessibilityRole='button'
+        accessibilityLabel={item.title || 'GIF'}
         onPress={() => onSelect(mediaUrl, size.current)}
         style={[
           thumbnailStyles.mediaCard,
@@ -109,12 +138,14 @@ const MediaThumbnail = React.memo(
         ]}
       >
         <CachedImage
+          key={attempt}
+          onError={() => setFailed(true)}
           source={{ uri: displayImage }}
           style={[thumbnailStyles.mediaImage, { width: itemWidth }]}
           onLoad={onLoad}
         />
 
-        {/* Subtle Clip Badge */}
+        {!loaded && <ActivityIndicator style={StyleSheet.absoluteFill} color={colors.foreground} />}
         {isClip && (
           <View style={thumbnailStyles.clipBadge}>
             <Feather name='video' size={9} color='#ffffff' />
@@ -183,6 +214,8 @@ export const GifPickerModal: React.FC<GifPickerModalProps> = ({ isOpen, onClose,
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
 
+  const pending = useRef<AbortController | null>(null);
+  const [failed, setFailed] = useState(false);
   const searchTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const screenWidth = Dimensions.get('window').width;
@@ -194,7 +227,13 @@ export const GifPickerModal: React.FC<GifPickerModalProps> = ({ isOpen, onClose,
   // Load items helper
   const loadMedia = useCallback(
     async (tab: MediaType, searchQuery: string, targetPage = 1, append = false) => {
+      pending.current?.abort();
+      const controller = new AbortController();
+      pending.current = controller;
+      const signal = controller.signal;
+      setFailed(false);
       if (targetPage === 1) {
+        setItems([]);
         setLoading(true);
       } else {
         setLoadingMore(true);
@@ -204,54 +243,41 @@ export const GifPickerModal: React.FC<GifPickerModalProps> = ({ isOpen, onClose,
         const cleanQuery = searchQuery.trim();
         let res;
         if (cleanQuery) {
-          res = await searchMedia({ query: cleanQuery, type: tab, page: targetPage });
+          res = await searchMedia({ query: cleanQuery, type: tab, page: targetPage, signal });
         } else {
-          res = await fetchTrendingMedia({ type: tab, page: targetPage });
+          res = await fetchTrendingMedia({ type: tab, page: targetPage, signal });
         }
 
+        if (signal.aborted) return;
         const newItems = res.data || [];
         setItems((prev) => (append ? [...prev, ...newItems] : newItems));
         setHasMore(newItems.length > 0);
         setPage(targetPage);
-      } catch (error) {
-        console.error('Failed to load media in modal:', error);
+      } catch {
+        if (!signal.aborted) setFailed(true);
       } finally {
-        setLoading(false);
-        setLoadingMore(false);
+        if (!signal.aborted) {
+          setLoading(false);
+          setLoadingMore(false);
+        }
       }
     },
     []
   );
-
-  // Initial load when modal opens
   useEffect(() => {
     if (!isOpen) return;
-    let cancelled = false;
-
-    fetchTrendingMedia({ type: 'gifs', page: 1 })
-      .then((res) => {
-        if (!cancelled) {
-          setItems(res.data || []);
-          setHasMore((res.data || []).length > 0);
-          setLoading(false);
-        }
-      })
-      .catch((err) => {
-        if (!cancelled) {
-          console.error('Failed to load initial media in modal:', err);
-          setLoading(false);
-        }
-      });
-
+    const timer = setTimeout(() => loadMedia('gifs', ''), 0);
     return () => {
-      cancelled = true;
+      clearTimeout(timer);
+      if (searchTimeout.current) clearTimeout(searchTimeout.current);
+      pending.current?.abort();
     };
-  }, [isOpen]);
-
+  }, [isOpen, loadMedia]);
   // Tab switch handler
   const handleTabChange = useCallback(
     (newTab: MediaType) => {
       if (newTab === activeTab) return;
+      if (searchTimeout.current) clearTimeout(searchTimeout.current);
       setActiveTab(newTab);
       setPage(1);
       setHasMore(true);
@@ -263,6 +289,8 @@ export const GifPickerModal: React.FC<GifPickerModalProps> = ({ isOpen, onClose,
   // Search input change handler
   const handleSearch = useCallback(
     (text: string) => {
+      pending.current?.abort();
+      setLoading(true);
       setQuery(text);
       if (searchTimeout.current) clearTimeout(searchTimeout.current);
 
@@ -277,6 +305,7 @@ export const GifPickerModal: React.FC<GifPickerModalProps> = ({ isOpen, onClose,
 
   // Clear search
   const handleClearSearch = useCallback(() => {
+    if (searchTimeout.current) clearTimeout(searchTimeout.current);
     setQuery('');
     setPage(1);
     setHasMore(true);
@@ -285,15 +314,16 @@ export const GifPickerModal: React.FC<GifPickerModalProps> = ({ isOpen, onClose,
 
   // Load next page (infinite scroll)
   const handleLoadMore = useCallback(() => {
-    if (loading || loadingMore || !hasMore) return;
+    if (failed || loading || loadingMore || !hasMore) return;
     loadMedia(activeTab, query, page + 1, true);
-  }, [loading, loadingMore, hasMore, activeTab, query, page, loadMedia]);
+  }, [failed, loading, loadingMore, hasMore, activeTab, query, page, loadMedia]);
 
   // Item select handler
   const handleSelect = useCallback(
     (mediaUrl: string, size?: MediaSize) => {
       onSelect(mediaUrl, size);
       onClose();
+      if (searchTimeout.current) clearTimeout(searchTimeout.current);
       setQuery('');
     },
     [onSelect, onClose]
@@ -375,11 +405,20 @@ export const GifPickerModal: React.FC<GifPickerModalProps> = ({ isOpen, onClose,
         </View>
 
         {/* Media Grid with Infinite Scroll */}
+        {failed && (
+          <PressableScale
+            accessibilityRole='button'
+            onPress={() => loadMedia(activeTab, query, items.length ? page + 1 : 1, !!items.length)}
+            style={{ minHeight: 44, alignItems: 'center', justifyContent: 'center' }}
+          >
+            <Text style={{ color: colors.foreground }}>Couldn’t load media · Retry</Text>
+          </PressableScale>
+        )}
         {loading && items.length === 0 ? (
           <View style={styles.centered}>
             <ActivityIndicator size='small' color={colors.primary} />
           </View>
-        ) : items.length === 0 ? (
+        ) : failed && !items.length ? null : items.length === 0 ? (
           <View style={styles.centered}>
             <Feather name='image' size={28} color={colors.mutedForeground + '30'} />
             <Text style={[styles.emptyText, { color: colors.mutedForeground + '60' }]}>
@@ -396,6 +435,9 @@ export const GifPickerModal: React.FC<GifPickerModalProps> = ({ isOpen, onClose,
         ) : (
           <SheetFlatList
             key={`grid-${numColumns}`}
+            initialNumToRender={4}
+            windowSize={3}
+            maxToRenderPerBatch={4}
             data={items}
             renderItem={renderItem}
             keyExtractor={keyExtractor}

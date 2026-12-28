@@ -23,6 +23,7 @@ import {
   parseClientId,
   parseEmoji,
   parseGif,
+  parseSound,
   parseId,
   parseOptionalId,
   parsePageSize,
@@ -215,7 +216,8 @@ export const sendMessage = async (
   // A GIF or a song is a message of its own: no text and no file with it.
   const sharing = input.song != null;
   const gif = sharing || input.gif == null ? null : parseGif(input.gif);
-  const alone = sharing || Boolean(gif);
+  const sound = !sharing && !gif && input.sound != null ? parseSound(input.sound) : undefined;
+  const alone = sharing || Boolean(gif || sound);
   const typed = alone ? null : parseBody(input.body);
   // A file uploaded to the chat bucket; or, from app versions before that, a Cloudinary photo.
   const hasFile = !alone && input.attachmentId != null;
@@ -230,7 +232,7 @@ export const sendMessage = async (
     await requireNotBlocked(senderId, recipientId);
   }
   const song = sharing ? await sharedSong(input.song) : null;
-  const body = song ? songText(song) : typed;
+  const body = song ? songText(song) : sound ? '🔊 ' + sound.name : typed;
   const attachment: MessageAttachment | null = gif
     ? gif
     : hasFile
@@ -255,13 +257,13 @@ export const sendMessage = async (
       type,
       body,
       attachment,
-      meta: song ? { songId: song.songId } : null,
+      meta: song ? { songId: song.songId } : sound ? { sound } : null,
       replyToId,
     },
     members,
     read
   );
-  if (message.type === 'text') queueLinkPreview(message.id, senderId);
+  if (message.type === 'text' && !sound) queueLinkPreview(message.id, senderId);
   return message;
 };
 
@@ -341,7 +343,12 @@ export const forwardMessage = async (
       type: source.type,
       body: source.body,
       attachment,
-      meta: { forwarded: true, ...(songId ? { songId } : {}), ...(link ? { link } : {}) },
+      meta: {
+        forwarded: true,
+        ...(sourceMeta?.sound ? { sound: sourceMeta.sound } : {}),
+        ...(songId ? { songId } : {}),
+        ...(link ? { link } : {}),
+      },
       replyToId: null,
     },
     members,
@@ -637,6 +644,7 @@ export const editMessage = async (
   if (
     message.senderId !== userId ||
     forwarded ||
+    (message.meta as ContentMeta | null)?.sound ||
     !['text', 'image', 'file'].includes(message.type)
   ) {
     throw new ChatError('FORBIDDEN', "You can't edit this message");

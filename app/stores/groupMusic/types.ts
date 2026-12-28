@@ -127,6 +127,8 @@ export interface Message {
   message: string;
   messageType?: 'text' | 'gif' | 'sound' | 'activity';
   gifUrl?: string;
+  gifPreview?: string;
+  gifMp4?: string;
   soundUrl?: string;
   soundName?: string;
   soundId?: string;

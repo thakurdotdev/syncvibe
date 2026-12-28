@@ -26,6 +26,9 @@ export interface StoredFile {
 
 /** A photo sent before files moved to R2 (a public Cloudinary address), or a GIF from Klipy. */
 export interface LegacyPhoto {
+  preview?: string;
+  mp4?: string;
+
   url: string;
   width?: number;
   height?: number;
@@ -54,6 +57,8 @@ export interface LinkMeta {
  * a preview of the first link in its text.
  */
 export interface ContentMeta {
+  sound?: { name: string; url: string };
+
   songId?: string;
   forwarded?: boolean;
   link?: LinkMeta;

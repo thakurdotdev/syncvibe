@@ -5,6 +5,7 @@ import ChatInput, { inputBottomPadding } from '@/components/chat/ChatInput';
 import DateBubble from '@/components/chat/DateBubble';
 import MessageBubble from '@/components/chat/MessageBubble';
 import MessageHeader from '@/components/chat/MessageHeader';
+import { SoundPickerModal } from '@/components/music/group/SoundPickerModal';
 import ChatSearchSheet from '@/components/chat/ChatSearchSheet';
 import SendToChatSheet from '@/components/chat/SendToChatSheet';
 import SongPickerSheet from '@/components/chat/SongPickerSheet';
@@ -83,7 +84,7 @@ import {
   type NativeSyntheticEvent,
 } from 'react-native';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
-import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
+import Animated, { FadeIn, FadeOut, useReducedMotion } from 'react-native-reanimated';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 const QUICK_REACTIONS = ['❤️', '😂', '🔥', '👍', '😮', '😢'];
@@ -177,8 +178,10 @@ const ChatWithUser = () => {
   // One sheet whose contents change. Opening a second sheet while the first closes doesn't work:
   // the first one reports "closed" when its animation ends, which shut the one that replaced it.
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [soundsOpen, setSoundsOpen] = useState(false);
   const [gifsOpen, setGifsOpen] = useState(false);
   const [forwarding, setForwarding] = useState<ChatMessage | null>(null);
+  const [match, setMatch] = useState<{ id: number; term: string } | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [songsOpen, setSongsOpen] = useState(false);
   const [sheetView, setSheetView] = useState<'options' | 'confirm-delete' | 'info' | 'attach'>(
@@ -417,6 +420,7 @@ const ChatWithUser = () => {
   // Going to a message: older pages load until it's there, then the list scrolls to it.
   const [highlightId, setHighlightId] = useState<number | null>(null);
   const scrollTarget = useRef<{ index: number; viewPosition: number } | null>(null);
+  const reducedMotion = useReducedMotion();
   const scrollToRow = useCallback((index: number, viewPosition: number, animated = true) => {
     scrollTarget.current = { index, viewPosition };
     listRef.current?.scrollToIndex({ index, viewPosition, animated });
@@ -428,11 +432,11 @@ const ChatWithUser = () => {
       setTimeout(() => {
         const target = scrollTarget.current;
         if (target?.index === index) {
-          listRef.current?.scrollToIndex({ ...target, animated: true });
+          listRef.current?.scrollToIndex({ ...target, animated: !reducedMotion });
         }
       }, 120);
     },
-    []
+    [reducedMotion]
   );
 
   // What the list shows, for code that runs after it is drawn.
@@ -440,24 +444,33 @@ const ChatWithUser = () => {
   useEffect(() => {
     rowsRef.current = rows;
   }, [rows]);
+
+  const jumpAbort = useRef<AbortController | null>(null);
+  useEffect(() => () => jumpAbort.current?.abort(), [activeId]);
   const jumpTo = useCallback(
     async (messageId: number) => {
       if (!activeId) return;
-      if (!(await loadUntil(activeId, messageId))) {
+      jumpAbort.current?.abort();
+      const controller = new AbortController();
+      jumpAbort.current = controller;
+      const found = await loadUntil(activeId, messageId, controller.signal);
+      if (controller.signal.aborted) return;
+      if (!found) {
         toast("That message isn't in this chat anymore");
         return;
       }
       // The rows for what just loaded are drawn on the next frame.
       requestAnimationFrame(() => {
+        if (controller.signal.aborted) return;
         const index = rowsRef.current.findIndex(
           (row) => row.type === 'message' && row.message.id === messageId
         );
         if (index === -1) return;
-        scrollToRow(index, 0.5);
+        scrollToRow(index, 0.5, !reducedMotion);
         setHighlightId(messageId);
       });
     },
-    [activeId, scrollToRow]
+    [activeId, scrollToRow, reducedMotion]
   );
   useEffect(() => {
     if (highlightId == null) return undefined;
@@ -830,6 +843,7 @@ const ChatWithUser = () => {
           onLongPress={handleLongPress}
           onReply={handleSwipeReply}
           onJump={jumpTo}
+          searchTerm={match && match.id === item.message.id ? match.term : undefined}
           highlighted={highlightId != null && item.message.id === highlightId}
           starred={item.message.id != null && Boolean(starredIds[item.message.id])}
           pinned={item.message.id != null && pinnedIds.has(item.message.id)}
@@ -847,6 +861,7 @@ const ChatWithUser = () => {
       handleLongPress,
       handleSwipeReply,
       jumpTo,
+      match,
       highlightId,
       starredIds,
       pinnedIds,
@@ -880,7 +895,9 @@ const ChatWithUser = () => {
   const selectedIsOwn = selected?.senderId === meId;
   // GIFs, songs, calls and forwarded messages have no text of their own to change.
   const selectedEditable =
-    !selected?.forwarded && ['text', 'image', 'file'].includes(selected?.type ?? '');
+    !selected?.sound &&
+    !selected?.forwarded &&
+    ['text', 'image', 'file'].includes(selected?.type ?? '');
   const selectedStarred = selected?.id != null && Boolean(starredIds[selected.id]);
   const selectedPinned = selected?.id != null && pins.some((m) => m.id === selected.id);
   const selectedOnServer = selected?.id != null;
@@ -910,12 +927,18 @@ const ChatWithUser = () => {
   }, [startBackTrace]);
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (searchOpen) {
+        setSearchOpen(false);
+        setMatch(null);
+        jumpAbort.current?.abort();
+        return true;
+      }
       startBackTrace();
       traceMark('system-back');
       return false;
     });
     return () => sub.remove();
-  }, [startBackTrace]);
+  }, [startBackTrace, searchOpen]);
   useEffect(() => () => traceMark('chat-unmount'), []);
 
   return (
@@ -923,24 +946,42 @@ const ChatWithUser = () => {
       style={[styles.container, { backgroundColor: colors.background }]}
       edges={['top']}
     >
-      <MessageHeader
-        onBack={goBack}
-        onOpenProfile={conversation ? handleOpenProfile : undefined}
-        onListenTogether={conversation && !conversation.blocked ? handleListenTogether : undefined}
-        onSearch={
-          conversation
-            ? () => {
-                Keyboard.dismiss();
-                setSearchOpen(true);
-              }
-            : undefined
-        }
-        user={conversation?.peer}
-        isOnline={isOnline}
-        isTyping={isTyping}
-        lastSeenAt={lastSeenAt}
-        listening={listening}
-      />
+      {searchOpen ? (
+        <ChatSearchSheet
+          conversationId={activeId}
+          onClose={() => {
+            setSearchOpen(false);
+            setMatch(null);
+            jumpAbort.current?.abort();
+          }}
+          onMatch={(term, id) => {
+            setMatch(id ? { term, id } : null);
+            jumpAbort.current?.abort();
+            if (id) void jumpTo(id);
+          }}
+        />
+      ) : (
+        <MessageHeader
+          onBack={goBack}
+          onOpenProfile={conversation ? handleOpenProfile : undefined}
+          onListenTogether={
+            conversation && !conversation.blocked ? handleListenTogether : undefined
+          }
+          onSearch={
+            conversation
+              ? () => {
+                  Keyboard.dismiss();
+                  setSearchOpen(true);
+                }
+              : undefined
+          }
+          user={conversation?.peer}
+          isOnline={isOnline}
+          isTyping={isTyping}
+          lastSeenAt={lastSeenAt}
+          listening={listening}
+        />
+      )}
       <PinnedBar pins={pins} meId={meId} onJump={jumpTo} />
 
       {/*
@@ -1086,18 +1127,6 @@ const ChatWithUser = () => {
             />
           )}
 
-          <ChatSearchSheet
-            isVisible={searchOpen}
-            onClose={() => setSearchOpen(false)}
-            conversationId={activeId}
-            meId={meId}
-            peerName={peerName}
-            onPick={(message) => {
-              setSearchOpen(false);
-              if (message.id != null) void jumpTo(message.id);
-            }}
-          />
-
           <SendToChatSheet
             isVisible={forwarding != null}
             onClose={() => setForwarding(null)}
@@ -1113,6 +1142,18 @@ const ChatWithUser = () => {
             onPick={handleSendSong}
           />
 
+          {soundsOpen && (
+            <SoundPickerModal
+              isOpen
+              onClose={() => setSoundsOpen(false)}
+              onSelectSound={(sound) => {
+                if (!activeId) return;
+                sendMessage(activeId, { body: '🔊 ' + sound.name, sound, replyTo });
+                setReplyTo(null);
+                jumpToLatest();
+              }}
+            />
+          )}
           {gifsOpen ? (
             <GifPickerModal isOpen onClose={() => setGifsOpen(false)} onSelect={handleSendGif} />
           ) : null}
@@ -1144,6 +1185,14 @@ const ChatWithUser = () => {
                   onPress={handlePickMedia}
                 />
                 <OptionItem icon='document-outline' text='Files' onPress={handlePickDocuments} />
+                <OptionItem
+                  icon='volume-high-outline'
+                  text='Sounds'
+                  onPress={() => {
+                    closeSheet();
+                    setTimeout(() => setSoundsOpen(true), SHEET_CLOSE_MS);
+                  }}
+                />
                 <OptionItem icon='musical-notes-outline' text='Song' onPress={handlePickSong} />
                 <Text style={[styles.sheetNote, { color: colors.mutedForeground }]}>
                   Photos up to 25 MB, videos and archives up to 100 MB, documents and audio up to 50

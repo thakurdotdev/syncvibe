@@ -1,3 +1,4 @@
+import ChatGif from './ChatGif';
 /* oxlint-disable jsx-a11y/media-has-caption -- people's own clips and videos come without captions */
 import {
   Download,
@@ -185,17 +186,17 @@ const GifTile = ({ message, rounded }) => {
       className={cn('overflow-hidden bg-foreground/[0.06]', rounded)}
       style={{
         width: GIF_WIDTH,
-        aspectRatio: width && height ? Math.max(0.6, width / height) : undefined,
+        maxWidth: '100%',
+        aspectRatio: width && height ? Math.max(0.6, width / height) : 4 / 3,
       }}
     >
-      <img
-        src={url}
-        alt='GIF'
-        loading='lazy'
-        decoding='async'
-        referrerPolicy='no-referrer'
-        className='block h-full w-full object-cover'
-      />
+      <ChatGif
+        key={url}
+        url={url}
+        preview={message.attachment.preview}
+        mp4={message.attachment.mp4}
+        className='absolute inset-0 h-full w-full object-contain'
+      />{' '}
     </div>
   );
 };

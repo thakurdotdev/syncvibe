@@ -1,7 +1,7 @@
 import PressableScale from '@/components/ui/PressableScale';
-import React, { memo, useState, useEffect, useCallback, useMemo } from 'react';
+import React, { memo, useRef, useState, useEffect, useCallback, useMemo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import Feather from '@expo/vector-icons/Feather';
+
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useTheme } from '@/context/ThemeContext';
 import { Message } from '@/stores/groupMusic/types';
@@ -25,14 +25,18 @@ const generateWaveform = (str = ''): number[] => {
 };
 
 interface SoundMessageRowProps {
-  msg: Message;
+  title?: React.ReactNode;
+  msg: Partial<Pick<Message, 'soundUrl' | 'soundName' | 'message' | 'soundId'>>;
   isOwn: boolean;
 }
 
-export const SoundMessageRow: React.FC<SoundMessageRowProps> = memo(({ msg, isOwn }) => {
+export const SoundMessageRow: React.FC<SoundMessageRowProps> = memo(({ msg, isOwn, title }) => {
   const { colors } = useTheme();
   const [isPlaying, setIsPlaying] = useState(false);
 
+  const stop = useRef<(() => void) | undefined>(undefined);
+  const offset = useRef(0);
+  const [progress, setProgress] = useState(0);
   const soundUrl = msg.soundUrl || msg.message;
   const soundName = msg.soundName || msg.message || 'Sound Effect';
   const soundId = msg.soundId || soundName;
@@ -43,32 +47,34 @@ export const SoundMessageRow: React.FC<SoundMessageRowProps> = memo(({ msg, isOw
     if (!soundUrl) return;
 
     if (isPlaying) {
-      soundEffectsManager.stopPreview();
+      stop.current?.();
       setIsPlaying(false);
       return;
     }
 
     setIsPlaying(true);
-    soundEffectsManager.playPreview(
+    stop.current = soundEffectsManager.playPreview(
       soundUrl,
       () => setIsPlaying(false),
-      () => setIsPlaying(false)
+      () => setIsPlaying(false),
+      (t, d) => {
+        offset.current = t;
+        setProgress(d ? t / d : 0);
+      },
+      offset.current
     );
   }, [isPlaying, soundUrl]);
 
-  useEffect(() => {
-    return () => {
-      if (isPlaying) {
-        soundEffectsManager.stopPreview();
-      }
-    };
-  }, [isPlaying]);
+  useEffect(() => () => stop.current?.(), [soundUrl]);
 
   return (
     <View style={styles.container}>
       {/* Play/Pause Button */}
       <PressableScale
         onPress={handleTogglePlay}
+        accessibilityRole='button'
+        accessibilityLabel={(isPlaying ? 'Pause ' : 'Play ') + soundName}
+        accessibilityValue={{ min: 0, max: 100, now: Math.round(progress * 100) }}
         style={[
           styles.playBtn,
           {
@@ -93,7 +99,7 @@ export const SoundMessageRow: React.FC<SoundMessageRowProps> = memo(({ msg, isOw
           ]}
           numberOfLines={1}
         >
-          {soundName}
+          {title ?? soundName}
         </Text>
 
         {/* Waveform Bars */}
@@ -105,13 +111,14 @@ export const SoundMessageRow: React.FC<SoundMessageRowProps> = memo(({ msg, isOw
                 styles.bar,
                 {
                   height,
-                  backgroundColor: isPlaying
-                    ? isOwn
-                      ? colors.primaryForeground
-                      : colors.primary
-                    : isOwn
-                      ? colors.primaryForeground + '50'
-                      : colors.foreground + '35',
+                  backgroundColor:
+                    i / waveformBars.length < progress
+                      ? isOwn
+                        ? colors.primaryForeground
+                        : colors.primary
+                      : isOwn
+                        ? colors.primaryForeground + '50'
+                        : colors.foreground + '35',
                 },
               ]}
             />
@@ -127,16 +134,17 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     width: 200,
+    maxWidth: '100%',
     paddingVertical: 2,
     gap: 10,
   },
   playBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#000',
+    maxWidth: '100%',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.15,
     shadowRadius: 3,
@@ -159,7 +167,8 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   bar: {
-    width: 2.5,
+    flex: 1,
+    maxWidth: 3,
     borderRadius: 2,
   },
 });

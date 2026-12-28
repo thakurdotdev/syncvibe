@@ -25,7 +25,8 @@ export const usePickerPosition = (
 
     const update = () => {
       const rect = anchor.getBoundingClientRect();
-      const viewportWidth = window.innerWidth;
+      const viewport = window.visualViewport;
+      const viewportWidth = viewport?.width ?? window.innerWidth;
       const availableWidth = viewportWidth - VIEWPORT_MARGIN * 2;
 
       const width = Math.min(availableWidth, maxWidth, Math.max(rect.width, minWidth));
@@ -36,14 +37,16 @@ export const usePickerPosition = (
         viewportWidth - width - VIEWPORT_MARGIN
       );
 
-      const spaceAbove = rect.top - GAP_ABOVE_ANCHOR - VIEWPORT_MARGIN;
+      const top = viewport?.offsetTop ?? 0;
+      const anchorTop = Math.min(rect.top, top + (viewport?.height ?? window.innerHeight));
+      const spaceAbove = Math.max(0, anchorTop - top - GAP_ABOVE_ANCHOR - VIEWPORT_MARGIN);
       const height = Math.max(
         Math.min(preferredHeight, spaceAbove),
         Math.min(MIN_HEIGHT, spaceAbove)
       );
 
       setPosition({
-        bottom: window.innerHeight - rect.top + GAP_ABOVE_ANCHOR,
+        bottom: window.innerHeight - anchorTop + GAP_ABOVE_ANCHOR,
         left,
         width,
         height,
@@ -52,10 +55,14 @@ export const usePickerPosition = (
 
     update();
     window.addEventListener('resize', update);
+    window.visualViewport?.addEventListener('resize', update);
+    window.visualViewport?.addEventListener('scroll', update);
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update);
     observer?.observe(anchor);
     return () => {
       window.removeEventListener('resize', update);
+      window.visualViewport?.removeEventListener('resize', update);
+      window.visualViewport?.removeEventListener('scroll', update);
       observer?.disconnect();
     };
   }, [anchorRef, minWidth, maxWidth, preferredHeight]);

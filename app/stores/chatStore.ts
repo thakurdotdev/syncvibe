@@ -32,6 +32,8 @@ export interface Attachment {
   width?: number;
   height?: number;
   durationSec?: number;
+  preview?: string;
+  mp4?: string;
   url: string | null;
   downloadUrl?: string | null;
   expiresAt?: string | null;
@@ -73,6 +75,7 @@ export interface ChatMessage {
   link?: { url: string; title: string | null; description: string | null; siteName: string } | null;
   replyTo: ReplyPreview | null;
   reactions: Reaction[];
+  sound?: { name: string; url: string };
   editedAt: string | null;
   createdAt: string;
   /** Only on a message this device is sending. */
@@ -794,8 +797,9 @@ export const previewOf = (message: ChatMessage | null, meId: number | null): str
     if (outcome === 'rejected') return 'Declined call';
     return 'Video call';
   }
-  const text =
-    message.type === 'room' && message.room
+  const text = message.sound
+    ? '🔊 ' + message.sound.name
+    : message.type === 'room' && message.room
       ? `🎧 Listen together: ${message.room.name}`
       : message.body || (message.type === 'gif' ? 'GIF' : attachmentLabel(message.attachment));
   return message.senderId === meId ? `You: ${text}` : text;

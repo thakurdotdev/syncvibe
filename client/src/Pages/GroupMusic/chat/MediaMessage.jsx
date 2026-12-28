@@ -1,12 +1,10 @@
 import { cn } from '@/lib/utils';
 import { Eye, EyeOff } from 'lucide-react';
 import { memo, useState } from 'react';
-import { isVideoUrl } from './chatUtils';
-
-const MEDIA_STYLE = { maxHeight: 220, minHeight: 60 };
+import ChatGif from '@/components/Chat/ChatGif';
 
 /** GIF / clip / sticker message with a per-item blur toggle that follows the global preference. */
-const MediaMessage = ({ url, globalBlur }) => {
+const MediaMessage = ({ url, globalBlur, preview, mp4 }) => {
   const [blurred, setBlurred] = useState(globalBlur);
   const [previousGlobalBlur, setPreviousGlobalBlur] = useState(globalBlur);
 
@@ -17,31 +15,20 @@ const MediaMessage = ({ url, globalBlur }) => {
   }
 
   const mediaClassName = cn(
-    'block h-auto w-full rounded-xl bg-muted/30 transition-[filter] duration-300',
+    'absolute inset-0 h-full w-full object-contain rounded-xl bg-muted/30 transition-[filter] duration-300',
     blurred && 'blur-xl'
   );
 
   return (
-    <div className='group/media relative max-w-[240px] overflow-hidden rounded-xl'>
-      {isVideoUrl(url) ? (
-        <video
-          src={url}
-          autoPlay
-          loop
-          muted
-          playsInline
-          className={cn(mediaClassName, 'object-cover')}
-          style={MEDIA_STYLE}
-        />
-      ) : (
-        <img
-          src={url}
-          alt='Shared media'
-          loading='lazy'
-          className={cn(mediaClassName, 'object-contain')}
-          style={MEDIA_STYLE}
-        />
-      )}
+    <div className='group/media relative w-[220px] max-w-full aspect-[4/3] overflow-hidden rounded-xl'>
+      <ChatGif
+        key={url}
+        url={url}
+        hidden={blurred}
+        preview={preview}
+        mp4={mp4}
+        className={mediaClassName}
+      />
       <button
         type='button'
         onClick={() => setBlurred((value) => !value)}

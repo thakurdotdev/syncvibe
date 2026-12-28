@@ -1,3 +1,5 @@
+import { libraryOrigin, roomOrigin } from '@/lib/assistant/motion';
+import { measureRect } from '@/lib/playerMorph';
 import GlassSurface from '@/components/shell/GlassSurface';
 import PressableScale from '@/components/ui/PressableScale';
 import { useTheme } from '@/context/ThemeContext';
@@ -75,13 +77,19 @@ const TabButton = memo(function TabButton({
   badge = 0,
   onTabLayout,
 }: TabButtonProps) {
+  const target = useRef<View>(null);
   return (
     // Same width selected or not, so nothing re-lays-out when you switch: the bar's pill moves.
     <View
+      ref={target}
+      collapsable={false}
       style={styles.tab}
-      onLayout={(e: LayoutChangeEvent) =>
-        onTabLayout(name, e.nativeEvent.layout.x, e.nativeEvent.layout.width)
-      }
+      onLayout={(e: LayoutChangeEvent) => {
+        onTabLayout(name, e.nativeEvent.layout.x, e.nativeEvent.layout.width);
+        const origin =
+          name === 'playlist' ? libraryOrigin : name === 'group-music' ? roomOrigin : null;
+        if (origin) void measureRect(target.current, 20).then((rect) => origin.set(rect));
+      }}
     >
       <PressableScale
         onPress={onPress}

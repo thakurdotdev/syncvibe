@@ -1,3 +1,4 @@
+import SoundMessage from '@/Pages/GroupMusic/chat/SoundMessage';
 import { AlertCircle, Forward, Pin, Star } from 'lucide-react';
 import { memo, useRef } from 'react';
 import { replyLabel } from '@/lib/attachments';
@@ -67,6 +68,7 @@ const Reactions = ({ reactions, meId, isOwn, onToggle }) => {
 
 const MessageBubble = ({
   message,
+  searchTerm,
   isOwn,
   meId,
   peerName,
@@ -102,6 +104,20 @@ const MessageBubble = ({
     const mine = message.reactions.find((r) => r.userIds.includes(meId))?.emoji;
     if (mine !== HEART) actions.react(message, HEART);
   };
+  const highlight = (text) =>
+    !searchTerm
+      ? text
+      : text
+          .split(new RegExp('(' + searchTerm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')', 'iu'))
+          .map((piece, index) =>
+            index % 2 ? (
+              <mark key={index} className='rounded bg-current/20 font-bold text-inherit underline'>
+                {piece}
+              </mark>
+            ) : (
+              piece
+            )
+          );
   const attachment = message.attachment;
   // A shared song's text is only for app versions without the card.
   const song = message.type === 'song' && message.song ? message.song : null;
@@ -126,7 +142,9 @@ const MessageBubble = ({
           isOwn ? 'items-end' : 'items-start'
         )}
       >
-        <div className={cn('relative flex items-center gap-1', isOwn && 'flex-row-reverse')}>
+        <div
+          className={cn('relative flex max-w-full items-center gap-1', isOwn && 'flex-row-reverse')}
+        >
           <div
             onPointerUp={(e) => e.pointerType === 'touch' && handleTouchTap()}
             className={cn(
@@ -183,24 +201,32 @@ const MessageBubble = ({
               </div>
             )}
 
-            {body && (
-              <div className='whitespace-pre-wrap text-sm wrap-anywhere'>
-                {splitLinks(body).map((part, i) =>
-                  part.url ? (
-                    <a
-                      key={i}
-                      href={part.url}
-                      target='_blank'
-                      rel='noopener noreferrer nofollow'
-                      className='underline underline-offset-2'
-                    >
-                      {part.text}
-                    </a>
-                  ) : (
-                    part.text
-                  )
-                )}
-              </div>
+            {message.sound ? (
+              <SoundMessage
+                title={highlight(message.sound.name)}
+                msg={{ soundName: message.sound.name, soundUrl: message.sound.url }}
+                isOwn={isOwn}
+              />
+            ) : (
+              body && (
+                <div className='whitespace-pre-wrap text-sm wrap-anywhere'>
+                  {splitLinks(body).map((part, i) =>
+                    part.url ? (
+                      <a
+                        key={i}
+                        href={part.url}
+                        target='_blank'
+                        rel='noopener noreferrer nofollow'
+                        className='underline underline-offset-2'
+                      >
+                        {highlight(part.text)}
+                      </a>
+                    ) : (
+                      highlight(part.text)
+                    )
+                  )}
+                </div>
+              )
             )}
             {message.link && (
               <a

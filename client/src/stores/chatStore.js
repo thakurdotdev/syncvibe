@@ -541,8 +541,9 @@ export const previewOf = (message, meId) => {
     if (outcome === 'rejected') return 'Declined call';
     return 'Video call';
   }
-  const text =
-    message.type === 'room' && message.room
+  const text = message.sound
+    ? '🔊 ' + message.sound.name
+    : message.type === 'room' && message.room
       ? `🎧 Listen together: ${message.room.name}`
       : message.body || (message.type === 'gif' ? 'GIF' : attachmentLabel(message.attachment));
   return message.senderId === meId ? `You: ${text}` : text;
