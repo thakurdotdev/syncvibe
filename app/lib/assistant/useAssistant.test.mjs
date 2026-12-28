@@ -28,7 +28,9 @@ async function clarify(confidence, missingFinal = false, control = false) {
         (update) => {
           if (
             typeof update === 'string' &&
-            (update.startsWith('Unexpected') || update.includes('Couldn’t confirm playback'))
+            (update.startsWith('The assistant is') ||
+              update.startsWith('Unexpected') ||
+              update.includes('Couldn’t confirm playback'))
           )
             errors.push(update);
         },
@@ -67,15 +69,19 @@ async function clarify(confidence, missingFinal = false, control = false) {
         assert.equal(action, 'pause');
         plays++;
       },
-      prepareAgent: async () =>
-        ++plans === 1 && !missingFinal
+      prepareAgent: async () => {
+        plans++;
+        if (missingFinal?.busy)
+          throw { response: { status: 503, headers: { 'retry-after': missingFinal.busy } } };
+        return plans === 1 && !missingFinal
           ? { kind: 'clarify', topic: 'music', play: true }
           : (missingFinal?.plan ?? {
               kind: 'music',
               filters: { artists: [], limit: 1 },
               songs: [{ id: '1', name: 'Here' }],
               preview: false,
-            }),
+            });
+      },
       playSelection: async () => {
         plays++;
       },
@@ -101,6 +107,7 @@ async function clarify(confidence, missingFinal = false, control = false) {
       __esModule: true,
       default: {
         isAxiosError: (error) => {
+          if (error.response) return true;
           errors.push(error.message);
           return false;
         },
@@ -124,7 +131,11 @@ async function clarify(confidence, missingFinal = false, control = false) {
   require('./conversation.ts').recentSelection.clear();
   assert.deepEqual(
     errors,
-    missingFinal?.review ? ['Check the text and tap send to continue.'] : []
+    missingFinal?.expectedError
+      ? [missingFinal.expectedError]
+      : missingFinal?.review
+        ? ['Check the text and tap send to continue.']
+        : []
   );
   assert.equal(plans, missingFinal ? 1 : control ? 0 : 2);
   assert.equal(acknowledgements, control === 'connected' ? 1 : 0);
@@ -175,4 +186,16 @@ it('plays a familiar low-confidence request without turning a preview or other s
   assert.equal(await request({ familiarSongId: '2' }), 0);
   assert.equal(await request({ familiarSongId: '1', preview: true }), 0);
   assert.equal(await request({}), 0);
+});
+
+it('shows only a validated retry interval and never repeats the command on a busy response', async () => {
+  for (const [busy, expectedError] of [
+    ['7', 'The assistant is busy. Try again in 7 seconds.'],
+    ['1', 'The assistant is busy. Try again in 1 second.'],
+    ['private response', 'The assistant is temporarily unavailable. Try again shortly.'],
+  ])
+    assert.equal(
+      await clarify(0.98, { text: 'play Dilruba', final: true, busy, expectedError }),
+      0
+    );
 });

@@ -91,13 +91,21 @@ import {
 } from './speech';
 
 // A backend or proxy error can contain the original input. Only display fixed messages.
-function requestError(status?: number, reason?: unknown) {
+function requestError(status?: number, reason?: unknown, retryAfter?: unknown) {
   if (status === 422 && reason === 'ambiguous_track')
     return 'Several recordings match. Say the title with the artist or full album name.';
   if (status === 422 && reason === 'no_matches')
     return 'I couldn’t identify a match. Try adding the artist or album.';
   if (status === 422 && reason === 'unsupported')
     return 'I couldn’t carry out that request. Try one supported action at a time.';
+  if (
+    (status === 503 || status === 429) &&
+    typeof retryAfter === 'string' &&
+    /^[1-9]\d{0,2}$/.test(retryAfter)
+  ) {
+    const seconds = Number(retryAfter);
+    return `The assistant is busy. Try again in ${seconds} ${seconds === 1 ? 'second' : 'seconds'}.`;
+  }
   if (status === 503) return 'The assistant is temporarily unavailable. Try again shortly.';
   switch (status) {
     case 403:
@@ -355,7 +363,11 @@ export function useAssistant(
       if (active())
         setError(
           axios.isAxiosError(e)
-            ? requestError(e.response?.status, e.response?.data?.reason)
+            ? requestError(
+                e.response?.status,
+                e.response?.data?.reason,
+                e.response?.headers?.['retry-after']
+              )
             : e instanceof Error
               ? e.message
               : 'Please try again.'
