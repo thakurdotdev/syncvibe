@@ -58,6 +58,8 @@ export default function ChatSearchHeader({
     change(text);
   }
   const next = (delta: number) => {
+    // A single match still needs a fresh jump after manual scrolling.
+    if (count === 1 && selected) return onMatch(query, selected.id);
     if (count) setPage((p) => (p + delta + count) % count);
   };
   const status = !active
@@ -118,8 +120,8 @@ export default function ChatSearchHeader({
           key={icon}
           disabled={i !== 2 && !count}
           accessibilityRole='button'
-          accessibilityLabel={['Previous match', 'Next match', 'Close search'][i]}
-          onPress={() => (i === 2 ? onClose() : next(i ? 1 : -1))}
+          accessibilityLabel={['Older match', 'Newer match', 'Close search'][i]}
+          onPress={() => (i === 2 ? onClose() : next(i ? -1 : 1))}
           style={{
             height: 44,
             width: 44,

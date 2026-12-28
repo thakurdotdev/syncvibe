@@ -69,7 +69,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import * as Clipboard from 'expo-clipboard';
 import { router, useFocusEffect } from 'expo-router';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   AppState,
@@ -419,20 +419,34 @@ const ChatWithUser = () => {
 
   // Going to a message: older pages load until it's there, then the list scrolls to it.
   const [highlightId, setHighlightId] = useState<number | null>(null);
-  const scrollTarget = useRef<{ index: number; viewPosition: number } | null>(null);
+  const scrollTarget = useRef<{
+    index: number;
+    viewPosition: number;
+    signal?: AbortSignal;
+    attempts: number;
+  } | null>(null);
   const reducedMotion = useReducedMotion();
-  const scrollToRow = useCallback((index: number, viewPosition: number, animated = true) => {
-    scrollTarget.current = { index, viewPosition };
-    listRef.current?.scrollToIndex({ index, viewPosition, animated });
-  }, []);
+  const scrollToRow = useCallback(
+    (index: number, viewPosition: number, animated = true, signal?: AbortSignal) => {
+      scrollTarget.current = { index, viewPosition, signal, attempts: 0 };
+      listRef.current?.scrollToIndex({ index, viewPosition, animated });
+    },
+    []
+  );
   // Rows further than what's drawn have no measured place yet: get near, then try again.
   const handleScrollToIndexFailed = useCallback(
     ({ index, averageItemLength }: { index: number; averageItemLength: number }) => {
+      const target = scrollTarget.current;
+      if (!target || target.index !== index || target.signal?.aborted || target.attempts++ >= 6)
+        return;
       listRef.current?.scrollToOffset({ offset: averageItemLength * index, animated: false });
       setTimeout(() => {
-        const target = scrollTarget.current;
-        if (target?.index === index) {
-          listRef.current?.scrollToIndex({ ...target, animated: !reducedMotion });
+        if (scrollTarget.current === target && !target.signal?.aborted) {
+          listRef.current?.scrollToIndex({
+            index,
+            viewPosition: target.viewPosition,
+            animated: !reducedMotion,
+          });
         }
       }, 120);
     },
@@ -441,12 +455,30 @@ const ChatWithUser = () => {
 
   // What the list shows, for code that runs after it is drawn.
   const rowsRef = useRef(rows);
-  useEffect(() => {
+  useLayoutEffect(() => {
     rowsRef.current = rows;
   }, [rows]);
 
   const jumpAbort = useRef<AbortController | null>(null);
   useEffect(() => () => jumpAbort.current?.abort(), [activeId]);
+  const pendingJump = useRef<{ messageId: number; signal: AbortSignal } | null>(null);
+  // History can finish loading before React commits the matching list rows.
+  const scrollWhenReady = useCallback(() => {
+    const target = pendingJump.current;
+    if (!target || target.signal.aborted) return;
+    const index = rowsRef.current.findIndex(
+      (row) => row.type === 'message' && row.message.id === target.messageId
+    );
+    if (index < 0 || !listRef.current) return;
+    pendingJump.current = null;
+    scrollToRow(index, 0.5, !reducedMotion, target.signal);
+    setHighlightId(target.messageId);
+  }, [reducedMotion, scrollToRow]);
+  useLayoutEffect(() => {
+    if (!pendingJump.current) return;
+    const frame = requestAnimationFrame(scrollWhenReady);
+    return () => cancelAnimationFrame(frame);
+  }, [rows, scrollWhenReady]);
   const jumpTo = useCallback(
     async (messageId: number) => {
       if (!activeId) return;
@@ -459,18 +491,10 @@ const ChatWithUser = () => {
         toast("That message isn't in this chat anymore");
         return;
       }
-      // The rows for what just loaded are drawn on the next frame.
-      requestAnimationFrame(() => {
-        if (controller.signal.aborted) return;
-        const index = rowsRef.current.findIndex(
-          (row) => row.type === 'message' && row.message.id === messageId
-        );
-        if (index === -1) return;
-        scrollToRow(index, 0.5, !reducedMotion);
-        setHighlightId(messageId);
-      });
+      pendingJump.current = { messageId, signal: controller.signal };
+      requestAnimationFrame(scrollWhenReady);
     },
-    [activeId, scrollToRow, reducedMotion]
+    [activeId, scrollWhenReady]
   );
   useEffect(() => {
     if (highlightId == null) return undefined;
@@ -876,6 +900,8 @@ const ChatWithUser = () => {
   }, []);
 
   const jumpToLatest = useCallback(() => {
+    jumpAbort.current?.abort();
+    scrollTarget.current = null;
     listRef.current?.scrollToOffset({ offset: 0, animated: true });
   }, []);
 
@@ -1043,6 +1069,10 @@ const ChatWithUser = () => {
                 // Tapping a bubble's photo or retry works with the keyboard up; dragging puts it away.
                 keyboardShouldPersistTaps='handled'
                 keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+                onScrollBeginDrag={() => {
+                  jumpAbort.current?.abort();
+                  scrollTarget.current = null;
+                }}
                 onScroll={handleListScroll}
                 scrollEventThrottle={100}
                 // The list is upside down, so its end is the oldest message.
