@@ -15,8 +15,8 @@
   },
   "devDependencies": {
     "@types/bun": "latest",
-    "oxfmt": "^0.65.0",
+    "oxfmt": "0.84.0",
     "oxlint": "^1.80.0"
   },
-  "packageManager": "pnpm@12.3.4"
+  "packageManager": "pnpm@12.31.0"
 }
