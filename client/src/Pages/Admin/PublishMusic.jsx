@@ -351,6 +351,58 @@ function OptionRow({ icon: Icon, title, value, open, onToggle, children }) {
   );
 }
 
+function LyricsMatch({ trackId, onUse }) {
+  const { data, isFetching, isError, refetch } = useQuery({
+    queryKey: ['music-upload', 'lyrics', trackId],
+    queryFn: async ({ signal }) =>
+      (
+        await axios.get(endpoint + '/lyrics', {
+          params: { q: trackId },
+          signal,
+          timeout: 45000,
+          withCredentials: true,
+        })
+      ).data.data,
+    retry: false,
+    staleTime: 300000,
+    refetchOnWindowFocus: false,
+  });
+  return (
+    <div aria-live='polite' className='rounded-xl bg-muted/50 p-3 text-sm'>
+      {isFetching ? (
+        <p className='flex items-center gap-2'>
+          <LoaderCircle className='size-4 motion-safe:animate-spin' />
+          Finding lyrics on LRCLIB…
+        </p>
+      ) : isError ? (
+        <p>
+          Lyrics lookup unavailable.{' '}
+          <button type='button' className='underline' onClick={() => refetch()}>
+            Try again
+          </button>
+        </p>
+      ) : !data?.text ? (
+        'No match on LRCLIB. You can still add your own lyrics.'
+      ) : (
+        <>
+          <div className='flex items-center justify-between gap-2'>
+            <p className='font-medium'>
+              {data.kind === 'synced' ? 'Synced' : 'Plain'} lyrics{' '}
+              <span className='block text-xs text-muted-foreground'>LRCLIB</span>
+            </p>
+            <Button type='button' size='sm' onClick={() => onUse(data.text)}>
+              Use lyrics
+            </Button>
+          </div>
+          <p className='mt-3 max-h-32 overflow-y-auto whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]'>
+            {data.text}
+          </p>
+        </>
+      )}
+    </div>
+  );
+}
+
 function Recording({ track, onReset }) {
   const [source, setSource] = useState('File');
   const [option, setOption] = useState(null);
@@ -727,6 +779,16 @@ function Recording({ track, onReset }) {
                 open={option === 'lyrics'}
                 onToggle={() => setOption(option === 'lyrics' ? null : 'lyrics')}
               >
+                {!lyrics.trim() && (
+                  <LyricsMatch
+                    trackId={track.id}
+                    onUse={(text) => {
+                      setLyrics(text);
+                      setLyricsError('');
+                      setAuthorized(false);
+                    }}
+                  />
+                )}
                 <p className='text-sm text-muted-foreground'>
                   Paste text or load a UTF-8 file up to 64 KB. For synced lyrics, time at least four
                   lines like [00:12.50] First line.
