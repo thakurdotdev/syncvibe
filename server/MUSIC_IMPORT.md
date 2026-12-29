@@ -4,9 +4,13 @@ The web Library shows Add music to accounts with `music.manage`. Audius links st
 
 ## Optional lyrics
 
-When publishing a new recording, open Add lyrics to paste text or load a UTF-8 .txt or .lrc file up to 64 KiB. Use at least four timed lines for synced playback. Leave the field empty for automatic lookup. Only include lyrics you have permission to share.
+When publishing a new recording, open Lyrics to check LRCLIB, paste text or load a UTF-8 .txt or .lrc file up to 64 KiB. Use at least four timed lines for synced playback. Leave the field empty for automatic lookup. Only include lyrics you have permission to share.
 
 The final publish request accepts an optional `lyrics` string for both MP3s and Audius streams. The API saves the recording and its lyrics in one database transaction. Admin lyrics appear as SyncVibe and are exempt from automatic refresh.
+
+Music admins can also open a song’s full lyrics on the web and choose Edit lyrics. Convert to Hinglish sends non-Latin lines to the existing Groq assistant provider only on request. It preserves line timestamps, skips metadata and repeats each distinct line consistently. Review the draft before saving. Saving replaces the shared lyrics and updates lyric search. The original can be restored before saving.
+
+Conversion uses `GROQ_API_KEY`. Each admin can request 12 conversions per hour per server process. A request accepts up to 200 distinct lines of 500 characters each, subject to the 64 KiB total limit. Word-level timestamps are unsupported.
 
 ## YouTube fallback
 

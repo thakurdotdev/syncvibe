@@ -9,7 +9,7 @@ import { randomUUID, createHash } from 'node:crypto';
 import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { audiusMatches, searchTitle, type AudiusTrack } from './audius.logic';
 import { Op } from 'sequelize';
-import { findLyricsFor } from './lyrics.service';
+import { findLyricsFor, toResult } from './lyrics.service';
 import { parseLrc } from './lyrics.logic';
 import sequelize from '@/utils/sequelize';
 import { Song, SongLyrics } from '@/models/index';
@@ -157,20 +157,40 @@ export async function publishStaged(
   }
 }
 
+function lyricsText(lines: SongLyrics['lines'], plainText: string | null) {
+  return (
+    lines
+      ?.map(({ t, text }) => {
+        const minutes = String(Math.floor(t / 60000)).padStart(2, '0');
+        const seconds = ((t % 60000) / 1000).toFixed(3).padStart(6, '0');
+        return '[' + minutes + ':' + seconds + '] ' + text;
+      })
+      .join('\n') ?? plainText
+  );
+}
+
+export async function updatePublishedLyrics(songId: string, original: string, value: unknown) {
+  const parsed = parseUploadLyrics(value);
+  if (!parsed) throw new UploadError('Enter lyrics before saving.');
+  return sequelize.transaction(async (transaction) => {
+    const row = await SongLyrics.findByPk(songId, { transaction, lock: transaction.LOCK.UPDATE });
+    if (!row || row.kind === 'none' || lyricsText(row.lines, row.plainText) !== original)
+      return null;
+    await row.update(
+      { ...parsed, source: 'SyncVibe', sourceRef: null, fetchedAt: new Date() },
+      { transaction }
+    );
+    return toResult(row);
+  });
+}
+
 export async function findUploadLyrics(trackId: string) {
   const track = await recording(trackId);
   // iTunes IDs cannot be used for Saavn's song-specific fallback.
   const data = uploadData(track, null, trackInfo(track).duration, '');
   const match = await findLyricsFor(null, data, new Set());
   if (match.kind === 'none') return null;
-  const text =
-    match.lines
-      ?.map(({ t, text }) => {
-        const minutes = String(Math.floor(t / 60000)).padStart(2, '0');
-        const seconds = ((t % 60000) / 1000).toFixed(3).padStart(6, '0');
-        return '[' + minutes + ':' + seconds + '] ' + text;
-      })
-      .join('\n') ?? match.plainText;
+  const text = lyricsText(match.lines, match.plainText);
   const roman = text && hinglish(text);
   return { kind: match.kind, text, ...(roman && roman !== text ? { hinglish: roman } : {}) };
 }

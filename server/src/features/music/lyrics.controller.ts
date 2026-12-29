@@ -14,11 +14,8 @@ export const getSongLyrics = async (req: Request, res: Response): Promise<void> 
   }
   try {
     const data = await getLyrics(songId);
-    // Lyrics rarely change; let the browser keep them for a while.
-    res.set(
-      'Cache-Control',
-      data.kind === 'none' ? 'private, max-age=3600' : 'private, max-age=86400'
-    );
+    // Revalidate on reload so an admin can resolve a conflicting edit.
+    res.set('Cache-Control', 'private, no-cache');
     res.json({ success: true, data });
   } catch (error) {
     console.error('Error in getSongLyrics:', error);

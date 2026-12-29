@@ -1,3 +1,4 @@
+import sequelize from '@/utils/sequelize';
 import { hinglish } from './hinglish.logic';
 import { Song, SongLyrics } from '@/models/index';
 import type { LyricLine } from '@/models/music/song-lyrics.model';
@@ -41,7 +42,7 @@ export type LyricsResult =
 
 type Stored = Pick<SongLyrics, 'kind' | 'lines' | 'plainText' | 'source'>;
 
-const toResult = (row: Stored): LyricsResult => {
+export const toResult = (row: Stored): LyricsResult => {
   if (row.kind === 'synced' && row.lines?.length) {
     const alternate = row.lines.some((line) => /[क-ह]/u.test(line.text))
       ? { hinglish: row.lines.map((line) => ({ ...line, text: hinglish(line.text) })) }
@@ -182,7 +183,7 @@ export const findLyricsFor = async (
 
   // If LRCLIB is down this throws, so "none" isn't remembered for a song that may have lyrics.
   const preferRoman =
-    songId === null || facts.language?.toLowerCase() === 'hindi' || songId.startsWith('upload-');
+    songId !== null && (facts.language?.toLowerCase() === 'hindi' || songId.startsWith('upload-'));
   const candidates = await lrclibCandidates(facts, rejected, preferRoman);
   let entry = pickEntry(facts, candidates, rejected);
   // Urdu often omits short vowels. Prefer an independently matched recording we can romanize.
@@ -240,13 +241,19 @@ const resolve = (songId: string, rejected: Set<string>): Promise<LyricsResult> =
   if (pending) return pending;
   const job = (async () => {
     const found = await lookUp(songId, rejected);
-    await SongLyrics.upsert({
-      songId,
-      ...found,
-      rejectedRefs: [...rejected],
-      fetchedAt: new Date(),
+    return sequelize.transaction(async (transaction) => {
+      // A music admin can finish an edit while the network lookup is pending.
+      const current = await SongLyrics.findByPk(songId, {
+        transaction,
+        lock: transaction.LOCK.UPDATE,
+      });
+      if (current?.source === 'SyncVibe') return toResult(current);
+      await SongLyrics.upsert(
+        { songId, ...found, rejectedRefs: [...rejected], fetchedAt: new Date() },
+        { transaction }
+      );
+      return toResult(found);
     });
-    return toResult(found);
   })().finally(() => inFlight.delete(songId));
   inFlight.set(songId, job);
   return job;
@@ -272,7 +279,11 @@ export const reportWrongLyrics = async (songId: string): Promise<LyricsResult> =
   try {
     return await resolve(songId, rejected);
   } catch {
-    await row.update({ kind: 'none', lines: null, plainText: null, rejectedRefs: [...rejected] });
+    const [updated] = await SongLyrics.update(
+      { kind: 'none', lines: null, plainText: null, rejectedRefs: [...rejected] },
+      { where: { songId, sourceRef: row.sourceRef } }
+    );
+    if (!updated) return getLyrics(songId);
     return { kind: 'none' };
   }
 };
