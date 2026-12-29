@@ -1,6 +1,6 @@
 import { createRateLimiter } from '@/utils/rate-limiter';
 import { romanizeLyrics, ConversionInputError } from './services/romanize.service';
-import { maxMusicBytes, validMusicSize } from './services/upload.logic';
+import { isRecordingAlbum, maxMusicBytes, validMusicSize } from './services/upload.logic';
 import { searchYoutube, videoId, youtubeAudio, YoutubeError } from './services/youtube.service';
 import type { RequestHandler } from 'express';
 import { audiusId } from './services/audius.logic';
@@ -89,7 +89,7 @@ export const publishUpload: RequestHandler = async (req, res) => {
     [req.file, streamId, uploadId].filter((source) => source !== undefined).length !== 1 ||
     (streamId !== undefined && !audiusId(streamId)) ||
     !validId(trackId) ||
-    (albumId !== '' && !validId(albumId)) ||
+    (albumId !== '' && !validId(albumId) && !isRecordingAlbum(albumId)) ||
     (authorized !== 'true' && authorized !== true)
   ) {
     res.status(400).json({ message: 'Choose a recording and confirm permission to share it' });
@@ -116,14 +116,14 @@ export const publishUpload: RequestHandler = async (req, res) => {
 
 export const getAlbum: RequestHandler = async (req, res) => {
   const id = req.params.id;
-  if (!validId(id)) {
+  if (!validId(id) && !isRecordingAlbum(id)) {
     res.sendStatus(400);
     return;
   }
   try {
     res.json({ data: await fullAlbum(id) });
-  } catch {
-    res.sendStatus(502);
+  } catch (error) {
+    res.sendStatus(error instanceof UploadError ? 404 : 502);
   }
 };
 

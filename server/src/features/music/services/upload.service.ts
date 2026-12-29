@@ -15,6 +15,7 @@ import sequelize from '@/utils/sequelize';
 import { Song, SongLyrics } from '@/models/index';
 import {
   audioDuration,
+  isRecordingAlbum,
   maxMusicBytes,
   stagingKey,
   validMusicSize,
@@ -55,10 +56,13 @@ export async function findTracks(q: string) {
 
 export async function findAlbums(q: string) {
   const { data } = await read<{ data: { results: Album[] } }>(
-    provider + '/search/albums?limit=8&q=' + encodeURIComponent(q)
+    provider + '/search/albums?limit=10&q=' + encodeURIComponent(q)
   );
+  const exact = (album: Album) =>
+    Number(album.name.trim().toLowerCase() === q.trim().toLowerCase());
   return data.results
-    .slice(0, 8)
+    .sort((a, b) => exact(b) - exact(a))
+    .slice(0, 10)
     .map(({ id, name, language, year, image }) => ({ id, name, language, year, image }));
 }
 
@@ -74,13 +78,34 @@ async function albumById(id: string) {
 
 export async function fullAlbum(id: string) {
   const [album, rows] = await Promise.all([
-    albumById(id),
+    isRecordingAlbum(id) ? null : albumById(id),
     Song.findAll({
       where: { songId: { [Op.like]: 'upload-%' }, songData: { album_id: id } },
       attributes: ['songData'],
       order: [['id', 'ASC']],
     }),
   ]);
+  if (!album) {
+    // iTunes provides the release identity and art. Only published recordings are playable.
+    const songs = rows
+      .map((row) => row.songData)
+      .sort((a, b) => Number(a.trackNumber) - Number(b.trackNumber));
+    const first = songs[0];
+    if (!first) throw new UploadError('Album unavailable');
+    return {
+      id,
+      name: first.album,
+      type: 'album',
+      image: first.image,
+      year: first.year,
+      language: first.language,
+      artist_map: first.artist_map,
+      songs,
+      songcount: songs.length,
+      song_count: songs.length,
+      duration: songs.reduce((total, song) => total + Number(song.duration || 0), 0),
+    };
+  }
   if (!rows.length) return album;
   const songs = mergeAlbumSongs(
     album.songs,
@@ -251,10 +276,15 @@ export async function publishTrack(
     return existing.songData;
   if (existing) throw new UploadError('This recording is already published');
   const lyrics = parseUploadLyrics(rawLyrics);
-  const [track, album] = await Promise.all([
+  const [track, saavnAlbum] = await Promise.all([
     recording(trackId),
-    albumId ? albumById(albumId) : null,
+    albumId && !isRecordingAlbum(albumId) ? albumById(albumId) : null,
   ]);
+  const album = saavnAlbum ?? (albumId ? (trackInfo(track).release ?? null) : null);
+  if (albumId && String(album?.id) !== albumId)
+    throw new UploadError(
+      'This album does not match the selected recording. Choose the album again.'
+    );
   if ('audiusId' in source) {
     // Recheck eligibility at publication. Never persist a browser URL or a temporary CDN redirect.
     const { data } = await read<{ data: AudiusTrack }>(audius + source.audiusId);

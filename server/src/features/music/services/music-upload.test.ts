@@ -59,7 +59,11 @@ test('validates private uploads, saves lyrics with the song and handles a lost p
           kind: 'song',
           trackName: 'Test',
           artistName: 'Artist',
-          collectionName: 'Album',
+          collectionName: 'Bol (Original Motion Picture Soundtrack)',
+          collectionId: 1547267756,
+          trackNumber: 5,
+          releaseDate: '2011-01-01',
+          artworkUrl100: 'https://is1-ssl.mzstatic.com/image/thumb/example/100x100bb.jpg',
           trackTimeMillis: 3000,
         },
       ],
@@ -109,7 +113,23 @@ test('validates private uploads, saves lyrics with the song and handles a lost p
     row = { songId: songData.id, songData };
     return row;
   });
-  const song = await publishStaged(42, '123', '', next.uploadId, timed);
+  const { fullAlbum, publishTrack } = await import('./upload.service');
+  await assert.rejects(publishTrack('123', 'itunes-555', { audio }), /does not match/);
+  assert.equal(writes, 0);
+  const song = await publishStaged(42, '123', 'itunes-1547267756', next.uploadId, timed);
+  assert.equal(song.album_id, 'itunes-1547267756');
+  assert.equal(song.album, 'Bol');
+  t.mock.method(Song, 'findAll', async () => [
+    row,
+    { songData: { ...song, id: 'upload-222', trackNumber: 2 } },
+  ]);
+  const release = await fullAlbum('itunes-1547267756');
+  assert.equal(release.name, 'Bol');
+  assert.deepEqual(
+    release.songs.map((item) => ('id' in item ? item.id : null)),
+    ['upload-222', 'upload-123']
+  );
+  assert.equal(release.duration, 6);
   assert.equal(saved.songId, 'upload-123');
   assert.equal(saved.kind, 'synced');
   assert.equal(saved.source, 'SyncVibe');
