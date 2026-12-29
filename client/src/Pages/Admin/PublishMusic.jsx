@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import axios from 'axios';
 import {
   ArrowLeft,
+  Plus,
   Check,
   Music2,
   Search,
@@ -759,13 +760,41 @@ function Recording({ track, onReset }) {
                 onToggle={() => setOption(option === 'album' ? null : 'album')}
               >
                 <p className='text-sm text-muted-foreground'>
-                  Choose a release to use its cover and add this song to its track list.
+                  Choose a release to use its cover and link this song.
                 </p>
                 {album && (
                   <Button variant='outline' size='sm' onClick={() => setAlbum(null)}>
                     Unlink album
                   </Button>
                 )}
+                {track.release && album?.id !== track.release.id && (
+                  <button
+                    type='button'
+                    className='flex items-center w-full gap-3 p-3 text-left rounded-xl border hover:bg-muted'
+                    onClick={() => {
+                      setAlbum(track.release);
+                      setOption(null);
+                    }}
+                  >
+                    <img
+                      className='size-12 shrink-0 rounded-md'
+                      src={track.release.image[1].link}
+                      alt=''
+                    />
+                    <span className='min-w-0 flex-1 text-sm [overflow-wrap:anywhere]'>
+                      <span className='block text-xs text-muted-foreground'>
+                        From this recording
+                      </span>
+                      <strong className='block'>{track.release.name}</strong>
+                      <span className='text-xs text-muted-foreground'>
+                        iTunes{track.release.year ? ' · ' + track.release.year : ''} · Uploaded
+                        tracks only
+                      </span>
+                    </span>
+                    <Plus className='size-4 shrink-0' />
+                  </button>
+                )}
+                <p className='text-sm font-medium'>Search JioSaavn albums</p>
                 <Lookup
                   kind='albums'
                   initial={track.album}
