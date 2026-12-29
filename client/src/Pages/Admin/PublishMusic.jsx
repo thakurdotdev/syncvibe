@@ -1,3 +1,4 @@
+import { ConvertLyrics } from '@/components/Lyrics/LyricsEditor';
 import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -826,6 +827,16 @@ function Recording({ track, onReset }) {
                     setLyricsError('');
                   }}
                 />
+                <ConvertLyrics
+                  text={lyrics}
+                  setBusy={setBusy}
+                  onChange={(value) => {
+                    setLyrics(value);
+                    setLyricsError('');
+                    setAuthorized(false);
+                  }}
+                />
+                {busy === 'Converting lyrics…' && <output className='block text-sm'>{busy}</output>}
                 {lyricsError && (
                   <p role='alert' className='text-sm text-destructive'>
                     {lyricsError}
