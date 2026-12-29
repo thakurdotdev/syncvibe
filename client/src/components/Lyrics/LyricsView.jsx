@@ -91,7 +91,9 @@ const LyricsView = ({
 }) => {
   const { data, isPending, isError, refetch } = useLyrics(songId, active);
   const prefetch = usePrefetchLyrics();
-  const lines = data?.kind === 'synced' ? data.lines : null;
+  const [original, setOriginal] = useState(false);
+  const alternate = !original && data?.hinglish;
+  const lines = data?.kind === 'synced' ? alternate || data.lines : null;
   const [current, setCurrent] = useState(-1);
   const [linesFor, setLinesFor] = useState(songId);
   const scrollRef = useRef(null);
@@ -169,6 +171,15 @@ const LyricsView = ({
       )}
     >
       <div className='px-1 pt-6 pb-24'>
+        {data.hinglish && (
+          <button
+            type='button'
+            className='mb-3 rounded-full btn-surface px-3 py-2 text-sm'
+            onClick={() => setOriginal(!original)}
+          >
+            {original ? 'Show Hinglish' : 'Show original'}
+          </button>
+        )}
         {lines ? (
           <ol className='space-y-1'>
             {lines.map((line, index) => {
@@ -209,7 +220,7 @@ const LyricsView = ({
               size === 'large' ? 'text-lg leading-8' : 'text-[15px] leading-7'
             )}
           >
-            {data.text}
+            {alternate || data.text}
           </p>
         )}
         <Footer lyrics={data} songId={songId} />

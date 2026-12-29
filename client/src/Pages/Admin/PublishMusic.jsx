@@ -352,6 +352,7 @@ function OptionRow({ icon: Icon, title, value, open, onToggle, children }) {
 }
 
 function LyricsMatch({ trackId, onUse }) {
+  const [original, setOriginal] = useState(false);
   const { data, isFetching, isError, refetch } = useQuery({
     queryKey: ['music-upload', 'lyrics', trackId],
     queryFn: async ({ signal }) =>
@@ -367,6 +368,7 @@ function LyricsMatch({ trackId, onUse }) {
     staleTime: 300000,
     refetchOnWindowFocus: false,
   });
+  const preview = (!original && data?.hinglish) || data?.text;
   return (
     <div aria-live='polite' className='rounded-xl bg-muted/50 p-3 text-sm'>
       {isFetching ? (
@@ -390,12 +392,21 @@ function LyricsMatch({ trackId, onUse }) {
               {data.kind === 'synced' ? 'Synced' : 'Plain'} lyrics{' '}
               <span className='block text-xs text-muted-foreground'>LRCLIB</span>
             </p>
-            <Button type='button' size='sm' onClick={() => onUse(data.text)}>
+            <Button type='button' size='sm' onClick={() => onUse(preview)}>
               Use lyrics
             </Button>
           </div>
+          {data.hinglish && (
+            <button
+              type='button'
+              className='mt-2 text-xs underline'
+              onClick={() => setOriginal(!original)}
+            >
+              {original ? 'Show Hinglish' : 'Hinglish · Show original'}
+            </button>
+          )}
           <p className='mt-3 max-h-32 overflow-y-auto whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]'>
-            {data.text}
+            {preview}
           </p>
         </>
       )}
