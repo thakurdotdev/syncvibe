@@ -59,7 +59,7 @@ const Footer = ({ lyrics, songId }) => {
       <span>
         {lyrics.kind === 'plain' ? 'Not timed · ' : ''}Lyrics from {source}
       </span>
-      {user?.userid && (
+      {user?.userid && lyrics.source !== 'SyncVibe' && (
         <button
           type='button'
           onClick={() => report.mutate()}

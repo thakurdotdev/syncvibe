@@ -6,6 +6,7 @@ import { ArrowLeft, Check, Music2, Search, Upload } from 'lucide-react';
 import { useProfile } from '@/Context/Context';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { Textarea } from '@/components/ui/textarea';
 import { Input } from '@/components/ui/input';
 import { songKeys } from '@/api/music/songs';
 import { paths } from '@/lib/paths';
@@ -319,6 +320,25 @@ function Recording({ track, onReset }) {
   useEffect(() => () => pending.current?.abort(), []);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
+  const [lyrics, setLyrics] = useState('');
+  const [lyricsError, setLyricsError] = useState('');
+  async function loadLyrics(event) {
+    const selected = event.target.files?.[0];
+    if (!selected) return;
+    event.target.value = '';
+    setBusy('Reading lyrics…');
+    try {
+      if (!/\.(txt|lrc)$/i.test(selected.name) || selected.size > 65536) throw new Error();
+      const text = new TextDecoder('utf-8', { fatal: true }).decode(await selected.arrayBuffer());
+      if (!text.trim() || text.includes('\0')) throw new Error();
+      setLyrics(text);
+      setLyricsError('');
+    } catch {
+      setLyricsError('Choose a nonempty UTF-8 .txt or .lrc file up to 64 KB, or paste lyrics.');
+    } finally {
+      setBusy('');
+    }
+  }
   const [authorized, setAuthorized] = useState(false);
   const [published, setPublished] = useState(null);
   const cache = useQueryClient();
@@ -361,6 +381,10 @@ function Recording({ track, onReset }) {
 
   async function publish() {
     if (pending.current) return;
+    if (new Blob([lyrics.trim()]).size > 65536) {
+      setError('Reduce lyrics to 64 KB or less.');
+      return;
+    }
     const controller = new AbortController();
     pending.current = controller;
     const config = { withCredentials: true, signal: controller.signal };
@@ -392,6 +416,7 @@ function Recording({ track, onReset }) {
           trackId: track.id,
           albumId: album?.id ?? '',
           authorized,
+          ...(lyrics.trim() ? { lyrics: lyrics.trim() } : {}),
           ...(stream ? { audiusId: stream.id } : { uploadId: staged.current }),
         },
         { ...config, timeout: 35000 }
@@ -534,6 +559,47 @@ function Recording({ track, onReset }) {
               )}
             </div>
           )}
+          <details className='space-y-3'>
+            <summary className='cursor-pointer text-sm font-medium'>Add lyrics (optional)</summary>
+            <p className='text-sm text-muted-foreground'>
+              Paste lyrics or load a UTF-8 .txt or .lrc file up to 64 KB. For synced lyrics, time at
+              least four lines like [00:12.50] First line.
+            </p>
+            <Input
+              type='file'
+              aria-label='Load lyrics file'
+              accept='.txt,.lrc'
+              onChange={loadLyrics}
+            />
+            <Textarea
+              rows={6}
+              aria-label='Lyrics'
+              placeholder='One line at a time…'
+              value={lyrics}
+              onChange={(e) => {
+                setLyrics(e.target.value);
+                setLyricsError('');
+              }}
+            />
+            {lyricsError && (
+              <p role='alert' className='text-sm text-destructive'>
+                {lyricsError}
+              </p>
+            )}
+            {(lyrics || lyricsError) && (
+              <Button
+                type='button'
+                variant='outline'
+                size='sm'
+                onClick={() => {
+                  setLyrics('');
+                  setLyricsError('');
+                }}
+              >
+                Clear lyrics
+              </Button>
+            )}
+          </details>
           <label className='flex items-start gap-2 text-sm'>
             <input
               type='checkbox'
@@ -541,9 +607,12 @@ function Recording({ track, onReset }) {
               checked={authorized}
               onChange={(e) => setAuthorized(e.target.checked)}
             />
-            {stream
-              ? 'I checked the recording and have permission to stream it in SyncVibe.'
-              : 'I have permission to store this MP3 in public R2 storage and share it with everyone on SyncVibe.'}
+            <span>
+              {stream
+                ? 'I checked the recording and have permission to stream it in SyncVibe.'
+                : 'I have permission to store this MP3 in public R2 storage and share it with everyone on SyncVibe.'}
+              {lyrics.trim() && ' I also have permission to share these lyrics.'}
+            </span>
           </label>
           {percent !== null && (
             <Progress className='h-2' aria-label='MP3 upload progress' value={percent} />
@@ -555,7 +624,7 @@ function Recording({ track, onReset }) {
           )}
           <Button
             className='w-full'
-            disabled={(!file && !(stream && played)) || !authorized || !!busy}
+            disabled={!!lyricsError || (!file && !(stream && played)) || !authorized || !!busy}
             onClick={publish}
           >
             <Upload />
