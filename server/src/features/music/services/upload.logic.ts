@@ -92,3 +92,17 @@ export function mergeAlbumSongs<
   }
   return result;
 }
+
+export const maxMusicBytes = 32 * 1024 * 1024;
+export const validMusicSize = (size: unknown): size is number =>
+  typeof size === 'number' && Number.isSafeInteger(size) && size > 0 && size <= maxMusicBytes;
+
+export function stagingKey(userId: number, trackId: string, uploadId: unknown) {
+  if (
+    !/^\d{1,18}$/.test(trackId) ||
+    typeof uploadId !== 'string' ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(uploadId)
+  )
+    return null;
+  return 'music-staging/' + userId + '/' + trackId + '/' + uploadId;
+}

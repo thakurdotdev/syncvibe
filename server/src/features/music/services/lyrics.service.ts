@@ -50,6 +50,7 @@ const toResult = (row: Stored): LyricsResult => {
 };
 
 const isStale = (row: SongLyrics) => {
+  if (row.source === 'SyncVibe') return false;
   const age = Date.now() - new Date(row.fetchedAt).getTime();
   if (row.kind === 'none') return age > RETRY_NONE_MS;
   if (row.kind === 'plain') return age > RETRY_PLAIN_MS;

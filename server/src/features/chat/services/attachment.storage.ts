@@ -117,9 +117,14 @@ export const inspect = async (
 };
 
 /** The first `length` bytes of the stored file. */
-export const readStart = async (key: string, length: number): Promise<Uint8Array> => {
+export const readStart = async (
+  key: string,
+  length: number,
+  signal?: AbortSignal
+): Promise<Uint8Array> => {
   const object = await s3().send(
-    new GetObjectCommand({ Bucket: bucket(), Key: key, Range: `bytes=0-${length - 1}` })
+    new GetObjectCommand({ Bucket: bucket(), Key: key, Range: `bytes=0-${length - 1}` }),
+    { abortSignal: signal }
   );
   return object.Body ? object.Body.transformToByteArray() : new Uint8Array();
 };

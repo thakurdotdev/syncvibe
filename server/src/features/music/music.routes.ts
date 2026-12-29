@@ -3,6 +3,7 @@ import {
   getAlbum,
   publishUpload,
   receiveAudio,
+  signMusicUpload,
   searchUpload,
 } from './upload.controller';
 import { Router, type Request, type Response } from 'express';
@@ -77,6 +78,7 @@ musicRouter.use(['/sync', '/play-next/rebuild'], authMiddleware, requirePermissi
 musicRouter.get('/music/albums/:id', getAlbum);
 musicRouter.use('/music/uploads', authMiddleware, requirePermission('music.manage'));
 musicRouter.get('/music/uploads/:kind', searchUpload);
+musicRouter.post('/music/uploads/presign', signMusicUpload);
 musicRouter.post('/music/uploads/youtube', youtubeImport);
 musicRouter.post('/music/uploads', receiveAudio, publishUpload);
 
