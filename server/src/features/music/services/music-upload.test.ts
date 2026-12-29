@@ -251,3 +251,26 @@ test('catalog edits require the unchanged original and keep line timestamps', as
   if (result?.kind === 'synced') assert.deepEqual(result.lines[2], { t: 2000, text: 'do' });
   assert.equal(existing.source, 'SyncVibe');
 });
+
+test('import duplicate checks read the exact catalog entry before searching Saavn', async (t) => {
+  const env = process.env;
+  process.env = { ...env, DATABASE_URL: 'postgres://localhost/music_test' };
+  t.after(() => {
+    process.env = env;
+  });
+  const { Song } = await import('@/models/index');
+  const { checkRecording } = await import('./upload.service');
+  const songData = { id: 'upload-12' };
+  let exists = true;
+  t.mock.method(Song, 'findOne', async (options) => {
+    assert.equal(options.where.songId, 'upload-12');
+    return exists ? { songData } : null;
+  });
+  const fetch = t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({ data: { results: [{ id: 'saavn' }] } })
+  );
+  assert.deepEqual(await checkRecording('12', 'Kabira'), { songs: [songData] });
+  assert.equal(fetch.mock.callCount(), 0);
+  exists = false;
+  assert.deepEqual(await checkRecording('12', 'Kabira'), { songs: [{ id: 'saavn' }] });
+});

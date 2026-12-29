@@ -1,3 +1,5 @@
+import { useImportMatches } from './useImportMatches';
+import { recordingTitle } from './importMatches';
 import { ConvertLyrics } from '@/components/Lyrics/LyricsEditor';
 import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate } from 'react-router-dom';
@@ -164,12 +166,7 @@ async function download(url, track) {
 }
 
 function PenduSearch({ track, load, busy }) {
-  const [term, setTerm] = useState(() =>
-    track.name
-      .replace(/\s*\(From .+\)$/i, '')
-      .trim()
-      .slice(0, 120)
-  );
+  const [term, setTerm] = useState(() => recordingTitle(track.name));
   const [query, setQuery] = useState(term);
   const { data, isFetching, isError, refetch } = useQuery({
     queryKey: ['music-upload', 'pendujatt', query],
@@ -504,11 +501,23 @@ function LyricsMatch({ trackId, onUse }) {
 }
 
 function Recording({ track, onReset }) {
+  const smart = useImportMatches(track);
+  const [manual, setManual] = useState(false);
   const [source, setSource] = useState('File');
   const [option, setOption] = useState(null);
   const [previewFailed, setPreviewFailed] = useState(false);
-  const [album, setAlbum] = useState(null);
-  const [stream, setStream] = useState(null);
+  const [albumChoice, setAlbum] = useState();
+  const album = albumChoice === undefined ? smart.album : albumChoice;
+  const [chosenStream, setStream] = useState();
+  const recommended = smart.matches[0];
+  const stream =
+    chosenStream === undefined &&
+    !manual &&
+    !smart.lookingForAudio &&
+    recommended?.score >= 95 &&
+    recommended.score !== smart.matches[1]?.score
+      ? recommended.item
+      : chosenStream;
   const [played, setPlayed] = useState(false);
   const [file, setFile] = useState(null);
   const audioRef = useRef(null);
@@ -519,7 +528,8 @@ function Recording({ track, onReset }) {
   useEffect(() => () => pending.current?.abort(), []);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
-  const [lyrics, setLyrics] = useState('');
+  const [draft, setLyrics] = useState();
+  const lyrics = draft ?? smart.lyrics?.text ?? '';
   const [lyricsError, setLyricsError] = useState('');
   async function loadLyrics(event) {
     const selected = event.target.files?.[0];
@@ -666,7 +676,30 @@ function Recording({ track, onReset }) {
     );
 
   const ready = !!(file || stream);
+  if (smart.duplicate?.id === 'upload-' + track.id)
+    return (
+      <Card className='p-5 space-y-3'>
+        <h2 className='font-semibold'>{track.name} is already in the shared catalog</h2>
+        <div className='flex gap-2'>
+          <Button size='sm' onClick={onReset}>
+            Change song
+          </Button>
+          {smart.duplicate.album_id && (
+            <Button asChild size='sm' variant='outline'>
+              <Link to={'/album/' + smart.duplicate.album_id}>View album</Link>
+            </Button>
+          )}
+        </div>
+      </Card>
+    );
+  const showManual = manual || (!recommended && !smart.lookingForAudio) || !!error;
   const lyricCount = lyrics.trim() ? lyrics.trim().split('\n').length : 0;
+  let lyricLabel = lyricCount ? lyricCount + ' ' + (lyricCount === 1 ? 'line' : 'lines') : null;
+  if (draft === undefined) {
+    if (smart.lookingForLyrics) lyricLabel = 'Searching…';
+    else if (lyrics)
+      lyricLabel = (smart.lyrics.kind === 'synced' ? 'Synced' : 'Plain') + ' · LRCLIB';
+  }
   const cover = album?.image?.[1]?.link;
   return (
     <div className='bezel'>
@@ -693,81 +726,169 @@ function Recording({ track, onReset }) {
             </Button>
           </div>
           <div className='px-4 sm:px-6'>
+            {smart.duplicate && (
+              <p role='alert' className='mt-4 rounded-lg bg-muted p-3 text-sm'>
+                JioSaavn lists a matching recording. Check whether it plays before adding another
+                copy.
+                <strong className='block'>
+                  {smart.duplicate.name} · {time(Number(smart.duplicate.duration))}
+                </strong>
+              </p>
+            )}
+            {smart.failed.length > 0 && (
+              <p className='mt-3 text-xs text-muted-foreground'>
+                Unavailable: {smart.failed.join(', ')}. You can still add details manually.
+              </p>
+            )}
             <section className='space-y-4 py-5'>
               <h2 className='font-semibold'>{ready ? 'Preview recording' : 'Choose audio'}</h2>
               {!ready ? (
                 <>
-                  <fieldset
-                    aria-label='Audio source'
-                    className='min-w-0 grid grid-cols-5 rounded-xl p-1 bg-muted gap-0.5'
-                  >
-                    {sources.map(([name, Icon]) => (
-                      <button
-                        key={name}
-                        type='button'
-                        aria-pressed={source === name}
-                        className='min-w-0 flex flex-col sm:flex-row items-center justify-center rounded-lg gap-1 sm:gap-2 py-2 text-[11px] min-[375px]:text-xs sm:text-sm font-medium text-muted-foreground hover:text-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm'
-                        onClick={() => {
-                          setSource(name);
-                          setError('');
-                        }}
+                  {!manual && !error && (
+                    <div className='space-y-3'>
+                      {smart.lookingForAudio && (
+                        <p
+                          aria-live='polite'
+                          className='flex items-center gap-2 text-sm text-muted-foreground'
+                        >
+                          <LoaderCircle className='size-4 motion-safe:animate-spin' />
+                          Checking PenduJatt and Audius…
+                        </p>
+                      )}
+                      {smart.matches.slice(0, 3).map(({ source: provider, item, score }) => (
+                        <button
+                          type='button'
+                          key={item.id || item.url}
+                          className='flex w-full items-center gap-3 rounded-xl border p-3 text-left hover:bg-muted'
+                          onClick={() =>
+                            provider === 'Audius' ? choose(null, item) : load(item.url)
+                          }
+                        >
+                          <span className='min-w-0 flex-1 text-sm [overflow-wrap:anywhere]'>
+                            <span className='block text-xs text-muted-foreground'>
+                              {provider} · Review match · {score}/100
+                            </span>
+                            <strong className='block mt-1'>{item.title}</strong>
+                            <span className='text-muted-foreground'>
+                              {item.artist || item.uploader}
+                              {item.duration ? ' · ' + time(item.duration) : ''}
+                            </span>
+                          </span>
+                          <span className='btn-surface px-3 py-2 rounded-lg text-xs font-medium'>
+                            {busy || 'Preview'}
+                          </span>
+                        </button>
+                      ))}
+                      {smart.matches.some((match) => match.source === 'PenduJatt') && (
+                        <p className='text-xs text-muted-foreground'>
+                          Preview downloads the MP3 and checks its length. Only load audio you have
+                          permission to download.
+                        </p>
+                      )}
+                      {!recommended && !smart.lookingForAudio && (
+                        <p className='text-sm text-muted-foreground'>
+                          No close audio match. Choose a source below.
+                        </p>
+                      )}
+                    </div>
+                  )}
+                  {!showManual && (
+                    <Button variant='outline' size='sm' onClick={() => setManual(true)}>
+                      Choose another source
+                    </Button>
+                  )}
+                  {showManual && (
+                    <>
+                      {(manual || error) && recommended && (
+                        <button
+                          className='text-sm underline'
+                          type='button'
+                          onClick={() => {
+                            setManual(false);
+                            setError('');
+                          }}
+                        >
+                          Back to matches
+                        </button>
+                      )}
+                      <fieldset
+                        aria-label='Audio source'
+                        className='min-w-0 grid grid-cols-5 rounded-xl p-1 bg-muted gap-0.5'
                       >
-                        <Icon className='size-4' />
-                        {name}
-                      </button>
-                    ))}
-                  </fieldset>
-                  {source === 'File' && (
-                    <label className='relative flex flex-col items-center gap-1 rounded-xl border border-dashed border-foreground/25 py-6 sm:py-8 hover:bg-muted/50 focus-within:ring-2 focus-within:ring-ring'>
-                      <CloudUpload className='mb-2 size-7 text-muted-foreground' />
-                      <span className='text-sm font-semibold'>Choose an MP3</span>
-                      <span className='text-xs text-muted-foreground'>
-                        <span className='hidden sm:inline'>or drop it here · </span>Up to 32 MB
-                      </span>
-                      <input
-                        type='file'
-                        className='absolute inset-0 size-full opacity-0 cursor-pointer'
-                        aria-label='MP3 file'
-                        accept='.mp3,audio/mpeg'
-                        onChange={(e) => choose(e.target.files[0])}
-                      />
-                    </label>
-                  )}
-                  {source === 'Search' && <PenduSearch track={track} load={load} busy={busy} />}
-                  {source === 'Link' && (
-                    <form
-                      className='space-y-2'
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        void load(e.currentTarget.elements.url.value);
-                      }}
-                    >
-                      <p className='text-sm text-muted-foreground'>
-                        Paste a PenduJatt song page or a direct MP3 link up to 32 MB. Only load
-                        audio you have permission to download.
-                      </p>
-                      <div className='flex gap-2'>
-                        <Input
-                          className='min-w-0 flex-1'
-                          type='url'
-                          name='url'
-                          aria-label='Direct MP3 link or PenduJatt song page'
-                          placeholder='https://…'
-                          required
+                        {sources.map(([name, Icon]) => (
+                          <button
+                            key={name}
+                            type='button'
+                            aria-pressed={source === name}
+                            className='min-w-0 flex flex-col sm:flex-row items-center justify-center rounded-lg gap-1 sm:gap-2 py-2 text-[11px] min-[375px]:text-xs sm:text-sm font-medium text-muted-foreground hover:text-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm'
+                            onClick={() => {
+                              setSource(name);
+                              setError('');
+                            }}
+                          >
+                            <Icon className='size-4' />
+                            {name}
+                          </button>
+                        ))}
+                      </fieldset>
+                      {source === 'File' && (
+                        <label className='relative flex flex-col items-center gap-1 rounded-xl border border-dashed border-foreground/25 py-6 sm:py-8 hover:bg-muted/50 focus-within:ring-2 focus-within:ring-ring'>
+                          <CloudUpload className='mb-2 size-7 text-muted-foreground' />
+                          <span className='text-sm font-semibold'>Choose an MP3</span>
+                          <span className='text-xs text-muted-foreground'>
+                            <span className='hidden sm:inline'>or drop it here · </span>Up to 32 MB
+                          </span>
+                          <input
+                            type='file'
+                            className='absolute inset-0 size-full opacity-0 cursor-pointer'
+                            aria-label='MP3 file'
+                            accept='.mp3,audio/mpeg'
+                            onChange={(e) => choose(e.target.files[0])}
+                          />
+                        </label>
+                      )}
+                      {source === 'Search' && <PenduSearch track={track} load={load} busy={busy} />}
+                      {source === 'Link' && (
+                        <form
+                          className='space-y-2'
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            void load(e.currentTarget.elements.url.value);
+                          }}
+                        >
+                          <p className='text-sm text-muted-foreground'>
+                            Paste a PenduJatt song page or a direct MP3 link up to 32 MB. Only load
+                            audio you have permission to download.
+                          </p>
+                          <div className='flex gap-2'>
+                            <Input
+                              className='min-w-0 flex-1'
+                              type='url'
+                              name='url'
+                              aria-label='Direct MP3 link or PenduJatt song page'
+                              placeholder='https://…'
+                              required
+                            />
+                            <Button type='submit'>{busy ? 'Loading…' : 'Load'}</Button>
+                          </div>
+                        </form>
+                      )}
+                      {source === 'YouTube' && (
+                        <YoutubeImport
+                          track={track}
+                          choose={choose}
+                          busy={busy}
+                          setBusy={setBusy}
                         />
-                        <Button type='submit'>{busy ? 'Loading…' : 'Load'}</Button>
-                      </div>
-                    </form>
-                  )}
-                  {source === 'YouTube' && (
-                    <YoutubeImport track={track} choose={choose} busy={busy} setBusy={setBusy} />
-                  )}
-                  {source === 'Audius' && (
-                    <AudiusResults
-                      track={track}
-                      selected={stream}
-                      onSelect={(candidate) => choose(null, candidate)}
-                    />
+                      )}
+                      {source === 'Audius' && (
+                        <AudiusResults
+                          track={track}
+                          selected={stream}
+                          onSelect={(candidate) => choose(null, candidate)}
+                        />
+                      )}
+                    </>
                   )}
                 </>
               ) : (
@@ -857,7 +978,11 @@ function Recording({ track, onReset }) {
               <OptionRow
                 icon={Disc3}
                 title='Link album'
-                value={album?.name}
+                value={
+                  album
+                    ? album.name + (album.id === track.release?.id ? ' · iTunes' : ' · JioSaavn')
+                    : null
+                }
                 open={option === 'album'}
                 onToggle={() => setOption(option === 'album' ? null : 'album')}
               >
@@ -910,18 +1035,23 @@ function Recording({ track, onReset }) {
               <OptionRow
                 icon={TextQuote}
                 title='Lyrics'
-                value={
-                  lyricsError
-                    ? 'Check file'
-                    : lyricCount
-                      ? lyricCount === 1
-                        ? '1 line'
-                        : lyricCount + ' lines'
-                      : null
-                }
+                value={lyricsError ? 'Check file' : lyricLabel}
                 open={option === 'lyrics'}
                 onToggle={() => setOption(option === 'lyrics' ? null : 'lyrics')}
               >
+                {lyrics && smart.lyrics?.hinglish && lyrics === smart.lyrics.text && (
+                  <Button
+                    type='button'
+                    size='sm'
+                    variant='outline'
+                    onClick={() => {
+                      setAuthorized(false);
+                      setLyrics(smart.lyrics.hinglish);
+                    }}
+                  >
+                    Use Hinglish spelling
+                  </Button>
+                )}
                 {!lyrics.trim() && (
                   <LyricsMatch
                     trackId={track.id}
@@ -995,7 +1125,15 @@ function Recording({ track, onReset }) {
                     type='checkbox'
                     className='mt-0.5 size-4 shrink-0 accent-foreground'
                     checked={authorized}
-                    onChange={(e) => setAuthorized(e.target.checked)}
+                    onChange={(e) => {
+                      if (e.target.checked) {
+                        // Freeze the reviewed draft while any slow provider finishes.
+                        setStream(stream ?? null);
+                        setAlbum(album);
+                        setLyrics(lyrics);
+                      }
+                      setAuthorized(e.target.checked);
+                    }}
                   />
                   <span>
                     {stream
@@ -1019,15 +1157,25 @@ function Recording({ track, onReset }) {
                 <Button
                   className='w-full h-11 px-2'
                   disabled={
-                    !!lyricsError || previewFailed || (!!stream && !played) || !authorized || !!busy
+                    smart.checkingCatalog ||
+                    !!lyricsError ||
+                    previewFailed ||
+                    (!!stream && !played) ||
+                    !authorized ||
+                    !!busy
                   }
                   onClick={publish}
                 >
-                  {busy ? <LoaderCircle className='motion-safe:animate-spin' /> : <Upload />}
+                  {busy || smart.checkingCatalog ? (
+                    <LoaderCircle className='motion-safe:animate-spin' />
+                  ) : (
+                    <Upload />
+                  )}
                   <span aria-live='polite'>
                     {percent !== null
                       ? 'Uploading ' + percent + '%'
                       : busy ||
+                        (smart.checkingCatalog && 'Checking catalog…') ||
                         (error
                           ? 'Retry publishing'
                           : stream
@@ -1080,7 +1228,7 @@ export default function PublishMusic() {
         <Card className='space-y-4 p-4 sm:p-6'>
           <h2 className='font-semibold'>Find your song</h2>
           <p className='text-sm text-muted-foreground'>
-            Choose a recording from iTunes for the song details, then add your audio.
+            Choose a recording to find audio, match the album and look up lyrics.
           </p>
           <Lookup
             kind='tracks'

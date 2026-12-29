@@ -8,6 +8,7 @@ import { audiusId } from './services/audius.logic';
 import multer from 'multer';
 import {
   findTracks,
+  checkRecording,
   recording,
   findStreams,
   updatePublishedLyrics,
@@ -34,6 +35,14 @@ const validId = (id: unknown): id is string => typeof id === 'string' && /^\d{1,
 
 export const searchUpload: RequestHandler = async (req, res) => {
   const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 120) : '';
+  if (req.params.kind === 'catalog' && q && validId(req.query.trackId)) {
+    try {
+      res.json({ data: await checkRecording(req.query.trackId, q) });
+    } catch {
+      res.status(502).json({ message: 'Catalog check unavailable' });
+    }
+    return;
+  }
   if (req.params.kind === 'pendujatt' && q) {
     try {
       res.json({ data: await searchPendu(q) });

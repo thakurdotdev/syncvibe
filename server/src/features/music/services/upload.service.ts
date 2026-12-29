@@ -54,6 +54,19 @@ export async function findTracks(q: string) {
   return (await apple('search?entity=song&limit=12&term=' + encodeURIComponent(q))).map(trackInfo);
 }
 
+// Import previews must not populate the song catalog as normal listener search does.
+export async function checkRecording(trackId: string, title: string) {
+  const existing = await Song.findOne({
+    where: { songId: 'upload-' + trackId },
+    attributes: ['songData'],
+  });
+  if (existing) return { songs: [existing.songData] };
+  const response = await read<{ data: { results: Record<string, unknown>[] } }>(
+    provider + '/search/songs?limit=20&q=' + encodeURIComponent(title)
+  );
+  return { songs: response.data.results };
+}
+
 export async function findAlbums(q: string) {
   const { data } = await read<{ data: { results: Album[] } }>(
     provider + '/search/albums?limit=10&q=' + encodeURIComponent(q)
