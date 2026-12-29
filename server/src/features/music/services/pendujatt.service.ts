@@ -1,3 +1,4 @@
+import { decodeEntities } from './lyrics.logic';
 import https from 'node:https';
 import { publicLookup } from '../../chat/link-preview.fetch';
 import { audioDuration, maxMusicBytes } from './upload.logic';
@@ -50,4 +51,28 @@ export async function penduAudio(page: string, duration: number) {
   const seconds = await audioDuration(bytes);
   if (!seconds || Math.abs(seconds - duration) > 10) return null;
   return bytes;
+}
+
+export function penduResults(html: string, query: string) {
+  const results = new Map<string, { url: string; title: string; artist: string }>();
+  for (const [, attrs, content] of html.matchAll(/<a\s([^>]*)>([\s\S]*?)<\/a>/gi)) {
+    const url = songPage(/\bhref=["']([^"']+)["']/i.exec(attrs!)?.[1]);
+    if (!url || results.has(url)) continue;
+    const title = /class=["']pj-chart-t["']>([^<]+)</.exec(content!)?.[1];
+    const artist = /class=["']pj-chart-a["']>([^<]+)</.exec(content!)?.[1];
+    if (title?.trim())
+      results.set(url, {
+        url,
+        title: decodeEntities(title.trim()),
+        artist: decodeEntities(artist?.trim() || ''),
+      });
+  }
+  const exact = (title: string) => Number(title.toLowerCase() === query.toLowerCase());
+  return [...results.values()].sort((a, b) => exact(b.title) - exact(a.title)).slice(0, 10);
+}
+
+export async function searchPendu(query: string) {
+  const url = 'https://pendujatt.com.se/search.php?' + new URLSearchParams({ q: query });
+  const html = await read(url, 512 * 1024, AbortSignal.timeout(9000));
+  return penduResults(html.toString(), query);
 }
