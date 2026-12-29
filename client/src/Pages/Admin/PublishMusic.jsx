@@ -129,7 +129,16 @@ function Lookup({ kind, initial = '', onSelect, selected, onSearch }) {
   );
 }
 
-async function download(url) {
+async function download(url, track) {
+  if (new URL(url).hostname === 'pendujatt.com.se') {
+    const { data } = await axios.post(
+      endpoint + '/pendujatt',
+      { url, trackId: track.id },
+      { responseType: 'blob', timeout: 30000, withCredentials: true }
+    );
+    if (data.type !== 'audio/mpeg') throw new Error();
+    return new File([data], track.name + '.mp3', { type: 'audio/mpeg' });
+  }
   if (new URL(url).protocol !== 'https:') throw new Error('Use an HTTPS link');
   const response = await fetch(url, {
     credentials: 'omit',
@@ -487,10 +496,18 @@ function Recording({ track, onReset }) {
     setBusy('Downloading…');
     choose(null);
     try {
-      choose(await download(e.currentTarget.elements.url.value));
-    } catch {
+      choose(await download(e.currentTarget.elements.url.value, track));
+    } catch (error) {
+      const body = error.response?.data;
+      const reason =
+        body instanceof Blob
+          ? await body
+              .text()
+              .then(JSON.parse)
+              .catch(() => null)
+          : null;
       setError(
-        'Use a direct HTTPS MP3 link up to 32 MB that allows browser downloads, or select a file.'
+        reason?.message || 'Could not load the recording. Check the link or choose an MP3 file.'
       );
     } finally {
       setBusy('');
@@ -642,14 +659,15 @@ function Recording({ track, onReset }) {
                   {source === 'Link' && (
                     <form className='space-y-2' onSubmit={load}>
                       <p className='text-sm text-muted-foreground'>
-                        Paste a direct MP3 link. Streaming pages and previews won’t work.
+                        Paste a PenduJatt song page or a direct MP3 link up to 32 MB. Only load
+                        audio you have permission to download.
                       </p>
                       <div className='flex gap-2'>
                         <Input
                           className='min-w-0 flex-1'
                           type='url'
                           name='url'
-                          aria-label='Direct MP3 link'
+                          aria-label='Direct MP3 link or PenduJatt song page'
                           placeholder='https://…'
                           required
                         />
