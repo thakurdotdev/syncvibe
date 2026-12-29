@@ -2,7 +2,25 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import axios from 'axios';
-import { ArrowLeft, Check, Music2, Search, Upload } from 'lucide-react';
+import {
+  ArrowLeft,
+  Check,
+  Music2,
+  Search,
+  Upload,
+  Disc3,
+  FileAudio,
+  Link2,
+  Youtube,
+  Radio,
+  ChevronDown,
+  TextQuote,
+  CloudUpload,
+  LoaderCircle,
+  X,
+  FileUp,
+  CircleAlert,
+} from 'lucide-react';
 import { useProfile } from '@/Context/Context';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -14,10 +32,16 @@ import { paths } from '@/lib/paths';
 import { Progress } from '@/components/ui/progress';
 import { endpoint, sendMusicFile, uploadMessage } from './musicUpload';
 
+const sources = [
+  ['File', FileAudio],
+  ['Link', Link2],
+  ['YouTube', Youtube],
+  ['Audius', Radio],
+];
 const maxSize = 32 * 1024 * 1024;
 const time = (seconds) => Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
 
-function Lookup({ kind, initial = '', onSelect, selected }) {
+function Lookup({ kind, initial = '', onSelect, selected, onSearch }) {
   const [q, setQ] = useState(initial);
   const albums = kind === 'albums';
   const { data, isFetching, isError, refetch } = useQuery({
@@ -42,12 +66,13 @@ function Lookup({ kind, initial = '', onSelect, selected }) {
         onSubmit={(e) => {
           e.preventDefault();
           const value = e.currentTarget.elements.term.value.trim();
+          onSearch?.(value);
           if (value === q && q) void refetch();
           else setQ(value);
         }}
       >
         <Input
-          className='min-w-0'
+          className='min-w-0 flex-1'
           name='term'
           defaultValue={initial}
           aria-label={albums ? 'Album name' : 'Song or artist'}
@@ -60,7 +85,7 @@ function Lookup({ kind, initial = '', onSelect, selected }) {
           Search
         </Button>
       </form>
-      <div aria-live='polite' className='text-sm text-muted-foreground'>
+      <div aria-live='polite' className='text-sm text-muted-foreground empty:hidden'>
         {isFetching
           ? 'Searching…'
           : isError
@@ -69,7 +94,7 @@ function Lookup({ kind, initial = '', onSelect, selected }) {
               ? 'No matches. Try a different spelling.'
               : null}
       </div>
-      <div className='max-h-64 overflow-y-auto divide-y'>
+      <div className={albums ? 'max-h-64 overflow-y-auto divide-y' : 'divide-y'}>
         {data?.map((item) => (
           <button
             type='button'
@@ -83,7 +108,7 @@ function Lookup({ kind, initial = '', onSelect, selected }) {
             ) : (
               <Music2 className='size-4 shrink-0 text-muted-foreground' />
             )}
-            <span className='min-w-0 flex-1 text-sm'>
+            <span className='min-w-0 flex-1 text-sm [overflow-wrap:anywhere]'>
               <strong className='block'>{item.name}</strong>
               <span className='text-muted-foreground'>
                 {[albums ? item.language : item.artist, !albums && item.album, item.year]
@@ -133,6 +158,7 @@ function AudiusResults({ track, selected, onSelect }) {
       (
         await axios.get(endpoint + '/audius', {
           params: { q: track.id },
+          timeout: 15000,
           signal,
           withCredentials: true,
         })
@@ -142,7 +168,6 @@ function AudiusResults({ track, selected, onSelect }) {
   });
   return (
     <div className='space-y-3'>
-      <h3 className='font-medium text-sm'>Audius streams</h3>
       <div aria-live='polite' className='text-sm text-muted-foreground'>
         {isPending ? (
           'Looking for full recordings…'
@@ -215,7 +240,6 @@ function YoutubeImport({ track, choose, busy, setBusy }) {
         if (response.data.type !== 'audio/mpeg') throw new Error();
         choose(new File([response.data], track.name + ' (YouTube).mp3', { type: 'audio/mpeg' }));
         setAllowed(false);
-        setMessage('MP3 ready. Preview it below before publishing.');
       }
     } catch (error) {
       let body = error.response?.data;
@@ -230,84 +254,107 @@ function YoutubeImport({ track, choose, busy, setBusy }) {
     }
   }
   return (
-    <details className='border-b pb-4'>
-      <summary className='cursor-pointer text-sm font-medium'>Import from YouTube</summary>
-      <div className='mt-3 space-y-3'>
-        <p className='text-sm text-muted-foreground'>
-          Search by title and artist or paste a video link. Only import recordings you’re allowed to
-          download and share.
-        </p>
-        <Button variant='outline' type='button' onClick={() => request(true)}>
-          <Search />
-          Search YouTube
-        </Button>
-        {results?.length === 0 && (
-          <p className='text-sm text-muted-foreground'>No videos matched the title and length.</p>
-        )}
-        {results?.map((video) => {
-          const link = 'https://www.youtube.com/watch?v=' + video.id;
-          return (
-            <div className='flex gap-2 items-center' key={video.id}>
-              <button
-                type='button'
-                className='min-w-0 flex-1 text-left rounded-md border p-2 text-sm hover:bg-muted aria-pressed:bg-muted aria-pressed:border-foreground [overflow-wrap:anywhere]'
-                aria-pressed={url === link}
-                onClick={() => select(link)}
-              >
-                <span className='block font-medium'>{video.title}</span>
-                <span className='text-muted-foreground'>
-                  {video.channel} · {time(video.duration)}
-                </span>
-              </button>
-              <a
-                className='text-sm underline'
-                href={link}
-                target='_blank'
-                rel='noreferrer'
-                aria-label={'Watch ' + video.title}
-              >
-                Watch
-              </a>
-            </div>
-          );
-        })}
-        <Input
-          aria-label='YouTube video link'
-          type='url'
-          value={url}
-          onChange={(e) => select(e.target.value)}
-          placeholder='https://www.youtube.com/watch?v=…'
-        />
-        {url && (
-          <>
-            <label className='flex items-start gap-2 text-sm'>
-              <input
-                type='checkbox'
-                className='mt-1'
-                checked={allowed}
-                onChange={(e) => setAllowed(e.target.checked)}
-              />
-              I have permission to download and convert this video.
-            </label>
-            <Button
+    <div className='space-y-3'>
+      <p className='text-sm text-muted-foreground'>
+        Search by title and artist or paste a video link. Only import recordings you’re allowed to
+        download and share.
+      </p>
+      <Button variant='outline' type='button' onClick={() => request(true)}>
+        <Search />
+        Search YouTube
+      </Button>
+      {results?.length === 0 && (
+        <p className='text-sm text-muted-foreground'>No videos matched the title and length.</p>
+      )}
+      {results?.map((video) => {
+        const link = 'https://www.youtube.com/watch?v=' + video.id;
+        return (
+          <div className='flex gap-2 items-center' key={video.id}>
+            <button
               type='button'
-              variant='outline'
-              disabled={!allowed}
-              onClick={() => request(false)}
+              className='min-w-0 flex-1 text-left rounded-md border p-2 text-sm hover:bg-muted aria-pressed:bg-muted aria-pressed:border-foreground [overflow-wrap:anywhere]'
+              aria-pressed={url === link}
+              onClick={() => select(link)}
             >
-              Prepare MP3
-            </Button>
-          </>
-        )}
-        <p aria-live='polite' className='text-sm'>
-          {busy || message}
-        </p>
-      </div>
-    </details>
+              <span className='block font-medium'>{video.title}</span>
+              <span className='text-muted-foreground'>
+                {video.channel} · {time(video.duration)}
+              </span>
+            </button>
+            <a
+              className='text-sm underline'
+              href={link}
+              target='_blank'
+              rel='noreferrer'
+              aria-label={'Watch ' + video.title}
+            >
+              Watch
+            </a>
+          </div>
+        );
+      })}
+      <Input
+        aria-label='YouTube video link'
+        type='url'
+        value={url}
+        onChange={(e) => select(e.target.value)}
+        placeholder='https://www.youtube.com/watch?v=…'
+      />
+      {url && (
+        <>
+          <label className='flex items-start gap-2 text-sm'>
+            <input
+              type='checkbox'
+              className='mt-1'
+              checked={allowed}
+              onChange={(e) => setAllowed(e.target.checked)}
+            />
+            I have permission to download and convert this video.
+          </label>
+          <Button
+            type='button'
+            variant='outline'
+            disabled={!allowed}
+            onClick={() => request(false)}
+          >
+            Prepare MP3
+          </Button>
+        </>
+      )}
+      <p aria-live='polite' className='text-sm'>
+        {busy || message}
+      </p>
+    </div>
+  );
+}
+
+function OptionRow({ icon: Icon, title, value, open, onToggle, children }) {
+  return (
+    <div>
+      <button
+        type='button'
+        className='flex w-full items-center gap-3 py-4 text-sm text-left hover:text-muted-foreground'
+        aria-expanded={open}
+        onClick={onToggle}
+      >
+        <Icon className='size-4 shrink-0 text-muted-foreground' />
+        <span className='font-medium'>{title}</span>
+        <span className='min-w-0 flex-1 truncate text-right text-xs text-muted-foreground'>
+          {value || 'Optional'}
+        </span>
+        <ChevronDown
+          className={'size-4 shrink-0 transition-transform ' + (open ? 'rotate-180' : '')}
+        />
+      </button>
+      {open && <div className='space-y-3 pb-4'>{children}</div>}
+    </div>
   );
 }
 
 function Recording({ track, onReset }) {
+  const [source, setSource] = useState('File');
+  const [option, setOption] = useState(null);
+  const [previewFailed, setPreviewFailed] = useState(false);
   const [album, setAlbum] = useState(null);
   const [stream, setStream] = useState(null);
   const [played, setPlayed] = useState(false);
@@ -331,6 +378,7 @@ function Recording({ track, onReset }) {
       if (!/\.(txt|lrc)$/i.test(selected.name) || selected.size > 65536) throw new Error();
       const text = new TextDecoder('utf-8', { fatal: true }).decode(await selected.arrayBuffer());
       if (!text.trim() || text.includes('\0')) throw new Error();
+      setAuthorized(false);
       setLyrics(text);
       setLyricsError('');
     } catch {
@@ -351,12 +399,17 @@ function Recording({ track, onReset }) {
 
   function choose(audio, candidate = null) {
     staged.current = null;
+    setPreviewFailed(false);
     setStream(candidate);
     setPlayed(false);
     setAuthorized(false);
     setError('');
     setFile(null);
     if (!audio) return;
+    if (!/\.mp3$/i.test(audio.name) && audio.type !== 'audio/mpeg') {
+      setError('Choose an MP3 file. Other formats aren’t supported.');
+      return;
+    }
     if (!audio.size || audio.size > maxSize) {
       setError('Choose a nonempty MP3 up to 32 MB');
       return;
@@ -409,7 +462,7 @@ function Recording({ track, onReset }) {
       stage = 'publish';
       setCanCancel(false);
       setPercent(null);
-      setBusy(stream ? 'Publishing stream…' : 'Checking audio and publishing…');
+      setBusy(stream ? 'Publishing stream…' : 'Publishing…');
       const result = await axios.post(
         endpoint,
         {
@@ -440,10 +493,12 @@ function Recording({ track, onReset }) {
     return (
       <Card className='p-5 space-y-4'>
         <h2 className='font-semibold'>{published.name} is in the shared catalog</h2>
-        <div className='flex flex-wrap gap-2'>
-          <Button onClick={onReset}>Add another</Button>
+        <div className='flex gap-2'>
+          <Button className='px-3' onClick={onReset}>
+            Add another
+          </Button>
           {published.album_id && (
-            <Button asChild variant='outline'>
+            <Button asChild variant='outline' className='px-3'>
               <Link to={'/album/' + published.album_id}>View album</Link>
             </Button>
           )}
@@ -451,217 +506,349 @@ function Recording({ track, onReset }) {
       </Card>
     );
 
+  const ready = !!(file || stream);
+  const lyricCount = lyrics.trim() ? lyrics.trim().split('\n').length : 0;
+  const cover = album?.image?.[1]?.link;
   return (
-    <div className='space-y-3'>
-      <fieldset disabled={!!busy} className='min-w-0 space-y-5'>
-        <Card className='p-4 flex gap-3 items-center'>
-          {album && <img className='size-12 rounded-md' alt='' src={album.image?.[1]?.link} />}
-          <div className='min-w-0 flex-1'>
-            <h2 className='font-semibold'>{track.name}</h2>
-            <p className='text-sm text-muted-foreground'>
-              {track.artist} · {time(track.duration)}
-            </p>
-            <p className='text-sm text-muted-foreground'>
-              {album?.name || track.album} · {track.year}
-            </p>
-          </div>
-          <Button variant='ghost' size='sm' onClick={onReset}>
-            Change
-          </Button>
-        </Card>
-        <Card className='p-4 sm:p-6 space-y-3'>
-          <h2 className='font-semibold'>
-            Link an album{' '}
-            <span className='text-sm font-normal text-muted-foreground'>Optional</span>
-          </h2>
-          <p className='text-sm text-muted-foreground'>
-            Select the matching release to use its cover and add the song to its track list.
-          </p>
-          <Lookup kind='albums' initial={track.album} selected={album} onSelect={setAlbum} />
-        </Card>
-        <Card className='space-y-4 p-4 sm:p-6'>
-          <h2 className='font-semibold'>Full recording</h2>
-          <AudiusResults
-            track={track}
-            selected={stream}
-            onSelect={(candidate) => choose(null, candidate)}
-          />
-          {stream ? (
-            <div className='space-y-3'>
-              {stream.url && (
-                <a href={stream.url} target='_blank' rel='noreferrer' className='text-sm underline'>
-                  View on Audius
-                </a>
-              )}
-              {/* oxlint-disable-next-line jsx-a11y/media-has-caption -- Provider supplies only audio for this recording. */}
-              <audio
-                key={stream.id}
-                aria-label='Audius preview'
-                controls
-                preload='none'
-                className='w-full'
-                src={stream.stream}
-                onPlaying={() => {
-                  setPlayed(true);
-                  setError('');
-                }}
-                onError={() => {
-                  setPlayed(false);
-                  setAuthorized(false);
-                  setError('Stream unavailable. Choose another recording or use an MP3.');
-                }}
-              />
-              <Button type='button' variant='outline' size='sm' onClick={() => choose(null)}>
-                Use an MP3 instead
-              </Button>
-            </div>
-          ) : (
-            <div className='space-y-3 border-t pt-4'>
-              <YoutubeImport track={track} choose={choose} busy={busy} setBusy={setBusy} />
-              <p className='text-sm text-muted-foreground'>
-                Use a direct MP3 link or choose a file up to 32 MB. Streaming pages and previews
-                won’t work.
+    <div className='bezel'>
+      <div className='bezel-inner'>
+        <fieldset disabled={!!busy} className='min-w-0'>
+          <div className='flex items-center gap-3 bg-muted/40 p-4 sm:p-6 border-b'>
+            {cover ? (
+              <img className='size-14 sm:size-16 rounded-xl object-cover' src={cover} alt='' />
+            ) : (
+              <div className='grid size-14 sm:size-16 shrink-0 place-items-center rounded-xl bg-muted'>
+                <Disc3 className='size-8 text-muted-foreground' />
+              </div>
+            )}
+            <div className='min-w-0 flex-1'>
+              <h2 className='font-semibold leading-tight [overflow-wrap:anywhere]'>{track.name}</h2>
+              <p className='text-sm truncate'>{track.artist}</p>
+              <p className='text-xs text-muted-foreground flex gap-1 mt-1'>
+                <span className='truncate'>{album?.name || track.album}</span>
+                <span className='shrink-0'>· {time(track.duration)}</span>
               </p>
-              <form className='flex gap-2' onSubmit={load}>
-                <Input
-                  className='min-w-0'
-                  type='url'
-                  name='url'
-                  placeholder='https://…'
-                  aria-label='Direct MP3 link'
-                  required
-                />
-                <Button type='submit' variant='outline'>
-                  Load
-                </Button>
-              </form>
-              <Input
-                type='file'
-                aria-label='MP3 file'
-                accept='.mp3,audio/mpeg'
-                onChange={(e) => {
-                  choose(e.target.files[0]);
-                  e.target.value = '';
-                }}
-              />
-              {file && (
-                <div className='space-y-2'>
-                  <p className='text-sm truncate'>{file.name}</p>
-                  {/* oxlint-disable-next-line jsx-a11y/media-has-caption -- Local recording preview has no caption source. */}
-                  <audio
-                    controls
-                    className='w-full'
-                    ref={audioRef}
-                    aria-label={track.name + ' audio preview'}
-                    onError={() => setError('This file could not be played. Check the MP3 source.')}
-                  />
+            </div>
+            <Button variant='outline' size='sm' className='px-2' onClick={onReset}>
+              Change
+            </Button>
+          </div>
+          <div className='px-4 sm:px-6'>
+            <section className='space-y-4 py-5'>
+              <h2 className='font-semibold'>{ready ? 'Preview recording' : 'Choose audio'}</h2>
+              {!ready ? (
+                <>
+                  <fieldset
+                    aria-label='Audio source'
+                    className='min-w-0 grid grid-cols-4 rounded-xl p-1 bg-muted gap-1'
+                  >
+                    {sources.map(([name, Icon]) => (
+                      <button
+                        key={name}
+                        type='button'
+                        aria-pressed={source === name}
+                        className='flex flex-col sm:flex-row items-center justify-center rounded-lg gap-1 sm:gap-2 py-2 text-xs sm:text-sm font-medium text-muted-foreground hover:text-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm'
+                        onClick={() => {
+                          setSource(name);
+                          setError('');
+                        }}
+                      >
+                        <Icon className='size-4' />
+                        {name}
+                      </button>
+                    ))}
+                  </fieldset>
+                  {source === 'File' && (
+                    <label className='relative flex flex-col items-center gap-1 rounded-xl border border-dashed border-foreground/25 py-6 sm:py-8 hover:bg-muted/50 focus-within:ring-2 focus-within:ring-ring'>
+                      <CloudUpload className='mb-2 size-7 text-muted-foreground' />
+                      <span className='text-sm font-semibold'>Choose an MP3</span>
+                      <span className='text-xs text-muted-foreground'>
+                        <span className='hidden sm:inline'>or drop it here · </span>Up to 32 MB
+                      </span>
+                      <input
+                        type='file'
+                        className='absolute inset-0 size-full opacity-0 cursor-pointer'
+                        aria-label='MP3 file'
+                        accept='.mp3,audio/mpeg'
+                        onChange={(e) => choose(e.target.files[0])}
+                      />
+                    </label>
+                  )}
+                  {source === 'Link' && (
+                    <form className='space-y-2' onSubmit={load}>
+                      <p className='text-sm text-muted-foreground'>
+                        Paste a direct MP3 link. Streaming pages and previews won’t work.
+                      </p>
+                      <div className='flex gap-2'>
+                        <Input
+                          className='min-w-0 flex-1'
+                          type='url'
+                          name='url'
+                          aria-label='Direct MP3 link'
+                          placeholder='https://…'
+                          required
+                        />
+                        <Button type='submit'>{busy ? 'Loading…' : 'Load'}</Button>
+                      </div>
+                    </form>
+                  )}
+                  {source === 'YouTube' && (
+                    <YoutubeImport track={track} choose={choose} busy={busy} setBusy={setBusy} />
+                  )}
+                  {source === 'Audius' && (
+                    <AudiusResults
+                      track={track}
+                      selected={stream}
+                      onSelect={(candidate) => choose(null, candidate)}
+                    />
+                  )}
+                </>
+              ) : (
+                <div className='space-y-3'>
+                  <div className='flex items-center gap-2 rounded-xl bg-muted/50 pl-3 pr-1 py-1'>
+                    <FileAudio className='size-4 shrink-0' />
+                    <span className='flex-1 min-w-0 truncate text-sm'>
+                      {file?.name || stream?.title}
+                    </span>
+                    {file && (
+                      <span className='shrink-0 text-xs text-muted-foreground'>
+                        {(file.size / 1048576).toFixed(2)} MB
+                      </span>
+                    )}
+                    <Button
+                      variant='ghost'
+                      size='icon'
+                      aria-label='Remove audio'
+                      onClick={() => choose(null)}
+                    >
+                      <X />
+                    </Button>
+                  </div>
+                  {stream ? (
+                    <>
+                      {stream.url && (
+                        <a
+                          href={stream.url}
+                          target='_blank'
+                          rel='noreferrer'
+                          className='text-sm underline'
+                        >
+                          View on Audius
+                        </a>
+                      )}
+                      {/* oxlint-disable-next-line jsx-a11y/media-has-caption -- Provider supplies only audio for this recording. */}
+                      <audio
+                        key={stream.id}
+                        aria-label='Audius preview'
+                        controls
+                        preload='none'
+                        className='w-full'
+                        src={stream.stream}
+                        onPlaying={() => {
+                          setPlayed(true);
+                          setError('');
+                        }}
+                        onError={() => {
+                          setPlayed(false);
+                          setAuthorized(false);
+                          setError('Stream unavailable. Choose another recording or use an MP3.');
+                        }}
+                      />
+
+                      {!played && (
+                        <p className='text-sm text-muted-foreground'>
+                          Play the stream to check it before publishing.
+                        </p>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      {/* oxlint-disable-next-line jsx-a11y/media-has-caption -- Local audio preview. */}
+                      <audio
+                        controls
+                        className='w-full h-11'
+                        ref={audioRef}
+                        aria-label={track.name + ' audio preview'}
+                        onError={() => {
+                          setPreviewFailed(true);
+                          setError(
+                            'This file could not be played. Remove it and choose another MP3.'
+                          );
+                        }}
+                      />
+                    </>
+                  )}
                 </div>
               )}
-            </div>
-          )}
-          <details className='space-y-3'>
-            <summary className='cursor-pointer text-sm font-medium'>Add lyrics (optional)</summary>
-            <p className='text-sm text-muted-foreground'>
-              Paste lyrics or load a UTF-8 .txt or .lrc file up to 64 KB. For synced lyrics, time at
-              least four lines like [00:12.50] First line.
-            </p>
-            <Input
-              type='file'
-              aria-label='Load lyrics file'
-              accept='.txt,.lrc'
-              onChange={loadLyrics}
-            />
-            <Textarea
-              rows={6}
-              aria-label='Lyrics'
-              placeholder='One line at a time…'
-              value={lyrics}
-              onChange={(e) => {
-                setLyrics(e.target.value);
-                setLyricsError('');
-              }}
-            />
-            {lyricsError && (
-              <p role='alert' className='text-sm text-destructive'>
-                {lyricsError}
-              </p>
-            )}
-            {(lyrics || lyricsError) && (
-              <Button
-                type='button'
-                variant='outline'
-                size='sm'
-                onClick={() => {
-                  setLyrics('');
-                  setLyricsError('');
-                }}
+              {error && !ready && (
+                <p role='alert' className='text-sm text-destructive'>
+                  {error}
+                </p>
+              )}
+            </section>
+            <div className='border-y divide-y'>
+              <OptionRow
+                icon={Disc3}
+                title='Link album'
+                value={album?.name}
+                open={option === 'album'}
+                onToggle={() => setOption(option === 'album' ? null : 'album')}
               >
-                Clear lyrics
-              </Button>
+                <p className='text-sm text-muted-foreground'>
+                  Choose a release to use its cover and add this song to its track list.
+                </p>
+                {album && (
+                  <Button variant='outline' size='sm' onClick={() => setAlbum(null)}>
+                    Unlink album
+                  </Button>
+                )}
+                <Lookup
+                  kind='albums'
+                  initial={track.album}
+                  selected={album}
+                  onSelect={(item) => {
+                    setAlbum(item);
+                    setOption(null);
+                  }}
+                />
+              </OptionRow>
+              <OptionRow
+                icon={TextQuote}
+                title='Lyrics'
+                value={
+                  lyricsError
+                    ? 'Check file'
+                    : lyricCount
+                      ? lyricCount === 1
+                        ? '1 line'
+                        : lyricCount + ' lines'
+                      : null
+                }
+                open={option === 'lyrics'}
+                onToggle={() => setOption(option === 'lyrics' ? null : 'lyrics')}
+              >
+                <p className='text-sm text-muted-foreground'>
+                  Paste text or load a UTF-8 file up to 64 KB. For synced lyrics, time at least four
+                  lines like [00:12.50] First line.
+                </p>
+                <label className='relative inline-flex gap-2 items-center rounded-lg btn-surface px-3 h-10 text-sm font-medium focus-within:ring-2 focus-within:ring-ring'>
+                  <FileUp className='size-4' />
+                  Load .txt or .lrc
+                  <input
+                    className='absolute inset-0 size-full opacity-0 cursor-pointer'
+                    type='file'
+                    aria-label='Load lyrics file'
+                    accept='.txt,.lrc'
+                    onChange={loadLyrics}
+                  />
+                </label>
+                <Textarea
+                  rows={6}
+                  aria-label='Lyrics'
+                  placeholder='One line at a time…'
+                  value={lyrics}
+                  onChange={(e) => {
+                    setAuthorized(false);
+                    setLyrics(e.target.value);
+                    setLyricsError('');
+                  }}
+                />
+                {lyricsError && (
+                  <p role='alert' className='text-sm text-destructive'>
+                    {lyricsError}
+                  </p>
+                )}
+                {(lyrics || lyricsError) && (
+                  <Button
+                    type='button'
+                    variant='outline'
+                    size='sm'
+                    onClick={() => {
+                      setLyrics('');
+                      setLyricsError('');
+                    }}
+                  >
+                    Clear lyrics
+                  </Button>
+                )}
+              </OptionRow>
+            </div>
+            {ready && (
+              <div className='space-y-4 pt-5'>
+                <label className='flex gap-3 items-start text-sm cursor-pointer'>
+                  <input
+                    type='checkbox'
+                    className='mt-0.5 size-4 shrink-0 accent-foreground'
+                    checked={authorized}
+                    onChange={(e) => setAuthorized(e.target.checked)}
+                  />
+                  <span>
+                    {stream
+                      ? 'I checked this stream and have permission to play it on SyncVibe.'
+                      : 'I have permission to store this MP3 publicly on R2 and share it with everyone on SyncVibe.'}
+                    {lyrics.trim() && ' I can also share these lyrics.'}
+                  </span>
+                </label>
+                {error && (
+                  <p
+                    role='alert'
+                    className='flex gap-2 rounded-lg p-3 bg-destructive/10 text-destructive text-sm'
+                  >
+                    <CircleAlert className='size-4 shrink-0 mt-0.5' />
+                    {error}
+                  </p>
+                )}
+                {percent !== null && (
+                  <Progress className='h-2' aria-label='MP3 upload progress' value={percent} />
+                )}
+                <Button
+                  className='w-full h-11 px-2'
+                  disabled={
+                    !!lyricsError || previewFailed || (!!stream && !played) || !authorized || !!busy
+                  }
+                  onClick={publish}
+                >
+                  {busy ? <LoaderCircle className='motion-safe:animate-spin' /> : <Upload />}
+                  <span aria-live='polite'>
+                    {percent !== null
+                      ? 'Uploading ' + percent + '%'
+                      : busy ||
+                        (error
+                          ? 'Retry publishing'
+                          : stream
+                            ? 'Publish stream'
+                            : 'Publish to catalog')}
+                  </span>
+                </Button>
+              </div>
             )}
-          </details>
-          <label className='flex items-start gap-2 text-sm'>
-            <input
-              type='checkbox'
-              className='mt-1'
-              checked={authorized}
-              onChange={(e) => setAuthorized(e.target.checked)}
-            />
-            <span>
-              {stream
-                ? 'I checked the recording and have permission to stream it in SyncVibe.'
-                : 'I have permission to store this MP3 in public R2 storage and share it with everyone on SyncVibe.'}
-              {lyrics.trim() && ' I also have permission to share these lyrics.'}
-            </span>
-          </label>
-          {percent !== null && (
-            <Progress className='h-2' aria-label='MP3 upload progress' value={percent} />
+          </div>
+        </fieldset>
+        <div className='px-4 sm:px-6 pb-5'>
+          {canCancel && (
+            <Button
+              className='w-full mt-2'
+              variant='outline'
+              onClick={() => pending.current?.abort()}
+            >
+              Cancel upload
+            </Button>
           )}
-          {error && (
-            <p role='alert' className='text-destructive text-sm'>
-              {error}
-            </p>
-          )}
-          <Button
-            className='w-full'
-            disabled={!!lyricsError || (!file && !(stream && played)) || !authorized || !!busy}
-            onClick={publish}
-          >
-            <Upload />
-            <span aria-live='polite'>
-              {percent !== null
-                ? 'Uploading ' + percent + '%'
-                : busy ||
-                  (error && (file || stream)
-                    ? 'Retry publishing'
-                    : stream
-                      ? 'Publish stream'
-                      : 'Publish to catalog')}
-            </span>
-          </Button>
-        </Card>
-      </fieldset>
-      {canCancel && (
-        <Button
-          className='w-full'
-          variant='outline'
-          type='button'
-          onClick={() => pending.current?.abort()}
-        >
-          Cancel upload
-        </Button>
-      )}
+        </div>
+      </div>
     </div>
   );
 }
 
 export default function PublishMusic() {
   const { user } = useProfile();
+  const heading = useRef(null);
+  const [query, setQuery] = useState('');
   const [track, setTrack] = useState(null);
   if (!user?.adminPermissions?.includes('music.manage'))
     return <Navigate to={paths.library} replace />;
   return (
-    <div className='mx-auto max-w-2xl px-4 pt-6 pb-32 space-y-5'>
+    <div className='mx-auto max-w-2xl px-3 sm:px-6 pt-5 pb-36 space-y-4'>
       <Link
         className='inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground'
         to={paths.library}
@@ -669,17 +856,27 @@ export default function PublishMusic() {
         <ArrowLeft size={16} />
         Library
       </Link>
-      <h1 className='text-3xl font-bold tracking-tight'>Add music</h1>
+      <h1 ref={heading} tabIndex={-1} className='scroll-mt-5 text-3xl font-bold tracking-tight'>
+        Add music
+      </h1>
       {track ? (
         <Recording track={track} onReset={() => setTrack(null)} />
       ) : (
         <Card className='space-y-4 p-4 sm:p-6'>
-          <h2 className='font-semibold'>Find a recording</h2>
+          <h2 className='font-semibold'>Find your song</h2>
           <p className='text-sm text-muted-foreground'>
-            Search the iTunes catalog for song details. Choose a recording to find Audius streams or
-            add your own MP3.
+            Choose a recording from iTunes for the song details, then add your audio.
           </p>
-          <Lookup kind='tracks' onSelect={setTrack} />
+          <Lookup
+            kind='tracks'
+            initial={query}
+            onSearch={setQuery}
+            onSelect={(item) => {
+              setTrack(item);
+              heading.current?.focus({ preventScroll: true });
+              heading.current?.scrollIntoView({ block: 'nearest' });
+            }}
+          />
         </Card>
       )}
     </div>
