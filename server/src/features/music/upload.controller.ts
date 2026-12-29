@@ -7,6 +7,7 @@ import {
   findTracks,
   recording,
   findStreams,
+  findUploadLyrics,
   findAlbums,
   fullAlbum,
   publishTrack,
@@ -29,6 +30,14 @@ const validId = (id: unknown): id is string => typeof id === 'string' && /^\d{1,
 
 export const searchUpload: RequestHandler = async (req, res) => {
   const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 120) : '';
+  if (req.params.kind === 'lyrics' && validId(q)) {
+    try {
+      res.json({ data: await findUploadLyrics(q) });
+    } catch {
+      res.status(502).json({ message: 'Lyrics search unavailable. Try again.' });
+    }
+    return;
+  }
   if (req.params.kind === 'audius' && validId(q)) {
     try {
       res.json({ data: await findStreams(q) });

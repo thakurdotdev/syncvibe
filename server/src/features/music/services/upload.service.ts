@@ -8,6 +8,7 @@ import { randomUUID, createHash } from 'node:crypto';
 import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { audiusMatches, searchTitle, type AudiusTrack } from './audius.logic';
 import { Op } from 'sequelize';
+import { findLyricsFor } from './lyrics.service';
 import { parseLrc } from './lyrics.logic';
 import sequelize from '@/utils/sequelize';
 import { Song, SongLyrics } from '@/models/index';
@@ -153,6 +154,23 @@ export async function publishStaged(
       void removeObject(key).catch(() => console.warn('Could not clear rejected music upload'));
     throw error;
   }
+}
+
+export async function findUploadLyrics(trackId: string) {
+  const track = await recording(trackId);
+  // iTunes IDs cannot be used for Saavn's song-specific fallback.
+  const data = uploadData(track, null, trackInfo(track).duration, '');
+  const match = await findLyricsFor(null, data, new Set());
+  if (match.kind === 'none') return null;
+  const text =
+    match.lines
+      ?.map(({ t, text }) => {
+        const minutes = String(Math.floor(t / 60000)).padStart(2, '0');
+        const seconds = ((t % 60000) / 1000).toFixed(3).padStart(6, '0');
+        return '[' + minutes + ':' + seconds + '] ' + text;
+      })
+      .join('\n') ?? match.plainText;
+  return { kind: match.kind, text };
 }
 
 export function parseUploadLyrics(value: unknown) {

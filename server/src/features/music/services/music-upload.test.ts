@@ -130,3 +130,44 @@ test('validates private uploads, saves lyrics with the song and handles a lost p
   assert.deepEqual(await publishStaged(42, '123', '', next.uploadId), song);
   assert.equal(writes, 1);
 });
+
+test('previews matched lyrics without sending an iTunes ID to Saavn', async (t) => {
+  const old = process.env;
+  process.env = { ...old, DATABASE_URL: 'postgres://localhost/music_test' };
+  t.after(() => {
+    process.env = old;
+  });
+  const { findUploadLyrics, parseUploadLyrics } = await import('./upload.service');
+  const track = {
+    trackId: 12,
+    kind: 'song',
+    trackName: 'Test Recording',
+    collectionName: 'Test Album',
+    artistName: 'Sample Singer',
+    trackTimeMillis: 20000,
+  };
+  let entry = {
+    id: 9,
+    trackName: track.trackName,
+    artistName: track.artistName,
+    albumName: track.collectionName,
+    duration: 20,
+    syncedLyrics: '[00:01.25]First line\n[00:05]Second line\n[00:09]Third line\n[00:13]Last line',
+    plainLyrics: 'A plain text recording for testing',
+  };
+  const requests: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (input) => {
+    const url = new URL(input);
+    requests.push(url.hostname);
+    if (url.hostname === 'itunes.apple.com') return Response.json({ results: [track] });
+    return Response.json(url.pathname.endsWith('/get') ? entry : [entry]);
+  });
+  const synced = await findUploadLyrics('12');
+  assert.equal(synced?.kind, 'synced');
+  assert.equal(parseUploadLyrics(synced?.text)?.lines?.[0]?.t, 1250);
+  entry = { ...entry, syncedLyrics: '' };
+  assert.deepEqual(await findUploadLyrics('12'), { kind: 'plain', text: entry.plainLyrics });
+  entry = { ...entry, trackName: 'Unrelated Song' };
+  assert.equal(await findUploadLyrics('12'), null);
+  assert.deepEqual([...new Set(requests)], ['itunes.apple.com', 'lrclib.net']);
+});

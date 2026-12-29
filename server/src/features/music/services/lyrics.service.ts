@@ -155,7 +155,7 @@ const lookUp = async (songId: string, rejected: Set<string>): Promise<Found> => 
 
 /** Looks a song up at the sources, ruling out entries reported wrong. Exported for checks. */
 export const findLyricsFor = async (
-  songId: string,
+  songId: string | null,
   songData: Record<string, unknown>,
   rejected: Set<string>
 ): Promise<Found> => {
@@ -185,7 +185,13 @@ export const findLyricsFor = async (
     };
   }
 
-  if (!rejected.has('saavn') && songData.has_lyrics !== 'false' && songData.has_lyrics !== false) {
+  if (
+    songId &&
+    !songId.startsWith('upload-') &&
+    !rejected.has('saavn') &&
+    songData.has_lyrics !== 'false' &&
+    songData.has_lyrics !== false
+  ) {
     const text = await saavnPlain(songId).catch(() => null);
     if (text)
       return { kind: 'plain', lines: null, plainText: text, source: 'saavn', sourceRef: 'saavn' };
