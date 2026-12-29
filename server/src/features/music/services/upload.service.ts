@@ -8,7 +8,9 @@ import { randomUUID, createHash } from 'node:crypto';
 import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { audiusMatches, searchTitle, type AudiusTrack } from './audius.logic';
 import { Op } from 'sequelize';
-import { Song } from '@/models/index';
+import { parseLrc } from './lyrics.logic';
+import sequelize from '@/utils/sequelize';
+import { Song, SongLyrics } from '@/models/index';
 import {
   audioDuration,
   maxMusicBytes,
@@ -135,12 +137,13 @@ export async function publishStaged(
   userId: number,
   trackId: string,
   albumId: string,
-  uploadId: unknown
+  uploadId: unknown,
+  lyrics?: unknown
 ) {
   const key = stagingKey(userId, trackId, uploadId);
   if (!key || typeof uploadId !== 'string') throw new UploadError('Invalid upload reference');
   try {
-    const song = await publishTrack(trackId, albumId, { key, uploadId });
+    const song = await publishTrack(trackId, albumId, { key, uploadId }, lyrics);
     void removeObject(key).catch(() => console.warn('Could not clear staged music upload'));
     return song;
   } catch (error) {
@@ -152,10 +155,54 @@ export async function publishStaged(
   }
 }
 
+export function parseUploadLyrics(value: unknown) {
+  if (value === undefined) return null;
+  if (typeof value !== 'string' || Buffer.byteLength(value) > 65536 || value.includes('\0'))
+    throw new UploadError('Use plain text or LRC lyrics up to 64 KB.');
+  const text = value.trim().replace(/\r\n?/g, '\n');
+  if (!text) return null;
+  if (!/\[\d+:/.test(text)) return { kind: 'plain' as const, plainText: text, lines: null };
+  for (const line of text.split('\n')) {
+    if (!line.trim() || /^\s*\[[a-z]+:.*\]\s*$/i.test(line)) continue;
+    if (!/^\s*\[\d{1,3}:[0-5]?\d(?:[.:]\d{1,3})?\]/.test(line))
+      throw new UploadError(
+        'Give each lyric line a timestamp like [00:12.50], or remove timestamps.'
+      );
+  }
+  const lines = parseLrc(text);
+  if (!lines) throw new UploadError('Include at least four timed lyric lines or use plain text.');
+  if (lines.reduce((sum, line) => sum + line.text.length, 0) > 512 * 1024)
+    throw new UploadError('Too many repeated lyric timestamps.');
+  return { kind: 'synced' as const, plainText: null, lines };
+}
+
+async function saveRecording(
+  data: Record<string, unknown>,
+  lyrics: ReturnType<typeof parseUploadLyrics>
+) {
+  if (!lyrics) return (await Song.getOrCreate(data)).songData;
+  return sequelize.transaction(async (transaction) => {
+    const song = await Song.getOrCreate(data, transaction);
+    await SongLyrics.upsert(
+      {
+        songId: song.songId,
+        ...lyrics,
+        source: 'SyncVibe',
+        sourceRef: null,
+        rejectedRefs: [],
+        fetchedAt: new Date(),
+      },
+      { transaction }
+    );
+    return song.songData;
+  });
+}
+
 export async function publishTrack(
   trackId: string,
   albumId: string,
-  source: { audio: Buffer } | { audiusId: string } | { key: string; uploadId: string }
+  source: { audio: Buffer } | { audiusId: string } | { key: string; uploadId: string },
+  rawLyrics?: unknown
 ) {
   const songId = 'upload-' + trackId;
   const existing = await Song.findOne({ where: { songId } });
@@ -163,6 +210,7 @@ export async function publishTrack(
   if (existing && 'uploadId' in source && existing.songData.uploadId === source.uploadId)
     return existing.songData;
   if (existing) throw new UploadError('This recording is already published');
+  const lyrics = parseUploadLyrics(rawLyrics);
   const [track, album] = await Promise.all([
     recording(trackId),
     albumId ? albumById(albumId) : null,
@@ -173,13 +221,15 @@ export async function publishTrack(
     const [match] = audiusMatches(track, [data]);
     if (!match || match.id !== source.audiusId)
       throw new UploadError('This Audius stream is unavailable or no longer matches');
-    const song = await Song.getOrCreate({
-      ...uploadData(track, album, match.duration, match.stream),
-      origin: 'audius',
-      audiusId: match.id,
-      url: match.url,
-    });
-    return song.songData;
+    return saveRecording(
+      {
+        ...uploadData(track, album, match.duration, match.stream),
+        origin: 'audius',
+        audiusId: match.id,
+        url: match.url,
+      },
+      lyrics
+    );
   }
   ensureStorage();
   const { R2_ENDPOINT, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET_NAME, R2_PUBLIC_URL } =
@@ -217,8 +267,8 @@ export async function publishTrack(
   }
   const songData = uploadData(track, album, duration, R2_PUBLIC_URL.replace(/\/$/, '') + '/' + key);
   // Only the fixed providers and the server's own object URL supply catalog fields.
-  const song = await Song.getOrCreate(
-    'uploadId' in source ? { ...songData, uploadId: source.uploadId } : songData
+  return saveRecording(
+    'uploadId' in source ? { ...songData, uploadId: source.uploadId } : songData,
+    lyrics
   );
-  return song.songData;
 }

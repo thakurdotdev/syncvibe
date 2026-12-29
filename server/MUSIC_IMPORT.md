@@ -2,6 +2,12 @@
 
 The web Library shows Add music to accounts with `music.manage`. Audius links stream directly. Publishing an MP3 writes it to the configured public R2 bucket and adds it to the shared catalog.
 
+## Optional lyrics
+
+When publishing a new recording, open Add lyrics to paste text or load a UTF-8 .txt or .lrc file up to 64 KiB. Use at least four timed lines for synced playback. Leave the field empty for automatic lookup. Only include lyrics you have permission to share.
+
+The final publish request accepts an optional `lyrics` string for both MP3s and Audius streams. The API saves the recording and its lyrics in one database transaction. Admin lyrics appear as SyncVibe and are exempt from automatic refresh.
+
 ## YouTube fallback
 
 Install a current [yt-dlp release](https://github.com/yt-dlp/yt-dlp#installation) with its JavaScript components, Node.js and FFmpeg with libmp3lame on the API host. Make sure the API process can find all three on its PATH. The server passes a minimal environment to the tools and ignores user configuration, plugins and cookies. No new API key or database migration is needed.

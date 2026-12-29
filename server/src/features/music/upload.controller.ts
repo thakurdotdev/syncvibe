@@ -65,7 +65,14 @@ export const signMusicUpload: RequestHandler = async (req, res) => {
 
 // Keep multipart requests working for tabs opened before the direct upload rollout.
 export const publishUpload: RequestHandler = async (req, res) => {
-  const { trackId, albumId = '', authorized, uploadId, audiusId: streamId } = req.body ?? {};
+  const {
+    trackId,
+    albumId = '',
+    authorized,
+    lyrics,
+    uploadId,
+    audiusId: streamId,
+  } = req.body ?? {};
   if (
     [req.file, streamId, uploadId].filter((source) => source !== undefined).length !== 1 ||
     (streamId !== undefined && !audiusId(streamId)) ||
@@ -79,11 +86,12 @@ export const publishUpload: RequestHandler = async (req, res) => {
   try {
     const data =
       uploadId !== undefined
-        ? await publishStaged(req.user!.userid, trackId, albumId, uploadId)
+        ? await publishStaged(req.user!.userid, trackId, albumId, uploadId, lyrics)
         : await publishTrack(
             trackId,
             albumId,
-            req.file ? { audio: req.file.buffer } : { audiusId: streamId }
+            req.file ? { audio: req.file.buffer } : { audiusId: streamId },
+            lyrics
           );
     if (!res.headersSent) res.status(201).json({ data });
   } catch (error) {

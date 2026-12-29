@@ -20,7 +20,7 @@ test('staging keys belong to one user and recording and accept no paths', () => 
   assert.equal(validMusicSize(maxMusicBytes), true);
 });
 
-test('signs restricted PUTs, validates private bytes, and can retry a lost publish response', async (t) => {
+test('validates private uploads, saves lyrics with the song and handles a lost publish response', async (t) => {
   const old = process.env;
   process.env = {
     ...old,
@@ -37,14 +37,20 @@ test('signs restricted PUTs, validates private bytes, and can retry a lost publi
   t.after(() => {
     process.env = old;
   });
-  const { Song } = await import('@/models/index');
-  const { prepareMusicUpload, publishStaged } = await import('./upload.service');
+  const { Song, SongLyrics } = await import('@/models/index');
+  const { prepareMusicUpload, publishStaged, parseUploadLyrics } = await import('./upload.service');
+  assert.equal(parseUploadLyrics(undefined), null);
+  assert.deepEqual(parseUploadLyrics('  पहली\r\nदूसरी  '), {
+    kind: 'plain',
+    plainText: 'पहली\nदूसरी',
+    lines: null,
+  });
+  for (const bad of [42, 'आ'.repeat(23000), '[00:01]short', '[00:00]one\nmissing tag', 'a\0b'])
+    assert.throws(() => parseUploadLyrics(bad));
+  const timed = '[ar:test]\n[00:01.25]One\n[00:02]Two\n[00:03]Three\n[00:04]Four';
+  assert.equal(parseUploadLyrics(timed)?.lines?.[0]?.t, 1250);
   let row;
   t.mock.method(Song, 'findOne', async () => row);
-  t.mock.method(Song, 'getOrCreate', async (songData) => {
-    row = { songData };
-    return row;
-  });
   t.mock.method(globalThis, 'fetch', async () =>
     Response.json({
       results: [
@@ -89,7 +95,37 @@ test('signs restricted PUTs, validates private bytes, and can retry a lost publi
   assert.equal(writes, 0);
   bytes = audio;
   const next = await prepareMusicUpload(42, '123', audio.length);
-  const song = await publishStaged(42, '123', '', next.uploadId);
+  const { default: sequelize } = await import('@/utils/sequelize');
+  const tx = {};
+  t.mock.method(sequelize, 'transaction', async (run) => run(tx));
+  let saved;
+  t.mock.method(SongLyrics, 'upsert', async (data, options) => {
+    assert.equal(options.transaction, tx);
+    saved = data;
+  });
+  t.mock.method(Song, 'getOrCreate', async (songData, transaction) => {
+    assert.equal(transaction, tx);
+    assert.equal(songData.lyrics, undefined);
+    row = { songId: songData.id, songData };
+    return row;
+  });
+  const song = await publishStaged(42, '123', '', next.uploadId, timed);
+  assert.equal(saved.songId, 'upload-123');
+  assert.equal(saved.kind, 'synced');
+  assert.equal(saved.source, 'SyncVibe');
+  const { getLyrics, reportWrongLyrics } = await import('./lyrics.service');
+  t.mock.method(SongLyrics, 'findByPk', async () => ({
+    ...saved,
+    kind: 'plain',
+    plainText: 'Manual',
+    fetchedAt: new Date(0),
+  }));
+  assert.deepEqual(await getLyrics('upload-123'), {
+    kind: 'plain',
+    text: 'Manual',
+    source: 'SyncVibe',
+  });
+  assert.equal((await reportWrongLyrics('upload-123')).kind, 'plain');
   assert.equal(song.id, 'upload-123');
   assert.deepEqual(await publishStaged(42, '123', '', next.uploadId), song);
   assert.equal(writes, 1);

@@ -4,6 +4,7 @@ import {
   type InferAttributes,
   type InferCreationAttributes,
   type CreationOptional,
+  type Transaction,
 } from 'sequelize';
 import sequelize from '@/utils/sequelize';
 
@@ -38,24 +39,32 @@ class Song extends Model<InferAttributes<Song>, InferCreationAttributes<Song>> {
     );
   }
 
-  static async getOrCreate(songData: Record<string, unknown>): Promise<Song> {
+  static async getOrCreate(
+    songData: Record<string, unknown>,
+    transaction?: Transaction
+  ): Promise<Song> {
     if (!songData?.id) throw new Error('songData.id is required');
 
     try {
-      return await Song.create({
-        songId: songData.id as string,
-        name: (songData.name as string) ?? (songData.title as string) ?? 'Unknown',
-        artistNames: Song.extractArtistNames(songData),
-        albumName:
-          ((songData.album as Record<string, unknown>)?.name as string) ??
-          (songData.album_name as string) ??
-          (songData.album as string) ??
-          null,
-        language: (songData.language as string) ?? 'unknown',
-        duration: (songData.duration as number) ?? 0,
-        songData,
-      });
+      return await Song.create(
+        {
+          songId: songData.id as string,
+          name: (songData.name as string) ?? (songData.title as string) ?? 'Unknown',
+          artistNames: Song.extractArtistNames(songData),
+          albumName:
+            ((songData.album as Record<string, unknown>)?.name as string) ??
+            (songData.album_name as string) ??
+            (songData.album as string) ??
+            null,
+          language: (songData.language as string) ?? 'unknown',
+          duration: (songData.duration as number) ?? 0,
+          songData,
+        },
+        { transaction }
+      );
     } catch (err) {
+      // A constraint error aborts the caller’s transaction.
+      if (transaction) throw err;
       if (err instanceof Error && err.name === 'SequelizeUniqueConstraintError') {
         const found = await Song.findOne({ where: { songId: songData.id as string } });
         if (!found) throw new Error('Song not found after unique constraint error');
