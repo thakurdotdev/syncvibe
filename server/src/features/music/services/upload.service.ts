@@ -1,3 +1,4 @@
+import { hinglish } from './hinglish.logic';
 import {
   attachmentsEnabled,
   signUpload,
@@ -170,7 +171,8 @@ export async function findUploadLyrics(trackId: string) {
         return '[' + minutes + ':' + seconds + '] ' + text;
       })
       .join('\n') ?? match.plainText;
-  return { kind: match.kind, text };
+  const roman = text && hinglish(text);
+  return { kind: match.kind, text, ...(roman && roman !== text ? { hinglish: roman } : {}) };
 }
 
 export function parseUploadLyrics(value: unknown) {

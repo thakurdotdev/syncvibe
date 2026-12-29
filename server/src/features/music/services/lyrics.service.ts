@@ -1,7 +1,9 @@
+import { hinglish } from './hinglish.logic';
 import { Song, SongLyrics } from '@/models/index';
 import type { LyricLine } from '@/models/music/song-lyrics.model';
 import {
   cleanPlain,
+  mainScript,
   cleanTitle,
   factsOf,
   lyricsOf,
@@ -33,18 +35,22 @@ const RETRY_NONE_MS = 14 * DAY_MS;
 const RETRY_PLAIN_MS = 30 * DAY_MS;
 
 export type LyricsResult =
-  | { kind: 'synced'; lines: LyricLine[]; source: string }
-  | { kind: 'plain'; text: string; source: string }
+  | { kind: 'synced'; lines: LyricLine[]; hinglish?: LyricLine[]; source: string }
+  | { kind: 'plain'; text: string; hinglish?: string; source: string }
   | { kind: 'none' };
 
 type Stored = Pick<SongLyrics, 'kind' | 'lines' | 'plainText' | 'source'>;
 
 const toResult = (row: Stored): LyricsResult => {
   if (row.kind === 'synced' && row.lines?.length) {
-    return { kind: 'synced', lines: row.lines, source: row.source ?? 'lrclib' };
+    const alternate = row.lines.some((line) => /[क-ह]/u.test(line.text))
+      ? { hinglish: row.lines.map((line) => ({ ...line, text: hinglish(line.text) })) }
+      : {};
+    return { kind: 'synced', lines: row.lines, ...alternate, source: row.source ?? 'lrclib' };
   }
   if (row.kind !== 'none' && row.plainText) {
-    return { kind: 'plain', text: row.plainText, source: row.source ?? 'saavn' };
+    const alternate = /[क-ह]/u.test(row.plainText) ? { hinglish: hinglish(row.plainText) } : {};
+    return { kind: 'plain', text: row.plainText, ...alternate, source: row.source ?? 'saavn' };
   }
   return { kind: 'none' };
 };
@@ -83,9 +89,12 @@ const songDataOf = async (songId: string): Promise<Record<string, unknown> | nul
   return body?.data?.songs?.[0] ?? null;
 };
 
+const scriptOf = (entry: LyricsEntry) => mainScript(entry.syncedLyrics || entry.plainLyrics || '');
+
 const lrclibCandidates = async (
   song: SongFacts,
-  rejected: ReadonlySet<string>
+  rejected: ReadonlySet<string>,
+  preferRoman: boolean
 ): Promise<LyricsEntry[]> => {
   const title = cleanTitle(song.title);
   const artist = song.artists[0] ?? '';
@@ -102,13 +111,22 @@ const lrclibCandidates = async (
     const exact = (await getJson(`${LRCLIB_URL}/get?${params}`)) as LyricsEntry | null;
     if (exact?.id) found.push(exact);
     // Timed and this song: no need to search.
-    if (exact?.id && exact.syncedLyrics && pickEntry(song, [exact], rejected)) return found;
+    if (
+      exact?.id &&
+      exact.syncedLyrics &&
+      pickEntry(song, [exact], rejected) &&
+      !(preferRoman && scriptOf(exact) === 'arabic')
+    )
+      return found;
   }
 
   // Then a search by title: our first credit is often not the one LRCLIB has.
   const search = (await getJson(
     `${LRCLIB_URL}/search?${new URLSearchParams({ track_name: title })}`
-  )) as LyricsEntry[] | null;
+  ).catch((error) => {
+    if (found.length && pickEntry(song, found, rejected)) return [];
+    throw error;
+  })) as LyricsEntry[] | null;
   if (Array.isArray(search)) found.push(...search.slice(0, LRCLIB_SEARCH_LIMIT));
 
   // A common title ("Humsafar") fills a search with other songs of that name, so the right one
@@ -163,7 +181,22 @@ export const findLyricsFor = async (
   if (!facts.title) return NOTHING;
 
   // If LRCLIB is down this throws, so "none" isn't remembered for a song that may have lyrics.
-  const entry = pickEntry(facts, await lrclibCandidates(facts, rejected), rejected);
+  const preferRoman =
+    songId === null || facts.language?.toLowerCase() === 'hindi' || songId.startsWith('upload-');
+  const candidates = await lrclibCandidates(facts, rejected, preferRoman);
+  let entry = pickEntry(facts, candidates, rejected);
+  // Urdu often omits short vowels. Prefer an independently matched recording we can romanize.
+  if (preferRoman && entry && scriptOf(entry) === 'arabic') {
+    const timed = lyricsOf(entry, facts.duration)?.kind === 'synced';
+    const alternatives = candidates.filter((candidate) => {
+      const script = scriptOf(candidate);
+      return (
+        (script === 'devanagari' || script === 'latin') &&
+        (!timed || lyricsOf(candidate, facts.duration)?.kind === 'synced')
+      );
+    });
+    entry = pickEntry(facts, alternatives, rejected) ?? entry;
+  }
   const lyrics = entry ? lyricsOf(entry, facts.duration) : null;
   if (entry && lyrics?.kind === 'synced') {
     return {

@@ -155,17 +155,35 @@ test('previews matched lyrics without sending an iTunes ID to Saavn', async (t) 
     syncedLyrics: '[00:01.25]First line\n[00:05]Second line\n[00:09]Third line\n[00:13]Last line',
     plainLyrics: 'A plain text recording for testing',
   };
+  let alternative: typeof entry | undefined;
   const requests: string[] = [];
   t.mock.method(globalThis, 'fetch', async (input) => {
     const url = new URL(input);
     requests.push(url.hostname);
     if (url.hostname === 'itunes.apple.com') return Response.json({ results: [track] });
-    return Response.json(url.pathname.endsWith('/get') ? entry : [entry]);
+    return Response.json(
+      url.pathname.endsWith('/get') ? entry : alternative ? [entry, alternative] : [entry]
+    );
   });
   const synced = await findUploadLyrics('12');
   assert.equal(synced?.kind, 'synced');
   assert.equal(parseUploadLyrics(synced?.text)?.lines?.[0]?.t, 1250);
-  entry = { ...entry, syncedLyrics: '' };
+  const latin = entry;
+  entry = {
+    ...entry,
+    syncedLyrics: '[00:01]ایک دو تین\n[00:05]دو تین چار\n[00:09]تین چار پانچ\n[00:13]چار پانچ چھ',
+  };
+  alternative = {
+    ...entry,
+    id: 10,
+    syncedLyrics: '[00:01]एक दो तीन\n[00:05]दो तीन चार\n[00:09]तीन चार पाँच\n[00:13]चार पाँच छह',
+  };
+  const alternate = await findUploadLyrics('12');
+  assert.match(alternate?.text ?? '', /एक/);
+  assert.match(alternate?.hinglish ?? '', /\[00:05.000\] do/);
+  alternative = undefined;
+  assert.match((await findUploadLyrics('12'))?.text ?? '', /ایک/);
+  entry = { ...latin, syncedLyrics: '' };
   assert.deepEqual(await findUploadLyrics('12'), { kind: 'plain', text: entry.plainLyrics });
   entry = { ...entry, trackName: 'Unrelated Song' };
   assert.equal(await findUploadLyrics('12'), null);

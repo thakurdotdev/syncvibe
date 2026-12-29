@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { matchLyric, rankSearch, words } from './search.logic';
+import { hinglish } from './hinglish.logic';
+import { lyricQueries, matchLyric, rankSearch, words } from './search.logic';
 
 const song = (id: string, name: string, artist = 'Arijit Singh') => ({
   id,
@@ -102,4 +103,17 @@ test('later catalog windows do not reorder earlier pages or duplicate external h
     'b',
     'a',
   ]);
+});
+
+test('Hinglish keeps time tags and finds Roman and Hindi phrases at the same position', () => {
+  assert.equal(hinglish('[00:01.25] भुला देना! Guitar'), '[00:01.25] bhula dena! Guitar');
+  assert.equal(hinglish('मैं हूँ, तुम हो'), 'main hoon, tum ho');
+  assert.deepEqual(lyricQueries('bhoolaa dena'), ['bhoolaa dena', 'bula dena']);
+  assert.ok(lyricQueries('भुला देना').includes('bhula dena'));
+  const lines = [{ t: 3456, text: 'भुला देना' }];
+  for (const query of ['bhula dena', 'hula dena', 'bhoolaa dena']) {
+    assert.equal(matchLyric(query, lines, null)?.positionMs, 3456);
+    assert.equal(matchLyric(query, null, 'Bhula dena')?.text, 'Bhula dena');
+  }
+  assert.equal(matchLyric('dena bhula', lines, null), undefined);
 });

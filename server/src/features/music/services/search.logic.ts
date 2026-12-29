@@ -1,3 +1,4 @@
+import { hinglish } from './hinglish.logic';
 import { closeSpelling } from '../../assistant/services/spelling.logic';
 import { cleanTitle, factsOf } from './lyrics.logic';
 import type { LyricLine } from '@/models/music/song-lyrics.model';
@@ -35,6 +36,11 @@ const sound = (s: string) =>
     .replace(/([kgjtdbp])h/g, '$1')
     .replace(/z/g, 'j')
     .replace(/w/g, 'v');
+// Query both the stored spelling and the existing index's compact Devanagari key.
+export function lyricQueries(query: string) {
+  const q = words(query);
+  return [...new Set([q, sound(q), words(hinglish(query))])].filter(Boolean);
+}
 const similar = (a: string, b: string) =>
   a === b ||
   sound(a) === sound(b) ||
@@ -51,25 +57,34 @@ export function matchLyric(
     ? lines
     : (plain ?? '').split('\n').map((text) => ({ text, t: undefined }));
   const tokens = rows.flatMap(({ text }, row) =>
-    Array.from(text.matchAll(/[\p{L}\p{M}\p{N}]+/gu), (m) => ({
-      row,
-      word: words(m[0]),
-      start: m.index,
-      end: m.index + m[0].length,
-    }))
+    Array.from(text.matchAll(/[\p{L}\p{M}\p{N}]+/gu), (m) => {
+      const word = words(m[0]);
+      return {
+        row,
+        word,
+        roman: /[क-ह]/u.test(m[0]) ? words(hinglish(m[0])) : word,
+        start: m.index,
+        end: m.index + m[0].length,
+      };
+    })
   );
   let best: Match | undefined;
   let bestErrors = 2;
   for (let i = 0; i <= tokens.length - wanted.length; i++) {
     let errors = 0;
     for (const [j, word] of wanted.entries()) {
-      const actual = tokens[i + j]!.word;
+      const { word: actual, roman } = tokens[i + j]!;
       if (
         word === actual ||
+        word === roman ||
+        sound(word) === sound(roman) ||
         (j === wanted.length - 1 && word.length >= 3 && actual.startsWith(word))
       )
         continue;
-      if (++errors >= bestErrors || !similar(word, actual)) {
+      if (
+        ++errors >= bestErrors ||
+        (!similar(word, actual) && (actual === roman || !similar(word, roman)))
+      ) {
         errors = 2;
         break;
       }

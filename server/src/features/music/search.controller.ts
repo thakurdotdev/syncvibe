@@ -81,7 +81,7 @@ export const searchSongs = async (req: Request, res: Response): Promise<void> =>
           artists: descriptive.artists.map(artistName),
           limit,
         }),
-        implicit ? localCandidates(q, 80) : Promise.resolve([]),
+        implicit ? localCandidates(query, 80) : Promise.resolve([]),
       ]);
       const exact = rankSearch(q, literal).ranked.filter((r) => r.match || r.score >= 115);
       const ids = new Set(exact.map((r) => String(r.song.id)));
@@ -113,7 +113,7 @@ export const searchSongs = async (req: Request, res: Response): Promise<void> =>
         ? Promise.resolve([])
         : fetchExternalSearch(query, 50);
     const [local, taste] = await Promise.all([
-      localCandidates(q, offset + searchLimit).catch((error: Error) => {
+      localCandidates(query, offset + searchLimit).catch((error: Error) => {
         console.warn('[Search] Catalog unavailable:', error.message);
         return [];
       }),
