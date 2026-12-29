@@ -1,3 +1,4 @@
+import { penduAudio, songPage } from './services/pendujatt.service';
 import { createRateLimiter } from '@/utils/rate-limiter';
 import { romanizeLyrics, ConversionInputError } from './services/romanize.service';
 import { isRecordingAlbum, maxMusicBytes, validMusicSize } from './services/upload.logic';
@@ -207,5 +208,34 @@ export const editLyrics: RequestHandler = async (req, res) => {
   } catch (error) {
     if (error instanceof UploadError) res.status(400).json({ message: error.message });
     else res.status(502).json({ message: 'Could not save lyrics. Please retry.' });
+  }
+};
+
+const allowPendu = createRateLimiter({ limit: 20, windowMs: 60 * 60 * 1000 });
+export const importPendu: RequestHandler = async (req, res) => {
+  const page = songPage(req.body?.url);
+  const id = req.body?.trackId;
+  if (!page || !validId(id)) {
+    res.status(400).json({ message: 'Paste an HTTPS PenduJatt song page.' });
+    return;
+  }
+  if (!allowPendu(req.user!.userid)) {
+    res.status(429).json({ message: 'Too many PenduJatt imports. Try again later.' });
+    return;
+  }
+  try {
+    const track = await recording(id);
+    const bytes = await penduAudio(page, Math.round(track.trackTimeMillis / 1000));
+    if (res.headersSent) return;
+    if (!bytes)
+      res
+        .status(400)
+        .json({ message: 'The MP3 is invalid or its length does not match this recording.' });
+    else res.set('Cache-Control', 'private, no-store').type('audio/mpeg').send(bytes);
+  } catch {
+    if (!res.headersSent)
+      res.status(502).json({
+        message: 'PenduJatt download unavailable. Check the song page or choose an MP3 file.',
+      });
   }
 };

@@ -19,7 +19,7 @@ const USER_AGENT = 'Mozilla/5.0 (compatible; SyncVibe link preview)';
 export class BlockedAddress extends Error {}
 
 /** DNS that refuses to hand the connection anything but public addresses. */
-const publicLookup: LookupFunction = (hostname, options, callback) => {
+export const publicLookup: LookupFunction = (hostname, options, callback) => {
   dnsLookup(hostname, { ...options, all: true }, (error, addresses: LookupAddress[]) => {
     if (error) {
       callback(error, '', 0);

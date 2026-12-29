@@ -1,4 +1,5 @@
 import {
+  importPendu,
   youtubeImport,
   convertLyrics,
   editLyrics,
@@ -83,6 +84,7 @@ musicRouter.get('/music/uploads/:kind', searchUpload);
 musicRouter.post('/music/uploads/lyrics/convert', convertLyrics);
 musicRouter.put('/music/uploads/lyrics', editLyrics);
 musicRouter.post('/music/uploads/presign', signMusicUpload);
+musicRouter.post('/music/uploads/pendujatt', importPendu);
 musicRouter.post('/music/uploads/youtube', youtubeImport);
 musicRouter.post('/music/uploads', receiveAudio, publishUpload);
 
