@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import axios from 'axios';
 import {
   ArrowLeft,
+  Plus,
   Check,
   Music2,
   Search,
@@ -35,6 +36,7 @@ import { endpoint, sendMusicFile, uploadMessage } from './musicUpload';
 
 const sources = [
   ['File', FileAudio],
+  ['Search', Search],
   ['Link', Link2],
   ['YouTube', Youtube],
   ['Audius', Radio],
@@ -128,7 +130,16 @@ function Lookup({ kind, initial = '', onSelect, selected, onSearch }) {
   );
 }
 
-async function download(url) {
+async function download(url, track) {
+  if (new URL(url).hostname === 'pendujatt.com.se') {
+    const { data } = await axios.post(
+      endpoint + '/pendujatt',
+      { url, trackId: track.id },
+      { responseType: 'blob', timeout: 30000, withCredentials: true }
+    );
+    if (data.type !== 'audio/mpeg') throw new Error();
+    return new File([data], track.name + '.mp3', { type: 'audio/mpeg' });
+  }
   if (new URL(url).protocol !== 'https:') throw new Error('Use an HTTPS link');
   const response = await fetch(url, {
     credentials: 'omit',
@@ -150,6 +161,83 @@ async function download(url) {
     chunks.push(value);
   }
   return new File(chunks, 'recording.mp3', { type: 'audio/mpeg' });
+}
+
+function PenduSearch({ track, load, busy }) {
+  const [term, setTerm] = useState(() =>
+    track.name
+      .replace(/\s*\(From .+\)$/i, '')
+      .trim()
+      .slice(0, 120)
+  );
+  const [query, setQuery] = useState(term);
+  const { data, isFetching, isError, refetch } = useQuery({
+    queryKey: ['music-upload', 'pendujatt', query],
+    queryFn: async ({ signal }) =>
+      (
+        await axios.get(endpoint + '/pendujatt', {
+          params: { q: query },
+          signal,
+          timeout: 12000,
+          withCredentials: true,
+        })
+      ).data.data,
+    staleTime: 300000,
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+  return (
+    <div className='space-y-3'>
+      <h3 className='text-sm font-medium'>Search PenduJatt</h3>
+      <form
+        className='flex gap-2'
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (query === term.trim()) void refetch();
+          else setQuery(term.trim());
+        }}
+      >
+        <Input
+          aria-label='PenduJatt search'
+          className='min-w-0 flex-1'
+          maxLength={120}
+          value={term}
+          onChange={(e) => setTerm(e.target.value)}
+        />
+        <Button type='submit' variant='outline' disabled={!term.trim() || isFetching}>
+          Search
+        </Button>
+      </form>
+      <p aria-live='polite' className='text-xs text-muted-foreground'>
+        {busy ||
+          (isFetching
+            ? 'Searching for recordings…'
+            : isError
+              ? 'Search unavailable. Try again or use Link.'
+              : !data?.length
+                ? 'No song pages found. Try a shorter title or use Link.'
+                : 'Only load recordings you have permission to download.')}
+      </p>
+      {!isFetching && (
+        <div className='max-h-60 overflow-y-auto divide-y'>
+          {data?.map((item) => (
+            <button
+              key={item.url}
+              type='button'
+              className='w-full flex items-center gap-3 py-3 px-1 text-left text-sm hover:bg-muted rounded-lg'
+              onClick={() => load(item.url)}
+            >
+              <span className='flex-1 min-w-0 [overflow-wrap:anywhere]'>
+                <strong className='block'>{item.title}</strong>
+                <span className='text-muted-foreground'>{item.artist}</span>
+              </span>
+              <span className='text-xs font-medium btn-surface rounded-lg px-3 py-2'>Load</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
 }
 
 function AudiusResults({ track, selected, onSelect }) {
@@ -481,15 +569,22 @@ function Recording({ track, onReset }) {
     setFile(audio);
   }
 
-  async function load(e) {
-    e.preventDefault();
+  async function load(url) {
     setBusy('Downloading…');
     choose(null);
     try {
-      choose(await download(e.currentTarget.elements.url.value));
-    } catch {
+      choose(await download(url, track));
+    } catch (error) {
+      const body = error.response?.data;
+      const reason =
+        body instanceof Blob
+          ? await body
+              .text()
+              .then(JSON.parse)
+              .catch(() => null)
+          : null;
       setError(
-        'Use a direct HTTPS MP3 link up to 32 MB that allows browser downloads, or select a file.'
+        reason?.message || 'Could not load the recording. Check the link or choose an MP3 file.'
       );
     } finally {
       setBusy('');
@@ -604,14 +699,14 @@ function Recording({ track, onReset }) {
                 <>
                   <fieldset
                     aria-label='Audio source'
-                    className='min-w-0 grid grid-cols-4 rounded-xl p-1 bg-muted gap-1'
+                    className='min-w-0 grid grid-cols-5 rounded-xl p-1 bg-muted gap-0.5'
                   >
                     {sources.map(([name, Icon]) => (
                       <button
                         key={name}
                         type='button'
                         aria-pressed={source === name}
-                        className='flex flex-col sm:flex-row items-center justify-center rounded-lg gap-1 sm:gap-2 py-2 text-xs sm:text-sm font-medium text-muted-foreground hover:text-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm'
+                        className='min-w-0 flex flex-col sm:flex-row items-center justify-center rounded-lg gap-1 sm:gap-2 py-2 text-[11px] min-[375px]:text-xs sm:text-sm font-medium text-muted-foreground hover:text-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm'
                         onClick={() => {
                           setSource(name);
                           setError('');
@@ -638,17 +733,25 @@ function Recording({ track, onReset }) {
                       />
                     </label>
                   )}
+                  {source === 'Search' && <PenduSearch track={track} load={load} busy={busy} />}
                   {source === 'Link' && (
-                    <form className='space-y-2' onSubmit={load}>
+                    <form
+                      className='space-y-2'
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void load(e.currentTarget.elements.url.value);
+                      }}
+                    >
                       <p className='text-sm text-muted-foreground'>
-                        Paste a direct MP3 link. Streaming pages and previews won’t work.
+                        Paste a PenduJatt song page or a direct MP3 link up to 32 MB. Only load
+                        audio you have permission to download.
                       </p>
                       <div className='flex gap-2'>
                         <Input
                           className='min-w-0 flex-1'
                           type='url'
                           name='url'
-                          aria-label='Direct MP3 link'
+                          aria-label='Direct MP3 link or PenduJatt song page'
                           placeholder='https://…'
                           required
                         />
@@ -759,13 +862,41 @@ function Recording({ track, onReset }) {
                 onToggle={() => setOption(option === 'album' ? null : 'album')}
               >
                 <p className='text-sm text-muted-foreground'>
-                  Choose a release to use its cover and add this song to its track list.
+                  Choose a release to use its cover and link this song.
                 </p>
                 {album && (
                   <Button variant='outline' size='sm' onClick={() => setAlbum(null)}>
                     Unlink album
                   </Button>
                 )}
+                {track.release && album?.id !== track.release.id && (
+                  <button
+                    type='button'
+                    className='flex items-center w-full gap-3 p-3 text-left rounded-xl border hover:bg-muted'
+                    onClick={() => {
+                      setAlbum(track.release);
+                      setOption(null);
+                    }}
+                  >
+                    <img
+                      className='size-12 shrink-0 rounded-md'
+                      src={track.release.image[1].link}
+                      alt=''
+                    />
+                    <span className='min-w-0 flex-1 text-sm [overflow-wrap:anywhere]'>
+                      <span className='block text-xs text-muted-foreground'>
+                        From this recording
+                      </span>
+                      <strong className='block'>{track.release.name}</strong>
+                      <span className='text-xs text-muted-foreground'>
+                        iTunes{track.release.year ? ' · ' + track.release.year : ''} · Uploaded
+                        tracks only
+                      </span>
+                    </span>
+                    <Plus className='size-4 shrink-0' />
+                  </button>
+                )}
+                <p className='text-sm font-medium'>Search JioSaavn albums</p>
                 <Lookup
                   kind='albums'
                   initial={track.album}

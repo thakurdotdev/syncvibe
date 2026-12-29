@@ -1,6 +1,7 @@
+import { penduAudio, songPage, searchPendu } from './services/pendujatt.service';
 import { createRateLimiter } from '@/utils/rate-limiter';
 import { romanizeLyrics, ConversionInputError } from './services/romanize.service';
-import { maxMusicBytes, validMusicSize } from './services/upload.logic';
+import { isRecordingAlbum, maxMusicBytes, validMusicSize } from './services/upload.logic';
 import { searchYoutube, videoId, youtubeAudio, YoutubeError } from './services/youtube.service';
 import type { RequestHandler } from 'express';
 import { audiusId } from './services/audius.logic';
@@ -33,6 +34,14 @@ const validId = (id: unknown): id is string => typeof id === 'string' && /^\d{1,
 
 export const searchUpload: RequestHandler = async (req, res) => {
   const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 120) : '';
+  if (req.params.kind === 'pendujatt' && q) {
+    try {
+      res.json({ data: await searchPendu(q) });
+    } catch {
+      res.status(502).json({ message: 'PenduJatt search unavailable' });
+    }
+    return;
+  }
   if (req.params.kind === 'lyrics' && validId(q)) {
     try {
       res.json({ data: await findUploadLyrics(q) });
@@ -89,7 +98,7 @@ export const publishUpload: RequestHandler = async (req, res) => {
     [req.file, streamId, uploadId].filter((source) => source !== undefined).length !== 1 ||
     (streamId !== undefined && !audiusId(streamId)) ||
     !validId(trackId) ||
-    (albumId !== '' && !validId(albumId)) ||
+    (albumId !== '' && !validId(albumId) && !isRecordingAlbum(albumId)) ||
     (authorized !== 'true' && authorized !== true)
   ) {
     res.status(400).json({ message: 'Choose a recording and confirm permission to share it' });
@@ -116,14 +125,14 @@ export const publishUpload: RequestHandler = async (req, res) => {
 
 export const getAlbum: RequestHandler = async (req, res) => {
   const id = req.params.id;
-  if (!validId(id)) {
+  if (!validId(id) && !isRecordingAlbum(id)) {
     res.sendStatus(400);
     return;
   }
   try {
     res.json({ data: await fullAlbum(id) });
-  } catch {
-    res.sendStatus(502);
+  } catch (error) {
+    res.sendStatus(error instanceof UploadError ? 404 : 502);
   }
 };
 
@@ -207,5 +216,34 @@ export const editLyrics: RequestHandler = async (req, res) => {
   } catch (error) {
     if (error instanceof UploadError) res.status(400).json({ message: error.message });
     else res.status(502).json({ message: 'Could not save lyrics. Please retry.' });
+  }
+};
+
+const allowPendu = createRateLimiter({ limit: 20, windowMs: 60 * 60 * 1000 });
+export const importPendu: RequestHandler = async (req, res) => {
+  const page = songPage(req.body?.url);
+  const id = req.body?.trackId;
+  if (!page || !validId(id)) {
+    res.status(400).json({ message: 'Paste an HTTPS PenduJatt song page.' });
+    return;
+  }
+  if (!allowPendu(req.user!.userid)) {
+    res.status(429).json({ message: 'Too many PenduJatt imports. Try again later.' });
+    return;
+  }
+  try {
+    const track = await recording(id);
+    const bytes = await penduAudio(page, Math.round(track.trackTimeMillis / 1000));
+    if (res.headersSent) return;
+    if (!bytes)
+      res
+        .status(400)
+        .json({ message: 'The MP3 is invalid or its length does not match this recording.' });
+    else res.set('Cache-Control', 'private, no-store').type('audio/mpeg').send(bytes);
+  } catch {
+    if (!res.headersSent)
+      res.status(502).json({
+        message: 'PenduJatt download unavailable. Check the song page or choose an MP3 file.',
+      });
   }
 };

@@ -5,6 +5,8 @@ export interface Track {
   trackName: string;
   artistName: string;
   collectionName: string;
+  collectionId?: number;
+  artworkUrl100?: string;
   trackNumber: number;
   trackTimeMillis: number;
   releaseDate: string;
@@ -20,13 +22,37 @@ export interface Album {
   image: { quality: string; link: string }[];
 }
 
+export function isRecordingAlbum(id: unknown): id is string {
+  return typeof id === 'string' && /^itunes-[1-9]\d{0,17}$/.test(id);
+}
+
 export function trackInfo(track: Track) {
+  const album = track.collectionName.replace(/\s*\(Original Motion Picture Soundtrack\)$/i, '');
+  const year = Number(track.releaseDate?.slice(0, 4)) || 0;
+  const artwork = track.artworkUrl100;
+  const release =
+    track.collectionId &&
+    Number.isSafeInteger(track.collectionId) &&
+    artwork &&
+    /^https:\/\/is\d+-ssl\.mzstatic\.com\/.+\/100x100bb\.jpg$/i.test(artwork)
+      ? {
+          id: 'itunes-' + track.collectionId,
+          name: album,
+          year,
+          language: 'unknown',
+          image: [50, 150, 500].map((size) => ({
+            quality: size + 'x' + size,
+            link: artwork.replace('100x100bb.jpg', size + 'x' + size + 'bb.jpg'),
+          })),
+        }
+      : undefined;
   return {
     id: String(track.trackId),
     name: track.trackName,
     artist: track.artistName,
-    album: track.collectionName.replace(/\s*\(Original Motion Picture Soundtrack\)$/i, ''),
-    year: Number(track.releaseDate?.slice(0, 4)) || 0,
+    album,
+    year,
+    release,
     position: track.trackNumber,
     duration: Math.round(track.trackTimeMillis / 1000),
   };
