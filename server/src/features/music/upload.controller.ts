@@ -1,3 +1,5 @@
+import { createRateLimiter } from '@/utils/rate-limiter';
+import { romanizeLyrics, ConversionInputError } from './services/romanize.service';
 import { maxMusicBytes, validMusicSize } from './services/upload.logic';
 import { searchYoutube, videoId, youtubeAudio, YoutubeError } from './services/youtube.service';
 import type { RequestHandler } from 'express';
@@ -7,6 +9,8 @@ import {
   findTracks,
   recording,
   findStreams,
+  updatePublishedLyrics,
+  findUploadLyrics,
   findAlbums,
   fullAlbum,
   publishTrack,
@@ -29,6 +33,14 @@ const validId = (id: unknown): id is string => typeof id === 'string' && /^\d{1,
 
 export const searchUpload: RequestHandler = async (req, res) => {
   const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 120) : '';
+  if (req.params.kind === 'lyrics' && validId(q)) {
+    try {
+      res.json({ data: await findUploadLyrics(q) });
+    } catch {
+      res.status(502).json({ message: 'Lyrics search unavailable. Try again.' });
+    }
+    return;
+  }
   if (req.params.kind === 'audius' && validId(q)) {
     try {
       res.json({ data: await findStreams(q) });
@@ -155,5 +167,45 @@ export const youtubeImport: RequestHandler = async (req, res) => {
   } finally {
     clearTimeout(timer);
     importing = false;
+  }
+};
+
+const allowConversion = createRateLimiter({ limit: 12, windowMs: 60 * 60 * 1000 });
+export const convertLyrics: RequestHandler = async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  if (!allowConversion(req.user!.userid)) {
+    res.status(429).json({ message: 'Conversion limit reached. Try again later.' });
+    return;
+  }
+  try {
+    res.json({ data: await romanizeLyrics(req.body?.lyrics) });
+  } catch (error) {
+    if (error instanceof ConversionInputError) res.status(400).json({ message: error.message });
+    else
+      res
+        .status(502)
+        .json({ message: 'Could not convert all lines. Your lyrics are unchanged. Please retry.' });
+  }
+};
+
+export const editLyrics: RequestHandler = async (req, res) => {
+  const { songId, original, lyrics, authorized } = req.body ?? {};
+  if (
+    typeof songId !== 'string' ||
+    !/^[-\w]{1,64}$/.test(songId) ||
+    typeof original !== 'string' ||
+    authorized !== true
+  ) {
+    res.status(400).json({ message: 'Choose a song and confirm permission to share its lyrics.' });
+    return;
+  }
+  try {
+    const data = await updatePublishedLyrics(songId, original, lyrics);
+    if (!data)
+      res.status(409).json({ message: 'The saved lyrics changed. Reload before editing again.' });
+    else res.json({ data });
+  } catch (error) {
+    if (error instanceof UploadError) res.status(400).json({ message: error.message });
+    else res.status(502).json({ message: 'Could not save lyrics. Please retry.' });
   }
 };

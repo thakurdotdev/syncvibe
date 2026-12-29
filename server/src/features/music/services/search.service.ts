@@ -1,6 +1,14 @@
+import { hinglish } from './hinglish.logic';
 import { QueryTypes } from 'sequelize';
 import sequelize from '@/utils/sequelize';
-import { SEARCH_WINDOW, matchLyric, words, type Candidate, type SearchSong } from './search.logic';
+import {
+  SEARCH_WINDOW,
+  lyricQueries,
+  matchLyric,
+  words,
+  type Candidate,
+  type SearchSong,
+} from './search.logic';
 import type { LyricLine } from '@/models/music/song-lyrics.model';
 
 const document = `music_words_v1(coalesce(name,'') || ' ' || coalesce("artistNames",'') || ' ' || coalesce("albumName",''))`;
@@ -42,6 +50,10 @@ export async function localCandidates(query: string, limit: number): Promise<Can
     });
     if (!phrase) return rows;
     await sequelize.query('SET LOCAL pg_trgm.word_similarity_threshold = 0.58', { transaction });
+    const variants = lyricQueries(query);
+    const displayRoman = /[a-z]/i.test(query) && !/[क-ह]/u.test(query);
+    const romanQuery = words(hinglish(query));
+    const keys = variants.map((_, i) => '$lyric' + i);
     const hits = await sequelize.query<{
       song: SearchSong;
       lines: LyricLine[] | null;
@@ -50,15 +62,29 @@ export async function localCandidates(query: string, limit: number): Promise<Can
       `
       SELECT s."songData" AS song, l.lines, l.plain_text FROM song_lyrics l
       JOIN songs s ON s."songId"=l.song_id
-      WHERE l.kind <> 'none' AND ${lyrics} %> $q
-      ORDER BY word_similarity($q,${lyrics}) DESC,l.song_id LIMIT 40`,
-      options
+      WHERE l.kind <> 'none' AND (${keys.map((key) => lyrics + ' %> ' + key).join(' OR ')})
+      ORDER BY greatest(${keys.map((key) => 'word_similarity(' + key + ',' + lyrics + ')').join(',')}) DESC,l.song_id LIMIT 40`,
+      {
+        ...options,
+        bind: {
+          ...options.bind,
+          ...Object.fromEntries(variants.map((value, i) => ['lyric' + i, value])),
+        },
+      }
     );
     return [
       ...rows,
       ...hits.flatMap(({ song, lines, plain_text }) => {
-        const match = matchLyric(q, lines, plain_text);
-        return match ? [{ song, match }] : [];
+        const match =
+          matchLyric(q, lines, plain_text) ??
+          (romanQuery !== q ? matchLyric(romanQuery, lines, plain_text) : undefined);
+        if (!match) return [];
+        if (displayRoman) {
+          match.text = hinglish(match.text);
+          if (match.before) match.before = hinglish(match.before);
+          if (match.after) match.after = hinglish(match.after);
+        }
+        return [{ song, match }];
       }),
     ];
   });

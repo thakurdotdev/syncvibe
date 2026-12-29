@@ -1,3 +1,4 @@
+import { ConvertLyrics } from '@/components/Lyrics/LyricsEditor';
 import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -347,6 +348,69 @@ function OptionRow({ icon: Icon, title, value, open, onToggle, children }) {
         />
       </button>
       {open && <div className='space-y-3 pb-4'>{children}</div>}
+    </div>
+  );
+}
+
+function LyricsMatch({ trackId, onUse }) {
+  const [original, setOriginal] = useState(false);
+  const { data, isFetching, isError, refetch } = useQuery({
+    queryKey: ['music-upload', 'lyrics', trackId],
+    queryFn: async ({ signal }) =>
+      (
+        await axios.get(endpoint + '/lyrics', {
+          params: { q: trackId },
+          signal,
+          timeout: 45000,
+          withCredentials: true,
+        })
+      ).data.data,
+    retry: false,
+    staleTime: 300000,
+    refetchOnWindowFocus: false,
+  });
+  const preview = (!original && data?.hinglish) || data?.text;
+  return (
+    <div aria-live='polite' className='rounded-xl bg-muted/50 p-3 text-sm'>
+      {isFetching ? (
+        <p className='flex items-center gap-2'>
+          <LoaderCircle className='size-4 motion-safe:animate-spin' />
+          Finding lyrics on LRCLIB…
+        </p>
+      ) : isError ? (
+        <p>
+          Lyrics lookup unavailable.{' '}
+          <button type='button' className='underline' onClick={() => refetch()}>
+            Try again
+          </button>
+        </p>
+      ) : !data?.text ? (
+        'No match on LRCLIB. You can still add your own lyrics.'
+      ) : (
+        <>
+          <div className='flex items-center justify-between gap-2'>
+            <p className='font-medium'>
+              {data.kind === 'synced' ? 'Synced' : 'Plain'} lyrics{' '}
+              <span className='block text-xs text-muted-foreground'>LRCLIB</span>
+            </p>
+            <Button type='button' size='sm' onClick={() => onUse(preview)}>
+              Use lyrics
+            </Button>
+          </div>
+          {data.hinglish && (
+            <button
+              type='button'
+              className='mt-2 text-xs underline'
+              onClick={() => setOriginal(!original)}
+            >
+              {original ? 'Show Hinglish' : 'Hinglish · Show original'}
+            </button>
+          )}
+          <p className='mt-3 max-h-32 overflow-y-auto whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]'>
+            {preview}
+          </p>
+        </>
+      )}
     </div>
   );
 }
@@ -727,6 +791,16 @@ function Recording({ track, onReset }) {
                 open={option === 'lyrics'}
                 onToggle={() => setOption(option === 'lyrics' ? null : 'lyrics')}
               >
+                {!lyrics.trim() && (
+                  <LyricsMatch
+                    trackId={track.id}
+                    onUse={(text) => {
+                      setLyrics(text);
+                      setLyricsError('');
+                      setAuthorized(false);
+                    }}
+                  />
+                )}
                 <p className='text-sm text-muted-foreground'>
                   Paste text or load a UTF-8 file up to 64 KB. For synced lyrics, time at least four
                   lines like [00:12.50] First line.
@@ -753,6 +827,16 @@ function Recording({ track, onReset }) {
                     setLyricsError('');
                   }}
                 />
+                <ConvertLyrics
+                  text={lyrics}
+                  setBusy={setBusy}
+                  onChange={(value) => {
+                    setLyrics(value);
+                    setLyricsError('');
+                    setAuthorized(false);
+                  }}
+                />
+                {busy === 'Converting lyrics…' && <output className='block text-sm'>{busy}</output>}
                 {lyricsError && (
                   <p role='alert' className='text-sm text-destructive'>
                     {lyricsError}

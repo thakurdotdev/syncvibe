@@ -1,3 +1,4 @@
+import { LyricsEditor } from './LyricsEditor';
 import { MicVocal } from 'lucide-react';
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { useProfile } from '@/Context/Context';
@@ -91,7 +92,12 @@ const LyricsView = ({
 }) => {
   const { data, isPending, isError, refetch } = useLyrics(songId, active);
   const prefetch = usePrefetchLyrics();
-  const lines = data?.kind === 'synced' ? data.lines : null;
+  const { user } = useProfile();
+  const [editing, setEditing] = useState(false);
+  const canEdit = user?.adminPermissions?.includes('music.manage');
+  const [original, setOriginal] = useState(false);
+  const alternate = !original && data?.hinglish;
+  const lines = !editing && data?.kind === 'synced' ? alternate || data.lines : null;
   const [current, setCurrent] = useState(-1);
   const [linesFor, setLinesFor] = useState(songId);
   const scrollRef = useRef(null);
@@ -100,6 +106,7 @@ const LyricsView = ({
 
   // A new song starts at the top, with no line lit.
   if (linesFor !== songId) {
+    setEditing(false);
     setLinesFor(songId);
     setCurrent(-1);
   }
@@ -154,6 +161,17 @@ const LyricsView = ({
     return <Empty failed={isError} onRetry={() => void refetch()} />;
   }
 
+  if (editing && canEdit)
+    return (
+      <div className='h-full overflow-y-auto py-4 px-1'>
+        <LyricsEditor
+          key={songId}
+          songId={songId}
+          lyrics={data}
+          onClose={() => setEditing(false)}
+        />
+      </div>
+    );
   const lineClass =
     size === 'large' ? 'text-2xl sm:text-[1.7rem] leading-snug' : 'text-[19px] leading-[1.35]';
 
@@ -169,6 +187,24 @@ const LyricsView = ({
       )}
     >
       <div className='px-1 pt-6 pb-24'>
+        {canEdit && (
+          <button
+            type='button'
+            className='mr-2 mb-3 rounded-full btn-surface px-3 py-2 text-sm'
+            onClick={() => setEditing(true)}
+          >
+            Edit lyrics
+          </button>
+        )}
+        {data.hinglish && (
+          <button
+            type='button'
+            className='mb-3 rounded-full btn-surface px-3 py-2 text-sm'
+            onClick={() => setOriginal(!original)}
+          >
+            {original ? 'Show Hinglish' : 'Show original'}
+          </button>
+        )}
         {lines ? (
           <ol className='space-y-1'>
             {lines.map((line, index) => {
@@ -209,7 +245,7 @@ const LyricsView = ({
               size === 'large' ? 'text-lg leading-8' : 'text-[15px] leading-7'
             )}
           >
-            {data.text}
+            {alternate || data.text}
           </p>
         )}
         <Footer lyrics={data} songId={songId} />

@@ -50,7 +50,7 @@ const LyricsUnder = ({
           <div className={className} style={{ minHeight: glanceHeight(size) }}>
             {lyrics?.kind === 'synced' ? (
               <LyricsGlance
-                lines={lyrics.lines}
+                lines={lyrics.hinglish || lyrics.lines}
                 getPosition={getPosition}
                 active={active}
                 size={size}

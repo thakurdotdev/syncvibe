@@ -130,3 +130,104 @@ test('validates private uploads, saves lyrics with the song and handles a lost p
   assert.deepEqual(await publishStaged(42, '123', '', next.uploadId), song);
   assert.equal(writes, 1);
 });
+
+test('previews matched lyrics without sending an iTunes ID to Saavn', async (t) => {
+  const old = process.env;
+  process.env = { ...old, DATABASE_URL: 'postgres://localhost/music_test' };
+  t.after(() => {
+    process.env = old;
+  });
+  const { findUploadLyrics, parseUploadLyrics } = await import('./upload.service');
+  const track = {
+    trackId: 12,
+    kind: 'song',
+    trackName: 'Test Recording',
+    collectionName: 'Test Album',
+    artistName: 'Sample Singer',
+    trackTimeMillis: 20000,
+  };
+  let entry = {
+    id: 9,
+    trackName: track.trackName,
+    artistName: track.artistName,
+    albumName: track.collectionName,
+    duration: 20,
+    syncedLyrics: '[00:01.25]First line\n[00:05]Second line\n[00:09]Third line\n[00:13]Last line',
+    plainLyrics: 'A plain text recording for testing',
+  };
+  let alternative: typeof entry | undefined;
+  const requests: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (input) => {
+    const url = new URL(input);
+    requests.push(url.hostname);
+    if (url.hostname === 'itunes.apple.com') return Response.json({ results: [track] });
+    return Response.json(
+      url.pathname.endsWith('/get') ? entry : alternative ? [entry, alternative] : [entry]
+    );
+  });
+  const synced = await findUploadLyrics('12');
+  assert.equal(synced?.kind, 'synced');
+  assert.equal(parseUploadLyrics(synced?.text)?.lines?.[0]?.t, 1250);
+  const latin = entry;
+  entry = {
+    ...entry,
+    syncedLyrics: '[00:01]ایک دو تین\n[00:05]دو تین چار\n[00:09]تین چار پانچ\n[00:13]چار پانچ چھ',
+  };
+  alternative = {
+    ...entry,
+    id: 10,
+    syncedLyrics: '[00:01]एक दो तीन\n[00:05]दो तीन चार\n[00:09]तीन चार पाँच\n[00:13]चार पाँच छह',
+  };
+  // Offer the exact Urdu version to the editor, even with an alternate recording.
+  assert.match((await findUploadLyrics('12'))?.text ?? '', /ایک/);
+  const { findLyricsFor } = await import('./lyrics.service');
+  const alternate = await findLyricsFor(
+    'upload-12',
+    {
+      name: track.trackName,
+      album: track.collectionName,
+      duration: 20,
+      language: 'hindi',
+      artist_map: { artists: [{ name: track.artistName, role: 'singer' }] },
+    },
+    new Set()
+  );
+  assert.match(alternate.lines?.[0]?.text ?? '', /एक/);
+  alternative = undefined;
+  assert.match((await findUploadLyrics('12'))?.text ?? '', /ایک/);
+  entry = { ...latin, syncedLyrics: '' };
+  assert.deepEqual(await findUploadLyrics('12'), { kind: 'plain', text: entry.plainLyrics });
+  entry = { ...entry, trackName: 'Unrelated Song' };
+  assert.equal(await findUploadLyrics('12'), null);
+  assert.deepEqual([...new Set(requests)], ['itunes.apple.com', 'lrclib.net']);
+});
+
+test('catalog edits require the unchanged original and keep line timestamps', async (t) => {
+  const old = process.env;
+  process.env = { ...old, DATABASE_URL: 'postgres://localhost/music_test' };
+  t.after(() => {
+    process.env = old;
+  });
+  const { default: sequelize } = await import('@/utils/sequelize');
+  const { SongLyrics } = await import('@/models/index');
+  const { updatePublishedLyrics } = await import('./upload.service');
+  const existing = {
+    kind: 'synced',
+    source: 'lrclib',
+    lines: [0, 1, 2, 3].map((n) => ({ t: n * 1000, text: 'دو' })),
+    plainText: null,
+    async update(values: object) {
+      Object.assign(this, values);
+    },
+  };
+  t.mock.method(sequelize, 'transaction', async (run) => run({ LOCK: { UPDATE: 'UPDATE' } }));
+  t.mock.method(SongLyrics, 'findByPk', async () => existing);
+  const original = existing.lines.map((_, i) => '[00:0' + i + '.000] دو').join('\n');
+  const draft = original.replaceAll('دو', 'do');
+  assert.equal(await updatePublishedLyrics('a', 'stale', draft), null);
+  assert.equal(existing.source, 'lrclib');
+  const result = await updatePublishedLyrics('a', original, draft);
+  assert.equal(result?.kind, 'synced');
+  if (result?.kind === 'synced') assert.deepEqual(result.lines[2], { t: 2000, text: 'do' });
+  assert.equal(existing.source, 'SyncVibe');
+});
