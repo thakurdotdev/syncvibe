@@ -77,3 +77,13 @@ it('retains unacknowledged APKs for retry and deletes external listings without 
     [1]
   );
 });
+
+it('protects the latest published version and allows retrying a subset of hidden releases', () => {
+  const pending = [
+    { ...rows[0]!, cleanupTarget: 'listing', downloadUrl: rows[2]!.downloadUrl },
+    rows[1]!,
+    { ...rows[2]!, cleanupTarget: 'pending' },
+  ];
+  assert.throws(() => deletionPlan(pending, [2], base), /protected/);
+  assert.equal(deletionPlan(pending, [1], base)[0]?.key, 'updates/syncvibe-v1.0.1.apk');
+});

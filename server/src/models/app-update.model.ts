@@ -9,6 +9,7 @@ import sequelize from '@/utils/sequelize';
 
 class AppUpdate extends Model<InferAttributes<AppUpdate>, InferCreationAttributes<AppUpdate>> {
   declare id: CreationOptional<number>;
+  declare cleanupTarget: string | null;
   declare version: string;
   declare releaseNotes: string | null;
   declare downloadUrl: string | null;
@@ -25,6 +26,11 @@ AppUpdate.init(
       type: DataTypes.INTEGER,
       primaryKey: true,
       autoIncrement: true,
+    },
+    cleanupTarget: {
+      type: DataTypes.TEXT,
+      field: 'cleanup_target',
+      allowNull: true,
     },
     version: {
       type: DataTypes.STRING(50),
