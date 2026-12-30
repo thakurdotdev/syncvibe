@@ -58,6 +58,22 @@ const icons = {
   playing: 'pause',
   working: 'ellipsis-horizontal',
 } as const;
+const pulse = {
+  animationName: {
+    '0%': { opacity: 0.5, transform: [{ translateY: 0 }] },
+    '35%': { opacity: 1, transform: [{ translateY: -3 }] },
+    '70%': { opacity: 0.5, transform: [{ translateY: 0 }] },
+    '100%': { opacity: 0.5, transform: [{ translateY: 0 }] },
+  },
+  animationDuration: 940,
+  animationIterationCount: 'infinite',
+  animationTimingFunction: 'ease-in-out',
+} as const;
+const resize = {
+  transitionProperty: 'transform',
+  transitionDuration: 210,
+  transitionTimingFunction: 'ease-out',
+} as const;
 const bars = [12, 22, 30, 22, 12];
 
 const Artwork = memo(function Artwork({ animate }: { animate: boolean }) {
@@ -73,6 +89,7 @@ export const Halo = memo(function Halo({
   active,
   level,
   compact,
+  pending,
   label,
   onPress,
 }: {
@@ -80,22 +97,22 @@ export const Halo = memo(function Halo({
   active: boolean;
   level: SharedValue<number>;
   compact: boolean;
+  pending: boolean;
   label: string;
   onPress?: () => void;
 }) {
   const { colors, theme } = useTheme();
   const { height, width } = useWindowDimensions();
-  const size = compact
-    ? Math.min(104, width * 0.31, height * 0.16)
-    : Math.min(208, width * 0.51, height * 0.27);
+  const full = Math.min(208, width * 0.51, height * 0.27);
+  const size = compact ? Math.min(120, width * 0.34, height * 0.18) : full;
   const reduce = useReducedMotion();
-  const thinking = mode === 'working';
+  const thinking = mode === 'working' && !pending;
   const listening = mode === 'listening';
-  const animate = active && !reduce && (listening || thinking);
+  const animate = active && !reduce && (listening || mode === 'working');
   const ink = theme === 'light' ? colors.background : colors.foreground;
   const energy = useAnimatedStyle(() => ({ transform: [{ scale: 1 + level.get() * 0.035 }] }));
   const amplitude = useAnimatedStyle(() => ({
-    transform: [{ scaleY: mode === 'listening' && animate ? 0.55 + level.get() * 0.85 : 1 }],
+    transform: [{ scaleY: pending ? 0.55 : listening && animate ? 0.55 + level.get() * 0.85 : 1 }],
   }));
   return (
     <View style={[styles.stage, { height: size * (compact ? 1.18 : 1.32) }]}>
@@ -107,7 +124,13 @@ export const Halo = memo(function Halo({
         style={[styles.target, { width: size, height: size }]}
       >
         <Animated.View pointerEvents='none' style={[styles.center, energy]}>
-          <View style={styles.art}>
+          <Animated.View
+            style={[
+              styles.art,
+              { width: full * 1.66, height: full * 1.66, transform: [{ scale: size / full }] },
+              !reduce && resize,
+            ]}
+          >
             <View
               style={[
                 styles.core,
@@ -121,8 +144,22 @@ export const Halo = memo(function Halo({
               <OrbSurface thinking={thinking} muted={mode === 'error'} />
             </View>
             {mode !== 'error' && <Artwork animate={animate} />}
-          </View>
-          {listening ? (
+          </Animated.View>
+          {thinking ? (
+            <View style={styles.bars}>
+              {[0, 150, 300].map((delay) => (
+                <Animated.View
+                  key={delay}
+                  style={[
+                    styles.dot,
+                    { backgroundColor: ink },
+                    animate && pulse,
+                    animate && { animationDelay: delay },
+                  ]}
+                />
+              ))}
+            </View>
+          ) : listening || pending ? (
             <Animated.View style={[styles.bars, amplitude]}>
               {bars.map((height, index) => (
                 <View key={index} style={[styles.bar, { height, backgroundColor: ink }]} />
@@ -142,12 +179,11 @@ const styles = StyleSheet.create({
   center: { width: '100%', height: '100%', alignItems: 'center', justifyContent: 'center' },
   art: {
     position: 'absolute',
-    width: '166%',
-    height: '166%',
     alignItems: 'center',
     justifyContent: 'center',
   },
   core: { width: '58%', height: '58%', borderRadius: 200 },
   bars: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  dot: { width: 7, height: 7, borderRadius: 4 },
   bar: { width: 5, borderRadius: 3 },
 });

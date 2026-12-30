@@ -1,6 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import Animated, {
   FadeIn,
+  interpolateColor,
+  ZoomIn,
+  ZoomOut,
   FadeInDown,
   FadeOut,
   LinearTransition,
@@ -9,7 +12,10 @@ import Animated, {
 import Feather from '@expo/vector-icons/Feather';
 import { CachedImage } from '@/components/ui/CachedImage';
 import { artistsLine, coverOf } from '@/components/music/detail/format';
-import { Button } from '@/components/ui/button';
+import { Button, VoiceSurface } from './VoiceControls';
+import { scheduleVoiceFeedback } from '@/lib/assistant/voiceFeedback';
+import { voiceGlow } from '@/theme/color';
+import { EASE_OUT } from '@/lib/motion';
 import type { useVoiceTransition } from './useVoiceTransition';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import type { SharedValue } from 'react-native-reanimated';
@@ -55,61 +61,44 @@ export function useVoiceMode({ plan, phase, busy, error, success }: Assistant): 
   return playback ?? 'idle';
 }
 
-const layout = LinearTransition.duration(210);
+const layout = LinearTransition.duration(210).easing(EASE_OUT);
 const enter = FadeInDown.duration(190);
 const fade = FadeIn.duration(160);
 const exit = FadeOut.duration(150);
 
-function Status({
-  phase,
-  mode,
-  review,
-  done,
-}: {
-  phase: Assistant['phase'];
-  mode: Mode;
-  review: string;
-  done?: Assistant['receipt'];
-}) {
-  const { colors } = useTheme();
-  const [waiting, setWaiting] = useState(false);
-  const working = mode === 'working';
-  useEffect(() => {
-    if (!working) return;
-    const timer = setTimeout(() => setWaiting(true), 3200);
-    return () => clearTimeout(timer);
-  }, [phase, working]);
-  const later: Partial<typeof captions> = {
-    thinking: 'Still working on your request',
-    finishing: 'Putting the words together',
-    resolving: 'Looking for a good match',
-    playback: 'Waiting for your player',
-    sending: 'Waiting for chat',
-    saving: 'Waiting for your library',
-  };
-  const detail = working && waiting ? later[phase] || captions[phase] : captions[phase];
-  const label =
-    mode === 'listening'
-      ? phase === 'listening'
-        ? 'Listening'
-        : 'Listening · ' + detail
-      : working
-        ? phase === 'thinking' && !waiting
-          ? 'Working'
-          : 'Working · ' + detail
-        : mode === 'error'
-          ? 'Try again'
-          : review || done || 'Tap to speak';
-  return (
-    <Animated.Text
-      key={label}
-      entering={fade}
-      accessibilityLiveRegion='polite'
-      style={[styles.status, { color: colors.mutedForeground }]}
-    >
-      {label}
-    </Animated.Text>
-  );
+function useFeedback(working: boolean) {
+  const [stage, setStage] = useState<'dots' | 'hint' | null>(null);
+  useLayoutEffect(() => {
+    if (working) return scheduleVoiceFeedback(setStage);
+  }, [working]);
+  if (!working && stage !== null) setStage(null);
+  return working ? stage : null;
+}
+
+function statusFor(phase: Assistant['phase'], mode: Mode, hint: boolean) {
+  if (phase === 'choosing' || phase === 'confirming' || phase === 'choices' || phase === 'readback')
+    return captions[phase];
+  if (mode === 'working' && hint) return captions[phase];
+  return '';
+}
+
+const sleeveEnter = ZoomIn.duration(230).easing(EASE_OUT);
+const shrink = ZoomOut.duration(150).easing(EASE_OUT);
+const discSlide = {
+  animationName: {
+    '0%': { transform: [{ translateX: 0 }, { rotate: '-35deg' }] },
+    '100%': { transform: [{ translateX: 42 }, { rotate: '0deg' }] },
+  },
+  animationDuration: 250,
+  animationTimingFunction: 'ease-out',
+  animationFillMode: 'forwards',
+} as const;
+
+function recordSong({ success, destination, plan, answer, steps }: Assistant) {
+  if (!success || destination !== 'player' || plan?.kind !== 'music' || steps.length > 1)
+    return null;
+  const song = plan.songs[0];
+  return song && answer === 'Playing ' + song.name && coverOf(song.image, 1) ? song : null;
 }
 
 export function ResultIcon({ assistant }: { assistant: Assistant }) {
@@ -117,9 +106,10 @@ export function ResultIcon({ assistant }: { assistant: Assistant }) {
   const { destination, plan } = assistant;
   const current = usePlayerStore((s) => (destination === 'player' ? s.currentSong : null));
   const song = plan?.kind === 'music' ? plan.songs[0] : current;
-  const uri = coverOf(song?.image, 1);
+  const record = recordSong(assistant);
+  const uri = coverOf(song?.image, record ? 2 : 1);
   return (
-    <View style={[styles.icon, { backgroundColor: colors.raised }]}>
+    <View style={[styles.icon, record && styles.cover, { backgroundColor: colors.raised }]}>
       {uri ? (
         <CachedImage source={{ uri }} style={StyleSheet.absoluteFill} />
       ) : (
@@ -138,7 +128,7 @@ export function VoicePanel({
   level,
   mode,
   onToggle,
-  transition: { resultRef, original, close },
+  transition: { resultRef, original, close, returnOrb },
 }: {
   assistant: Assistant;
   level: SharedValue<number>;
@@ -146,7 +136,7 @@ export function VoicePanel({
   onToggle: () => void;
   transition: ReturnType<typeof useVoiceTransition>;
 }) {
-  const { colors } = useTheme();
+  const { colors, theme } = useTheme();
   const reduce = useReducedMotion();
   const {
     plan,
@@ -163,22 +153,17 @@ export function VoicePanel({
   } = assistant;
   const playback = mode === 'playing' || mode === 'paused';
   const review = !!plan && assistant.showReview && !success;
+  const feedback = useFeedback(mode === 'working');
+  const record = recordSong(assistant);
   const status =
-    review && !busy
-      ? plan.kind === 'playlist_choice'
-        ? 'Choose a playlist'
-        : plan.kind === 'change'
-          ? 'Review change'
-          : plan.kind === 'draft'
-            ? 'Review message'
-            : plan.kind === 'music'
-              ? playback
-                ? mode === 'playing'
-                  ? 'Now playing'
-                  : 'Paused'
-                : 'Your selection'
-              : 'Review room action'
-      : '';
+    statusFor(phase, mode, feedback === 'hint') ||
+    (playback
+      ? mode === 'playing'
+        ? 'Now playing'
+        : 'Paused'
+      : phase === 'done' && !success && !assistant.question && !review && !error
+        ? assistant.receipt
+        : '');
   const action = success ? assistant.stay : playback ? onToggle : busy ? finishListening : speak;
   const label = success
     ? 'Keep assistant open'
@@ -198,47 +183,87 @@ export function VoicePanel({
   const preview = phase === 'sending' ? sending : null;
   const response = error || assistant.question || answer;
   const duplicateTitle = !!song && response === 'Playing ' + song.name;
-  const command = text || (!busy && !response && !review ? 'What would you like to do?' : '');
+  const command = record?.name || (returnOrb ? response : success ? '' : text);
+  const tone = interpolateColor(0.18, [0, 1], [colors.foreground, voiceGlow.live[1]]);
+  const compact = returnOrb || review || !!response || steps.length > 1;
+  const detail = record ? artistsLine(record, true) : status;
   const hasResult = !!response || review || !!preview || steps.length > 1;
   return (
     <Animated.View layout={layout} style={styles.voice}>
-      <Animated.View layout={layout}>
-        <Halo
-          mode={mode}
-          level={level}
-          compact={false}
-          active={assistant.visible}
-          onPress={action}
-          label={label}
-        />
-      </Animated.View>
-      <Animated.View layout={layout} style={styles.copy}>
+      {record ? (
+        <Animated.View key='sleeve' entering={reduce ? undefined : sleeveEnter} layout={layout}>
+          <Pressable
+            accessibilityRole='button'
+            accessibilityLabel={label}
+            onPress={action}
+            style={styles.sleeve}
+          >
+            <Animated.View
+              style={[
+                styles.disc,
+                {
+                  backgroundColor: theme === 'dark' ? colors.raised : colors.foreground,
+                  borderColor: colors.mutedForeground,
+                },
+                !reduce && discSlide,
+              ]}
+            >
+              <View style={[styles.groove, { borderColor: colors.mutedForeground }]}>
+                <View style={[styles.center, { backgroundColor: tone }]} />
+              </View>
+            </Animated.View>
+            <Animated.View ref={resultRef} collapsable={false} style={original}>
+              <ResultIcon assistant={assistant} />
+            </Animated.View>
+          </Pressable>
+        </Animated.View>
+      ) : (
+        <Animated.View key='orb' layout={layout} exiting={reduce ? undefined : shrink}>
+          <Animated.View
+            ref={returnOrb ? resultRef : undefined}
+            collapsable={false}
+            style={returnOrb ? original : undefined}
+          >
+            <Halo
+              mode={mode}
+              level={level}
+              compact={compact}
+              pending={mode === 'working' && !feedback}
+              active={assistant.visible}
+              onPress={action}
+              label={label}
+            />
+          </Animated.View>
+        </Animated.View>
+      )}
+      <Animated.View layout={layout} style={[styles.copy, !compact && styles.listeningCopy]}>
         {command ? (
           <Animated.Text
             layout={layout}
             entering={reduce ? undefined : enter}
-            style={[
-              styles.prompt,
-              command.length > 46 && styles.small,
-              { color: colors.foreground },
-            ]}
+            style={[styles.prompt, command.length > 46 && styles.small, { color: tone }]}
+            selectable={returnOrb}
+            accessibilityLiveRegion={success ? 'polite' : 'none'}
             numberOfLines={busy ? 3 : undefined}
           >
             {command}
           </Animated.Text>
         ) : null}
-        <Status
-          key={phase}
-          phase={phase}
-          mode={mode}
-          review={status}
-          done={phase === 'done' && !assistant.question ? assistant.receipt : undefined}
-        />
+        {detail ? (
+          <Animated.Text
+            key={detail}
+            entering={reduce ? undefined : fade}
+            accessibilityLiveRegion='polite'
+            style={[styles.status, { color: colors.mutedForeground }]}
+          >
+            {detail}
+          </Animated.Text>
+        ) : null}
       </Animated.View>
       {hasResult && (
         <Animated.View
           entering={reduce ? undefined : enter}
-          exiting={exit}
+          exiting={reduce ? undefined : exit}
           layout={layout}
           style={styles.results}
         >
@@ -268,38 +293,42 @@ export function VoicePanel({
               ))}
             </View>
           )}
-          {(preview || response) && (
+          {!record && !returnOrb && (preview || response) && (
             <Animated.View
               layout={layout}
-              entering={fade}
+              entering={reduce ? undefined : fade}
               accessibilityLiveRegion='polite'
-              style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}
+              style={styles.full}
             >
-              {success && (
-                <Animated.View collapsable={false} ref={resultRef} style={original}>
-                  <ResultIcon assistant={assistant} />
-                </Animated.View>
-              )}
-              <View style={styles.details}>
-                {(preview || song) && (
-                  <Text
-                    style={[typography.headingLg, { color: colors.foreground }]}
-                    numberOfLines={2}
-                  >
-                    {preview ? 'To ' + preview.recipient : song?.name}
-                  </Text>
-                )}
-                {song && (
-                  <Text style={[typography.bodyMd, { color: colors.mutedForeground }]}>
-                    {artistsLine(song, true)}
-                  </Text>
-                )}
-                {!duplicateTitle && (
-                  <Text selectable style={[typography.bodyMd, { color: colors.foreground }]}>
-                    {preview?.body || response}
-                  </Text>
-                )}
-              </View>
+              <VoiceSurface>
+                <View style={styles.card}>
+                  {success && (
+                    <Animated.View collapsable={false} ref={resultRef} style={original}>
+                      <ResultIcon assistant={assistant} />
+                    </Animated.View>
+                  )}
+                  <View style={styles.details}>
+                    {(preview || song) && (
+                      <Text
+                        style={[typography.headingLg, { color: colors.foreground }]}
+                        numberOfLines={2}
+                      >
+                        {preview ? 'To ' + preview.recipient : song?.name}
+                      </Text>
+                    )}
+                    {song && (
+                      <Text style={[typography.bodyMd, { color: colors.mutedForeground }]}>
+                        {artistsLine(song, true)}
+                      </Text>
+                    )}
+                    {!duplicateTitle && (
+                      <Text selectable style={[typography.bodyMd, { color: colors.foreground }]}>
+                        {preview?.body || response}
+                      </Text>
+                    )}
+                  </View>
+                </View>
+              </VoiceSurface>
             </Animated.View>
           )}
           {success && (
@@ -324,6 +353,28 @@ export function VoicePanel({
   );
 }
 const styles = StyleSheet.create({
+  full: { width: '100%' },
+  sleeve: { paddingRight: 42, marginVertical: 18, justifyContent: 'center' },
+  cover: { width: 144, height: 144, borderRadius: 10 },
+  disc: {
+    position: 'absolute',
+    width: 140,
+    height: 140,
+    borderRadius: 70,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    transform: [{ translateX: 42 }],
+  },
+  groove: {
+    width: 116,
+    height: 116,
+    borderRadius: 58,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  center: { width: 42, height: 42, borderRadius: 21 },
   stay: { minHeight: 48, paddingHorizontal: 20, justifyContent: 'center' },
   voice: { alignItems: 'center', gap: 8 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
@@ -336,8 +387,6 @@ const styles = StyleSheet.create({
     gap: 12,
     width: '100%',
     padding: 16,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 22,
   },
   icon: {
     height: 56,
@@ -347,7 +396,8 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     borderRadius: 16,
   },
-  copy: { alignItems: 'center', maxWidth: 360, gap: 8, minHeight: 72, justifyContent: 'center' },
+  copy: { alignItems: 'center', maxWidth: 360, gap: 8, justifyContent: 'center' },
+  listeningCopy: { minHeight: 72 },
   status: {
     ...typography.labelSm,
     letterSpacing: 0.3,

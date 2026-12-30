@@ -1,12 +1,14 @@
 import { router, useNavigation } from 'expo-router';
 import { useEffect, useLayoutEffect, useState } from 'react';
-import { SettingsGroup, SettingsRow } from '@/components/profile/SettingsGroup';
+import { SettingsRow as ProfileRow } from '@/components/profile/SettingsGroup';
+import { SettingsGroup, SettingsRow } from '@/components/assistant/VoiceControls';
 import { RoomPreview } from '@/components/assistant/RoomPreview';
 import SwipeableModal from '@/components/SwipeableModal';
 import { SheetLayout } from '@/components/security/SheetLayout';
 import { HeaderIconButton, HeaderOrb, StackHeader } from '@/components/ui/AppHeader';
 import { RequestComposer } from '@/components/assistant/RequestComposer';
 import { MessagePreview, MusicPreview } from '@/components/assistant/Preview';
+import { Halo } from '@/components/assistant/Halo';
 import { VoiceAura, useVoiceLevel } from '@/components/assistant/VoiceAura';
 import { usePlayerStore } from '@/stores/playerStore';
 import Animated, { FadeIn, LinearTransition } from 'react-native-reanimated';
@@ -268,7 +270,18 @@ export default function AssistantScreen() {
           importantForAccessibility='no-hide-descendants'
           style={[{ position: 'absolute' }, transition.flying]}
         >
-          <ResultIcon assistant={assistant} />
+          {transition.returnOrb ? (
+            <Halo
+              active={false}
+              compact
+              mode='success'
+              pending={false}
+              level={level}
+              label='Done'
+            />
+          ) : (
+            <ResultIcon assistant={assistant} />
+          )}
         </Animated.View>
       )}
       <SwipeableModal
@@ -301,7 +314,7 @@ export default function AssistantScreen() {
             .join('\n\n')}
         >
           {available && !managesAssistant && (
-            <SettingsRow
+            <ProfileRow
               icon='zap'
               label='AI assistant actions'
               detailLines={0}

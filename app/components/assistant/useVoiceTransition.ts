@@ -18,6 +18,7 @@ export function useVoiceTransition(
   { success, destination, cancel, visible }: Assistant,
   info: boolean
 ) {
+  const returnOrb = success && (destination === 'control' || destination === 'none');
   const navigation = useNavigation();
   const reduced = useReducedMotion();
   const { width, height } = useWindowDimensions();
@@ -46,8 +47,8 @@ export function useVoiceTransition(
       progress.set(1);
       return;
     }
-    const to = flight.get()?.to;
-    if (to && destination === 'control') beginHandoff({ disc: to });
+    const disc = orbOrigin.get()?.art;
+    if (flight.get() && disc && destination === 'control') beginHandoff({ disc });
     if (router.canGoBack()) router.back();
     else router.navigate('/(tabs)/home');
   }, [navigation, flight, progress, destination]);
@@ -61,9 +62,10 @@ export function useVoiceTransition(
       return;
     }
     returning.set(success);
-    if (success && destination !== 'none') {
-      const to =
-        destination === 'library'
+    if (success) {
+      const to = returnOrb
+        ? voiceOrigin.get()
+        : destination === 'library'
           ? libraryOrigin.get()
           : destination === 'room'
             ? roomOrigin.get()
@@ -79,6 +81,7 @@ export function useVoiceTransition(
     );
   }, [
     navigation,
+    returnOrb,
     cancel,
     success,
     destination,
@@ -122,6 +125,8 @@ export function useVoiceTransition(
     const t = 1 - progress.get();
     return {
       opacity: 1,
+      width: from.width,
+      height: from.height,
       left: from.x,
       top: from.y,
       transform: [
@@ -132,5 +137,5 @@ export function useVoiceTransition(
     };
   });
   const original = useAnimatedStyle(() => ({ opacity: flight.get() ? 0 : 1 }));
-  return { surface, close, flying, original, resultRef };
+  return { surface, close, flying, original, resultRef, returnOrb };
 }

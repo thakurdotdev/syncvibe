@@ -1,8 +1,6 @@
-import { SettingsGroup, SettingsRow } from '@/components/profile/SettingsGroup';
+import { SettingsGroup, SettingsRow, Button, Input } from './VoiceControls';
 import { usePlayerStore } from '@/stores/playerStore';
 import { TrackRow } from '@/components/music/detail/TrackRow';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { useTheme } from '@/context/ThemeContext';
 import type { Draft, Music } from '@/lib/assistant/actions';
 import { useState } from 'react';
