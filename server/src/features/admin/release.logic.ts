@@ -4,6 +4,7 @@ export interface Release {
   id: number;
   version: string;
   downloadUrl: string | null;
+  cleanupTarget?: string | null;
 }
 
 // Only the exact key issued by our two Android publishers belongs to this release.
@@ -29,13 +30,16 @@ function fileIdentity(value: string | null) {
 
 export function deletionPlan(rows: Release[], ids: number[], base: string | undefined) {
   const selected = new Set(ids);
-  if (rows[0] && selected.has(rows[0].id))
+  const latest = rows.find((row) => !row.cleanupTarget);
+  if (latest && selected.has(latest.id))
     throw new AdminError('The latest Android release is protected.', 409);
   const targets = rows.filter((row) => selected.has(row.id));
   if (targets.length !== ids.length)
     throw new AdminError('The release list changed. Refresh and select again.', 409);
   const retained = new Set(
-    rows.filter((row) => !selected.has(row.id)).map((row) => fileIdentity(row.downloadUrl))
+    rows
+      .filter((row) => !row.cleanupTarget && !selected.has(row.id))
+      .map((row) => fileIdentity(row.downloadUrl))
   );
   return targets.map((row) => {
     const key = apkKey(row, base);

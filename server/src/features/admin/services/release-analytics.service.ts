@@ -39,7 +39,7 @@ interface CrashGroup {
 export const getReleaseHealth = async (now: Date) => {
   const releases = await AppUpdate.findAll({
     attributes: ['version', 'createdAt'],
-    where: { downloadUrl: { [Op.ne]: null }, createdAt: { [Op.lte]: now } },
+    where: { cleanupTarget: null, downloadUrl: { [Op.ne]: null }, createdAt: { [Op.lte]: now } },
     order: [
       ['createdAt', 'DESC'],
       ['id', 'DESC'],

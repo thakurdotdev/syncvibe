@@ -14,9 +14,18 @@ const withNumericFileSize = <T extends { fileSize: unknown }>(update: T): T => (
   fileSize: update.fileSize == null ? null : Number(update.fileSize),
 });
 
+// Publication checks still see pending versions, but clients must never receive
+// a link once storage cleanup may have started.
+const published = {
+  where: { cleanupTarget: null },
+  attributes: { exclude: ['cleanupTarget'] },
+  order: releaseOrder,
+  raw: true,
+};
+
 export const getLatestUpdate = async (_req: Request, res: Response): Promise<void> => {
   try {
-    const latest = await AppUpdate.findOne({ order: releaseOrder, raw: true });
+    const latest = await AppUpdate.findOne(published);
     res.status(200).json({ success: true, latest: latest && withNumericFileSize(latest) });
   } catch (error) {
     console.error('Error fetching latest update:', error);
@@ -26,7 +35,7 @@ export const getLatestUpdate = async (_req: Request, res: Response): Promise<voi
 
 export const getAllUpdates = async (_req: Request, res: Response): Promise<void> => {
   try {
-    const updates = await AppUpdate.findAll({ order: releaseOrder, raw: true });
+    const updates = await AppUpdate.findAll(published);
     res.status(200).json({ success: true, updates: updates.map(withNumericFileSize) });
   } catch (error) {
     console.error('Error fetching app updates history:', error);
@@ -36,7 +45,7 @@ export const getAllUpdates = async (_req: Request, res: Response): Promise<void>
 
 export const downloadLatestUpdate = async (_req: Request, res: Response): Promise<void> => {
   try {
-    const latest = await AppUpdate.findOne({ order: releaseOrder, raw: true });
+    const latest = await AppUpdate.findOne(published);
     if (!latest?.downloadUrl) {
       res.status(404).json({ success: false, message: 'No release APK available' });
       return;
