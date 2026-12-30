@@ -70,6 +70,7 @@ export default function AdminScreen() {
   const dashboard = can('dashboard.view'),
     users = can('users.view'),
     liveAllowed = dashboard && users,
+    releases = can('app.releases'),
     crashes = can('app.crashes');
   const blurTarget = useRef<View>(null);
   const keyboardVisible = useKeyboardVisible(!panel);
@@ -81,7 +82,8 @@ export default function AdminScreen() {
     Live: liveAllowed,
     Users: users,
     Analytics: dashboard,
-    System: crashes || can('feedback.manage') || can('audit.view') || can('assistant.manage'),
+    System:
+      releases || crashes || can('feedback.manage') || can('audit.view') || can('assistant.manage'),
   };
   const available = (Object.keys(icons) as (keyof typeof icons)[]).filter(
     (name) => permissions[name]
@@ -339,14 +341,22 @@ export default function AdminScreen() {
                     {dashboard && (
                       <SettingsRow
                         icon='package'
-                        label='Releases'
+                        label='Release health'
                         onPress={() => openPanel('Releases')}
                       />
                     )}
                   </SettingsGroup>
                 )}
-                {(can('audit.view') || can('feedback.manage')) && (
+                {(releases || can('audit.view') || can('feedback.manage')) && (
                   <SettingsGroup title='Administration' card>
+                    {releases && (
+                      <SettingsRow
+                        icon='smartphone'
+                        label='Android releases'
+                        detail='Manage published versions and APKs'
+                        onPress={() => router.push('/admin-releases')}
+                      />
+                    )}
                     {can('feedback.manage') && (
                       <SettingsRow
                         icon='inbox'
@@ -359,7 +369,7 @@ export default function AdminScreen() {
                       <SettingsRow
                         icon='list'
                         label='Audit log'
-                        detail='Account and moderation changes'
+                        detail='Account, moderation and release changes'
                         onPress={() => router.push('/admin-audit')}
                       />
                     )}

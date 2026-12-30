@@ -132,3 +132,19 @@ export function parseFeedback(body: unknown) {
   }
   return Object.keys(clean).length ? { ...base, details: clean } : base;
 }
+
+// A single R2 DeleteObjects request accepts up to 1,000 keys.
+export const parseReleaseDeletion = (body: { ids?: unknown; reason?: unknown } | undefined) => {
+  const ids = body?.ids;
+  if (
+    !Array.isArray(ids) ||
+    !ids.length ||
+    ids.length > 1000 ||
+    ids.some((id) => !Number.isSafeInteger(id) || id <= 0 || id > 2147483647) ||
+    new Set(ids).size !== ids.length
+  )
+    throw new AdminError('Choose between 1 and 1,000 distinct releases.');
+  const reason = parseReason(body?.reason);
+  if (reason.includes('\0')) throw new AdminError('Invalid reason');
+  return { ids: ids as number[], reason };
+};
