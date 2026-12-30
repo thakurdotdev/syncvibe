@@ -3,6 +3,8 @@ import { Router } from 'express';
 import { authMiddleware } from '@/middleware/auth.middleware';
 import { requirePermission } from '@/middleware/admin.middleware';
 import {
+  getReleases,
+  deleteReleases,
   deleteSession,
   getFeedback,
   postFeedback,
@@ -93,6 +95,14 @@ adminRouter.delete(
   authMiddleware,
   requirePermission('users.delete'),
   deleteUser
+);
+
+adminRouter.get('/admin/releases', authMiddleware, requirePermission('app.releases'), getReleases);
+adminRouter.delete(
+  '/admin/releases',
+  authMiddleware,
+  requirePermission('app.releases'),
+  deleteReleases
 );
 
 adminRouter.get('/admin/audit', authMiddleware, requirePermission('audit.view'), getAuditLog);

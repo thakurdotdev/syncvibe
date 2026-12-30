@@ -1,3 +1,4 @@
+import { listReleases, removeReleases } from './services/releases.service';
 import { listFeedback, submitFeedback, reviewFeedback } from './services/feedback.service';
 import { getLive } from './services/live.service';
 import type { Request, Response } from 'express';
@@ -5,6 +6,7 @@ import { getClientIp } from '@/utils/helpers';
 import { AdminError } from './admin.errors';
 import { hasPermission, permissionsOf, roleOf } from './admin.permissions';
 import {
+  parseReleaseDeletion,
   parseBefore,
   parseFeedback,
   parseBeforeId,
@@ -199,4 +201,11 @@ export const patchFeedback = handle('Couldn’t update feedback', async (req, re
     throw new AdminError('Invalid feedback update');
   await reviewFeedback(id, req.body.reviewed);
   res.sendStatus(204);
+});
+
+export const getReleases = handle('Couldn’t load Android releases', async (_req, res) => {
+  res.json({ releases: await listReleases() });
+});
+export const deleteReleases = handle('Couldn’t delete Android releases', async (req, res) => {
+  res.json(await removeReleases(actorOf(req), parseReleaseDeletion(req.body)));
 });

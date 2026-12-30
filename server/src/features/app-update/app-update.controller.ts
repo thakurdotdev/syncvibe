@@ -1,3 +1,4 @@
+import { releaseOrder } from './release-order';
 import type { Request, Response } from 'express';
 import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
@@ -15,7 +16,7 @@ const withNumericFileSize = <T extends { fileSize: unknown }>(update: T): T => (
 
 export const getLatestUpdate = async (_req: Request, res: Response): Promise<void> => {
   try {
-    const latest = await AppUpdate.findOne({ order: [['createdAt', 'DESC']], raw: true });
+    const latest = await AppUpdate.findOne({ order: releaseOrder, raw: true });
     res.status(200).json({ success: true, latest: latest && withNumericFileSize(latest) });
   } catch (error) {
     console.error('Error fetching latest update:', error);
@@ -25,7 +26,7 @@ export const getLatestUpdate = async (_req: Request, res: Response): Promise<voi
 
 export const getAllUpdates = async (_req: Request, res: Response): Promise<void> => {
   try {
-    const updates = await AppUpdate.findAll({ order: [['createdAt', 'DESC']], raw: true });
+    const updates = await AppUpdate.findAll({ order: releaseOrder, raw: true });
     res.status(200).json({ success: true, updates: updates.map(withNumericFileSize) });
   } catch (error) {
     console.error('Error fetching app updates history:', error);
@@ -35,7 +36,7 @@ export const getAllUpdates = async (_req: Request, res: Response): Promise<void>
 
 export const downloadLatestUpdate = async (_req: Request, res: Response): Promise<void> => {
   try {
-    const latest = await AppUpdate.findOne({ order: [['createdAt', 'DESC']], raw: true });
+    const latest = await AppUpdate.findOne({ order: releaseOrder, raw: true });
     if (!latest?.downloadUrl) {
       res.status(404).json({ success: false, message: 'No release APK available' });
       return;
