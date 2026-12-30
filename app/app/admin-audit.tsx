@@ -67,7 +67,7 @@ export default function AdminAuditScreen() {
         renderItem={({ item, index }) => {
           const { label, icon } = auditAction(item.action);
           const target = item.target.label ?? `#${item.target.userid}`;
-          const deleted = item.action === 'user.delete';
+          const deleted = item.action === 'user.delete' || item.action === 'app.delete_releases';
           return (
             <TimelineRow
               at={item.at}
@@ -82,7 +82,13 @@ export default function AdminAuditScreen() {
           );
         }}
       />
-      <SwipeableModal isVisible={!!selected} onClose={() => setSelected(null)} maxHeight='90%'>
+      <SwipeableModal
+        scrollable
+        useScrollView
+        isVisible={!!selected}
+        onClose={() => setSelected(null)}
+        maxHeight='90%'
+      >
         {selected && (
           <SheetLayout
             icon={auditAction(selected.action).icon}
@@ -90,7 +96,8 @@ export default function AdminAuditScreen() {
             description={formatDateTime(selected.at)}
           >
             <Text style={{ color: colors.foreground }}>
-              Account · {selected.target.label ?? 'Deleted account'}
+              {selected.action === 'app.delete_releases' ? 'Versions' : 'Account'} ·{' '}
+              {selected.target.label ?? 'Deleted account'}
             </Text>
             <Text style={{ color: colors.foreground }}>
               Admin · {selected.actor?.name ?? 'Unknown'}

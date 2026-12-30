@@ -306,7 +306,28 @@ export type FeedbackItem = {
   createdAt: string;
   reviewed: boolean;
 };
+export interface AndroidRelease {
+  id: number;
+  version: string;
+  createdAt: string;
+  fileSize: number | null;
+  critical: boolean;
+  latest: boolean;
+  managed: boolean;
+}
 export const adminApi = {
+  releases: (api: AxiosInstance) =>
+    run(
+      api.get<{ releases: AndroidRelease[] }>('/api/admin/releases'),
+      'Couldn’t load Android releases'
+    ),
+  deleteReleases: (api: AxiosInstance, ids: number[], reason: string) =>
+    run(
+      api.delete<{ deleted: number[]; failed: number[] }>('/api/admin/releases', {
+        data: { ids, reason },
+      }),
+      'Couldn’t delete Android releases'
+    ),
   feedback: (api: AxiosInstance, reviewed: boolean, before: number | null) =>
     run(
       api.get<{ items: FeedbackItem[]; nextBefore: number | null }>('/api/admin/feedback', {
@@ -394,6 +415,7 @@ export const adminApi = {
 
 /** Query keys, so a change can refresh what it affects. */
 export const adminKeys = {
+  releases: ['admin', 'releases'] as const,
   feedback: ['admin', 'feedback'] as const,
   all: ['admin'] as const,
   dashboard: (days: AnalyticsRange) => ['admin', 'dashboard', days] as const,
@@ -413,6 +435,7 @@ const AUDIT_ACTIONS: Record<string, { label: string; icon: FeatherIcon }> = {
   'user.revoke_sessions': { label: 'Signed out everywhere', icon: 'log-out' },
   'user.revoke_session': { label: 'Signed out a device', icon: 'smartphone' },
   'user.reset_profile': { label: 'Cleared profile', icon: 'edit-3' },
+  'app.delete_releases': { label: 'Deleted Android releases', icon: 'trash-2' },
   'user.delete': { label: 'Deleted account', icon: 'trash-2' },
 };
 
