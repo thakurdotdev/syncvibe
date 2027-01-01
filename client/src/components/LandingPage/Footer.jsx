@@ -7,6 +7,7 @@ const COLUMNS = [
   {
     title: 'Product',
     links: [
+      ['About SyncVibe', '/about'],
       ['How it works', '/#how-it-works', true],
       ['Features', '/#features', true],
       ['Pricing', '/#pricing', true],

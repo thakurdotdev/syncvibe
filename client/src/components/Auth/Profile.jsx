@@ -1,3 +1,4 @@
+import { CreatorSettings } from '../Creator';
 import { useLogout } from '@/hooks/useLogout';
 import { uploadToCloudinary } from '@/Utils/cloudinaryUpload';
 import axios from 'axios';
@@ -34,7 +35,7 @@ const Profile = () => {
 
   const [followers, setFollowers] = useState([]);
   const [following, setFollowing] = useState([]);
-  const [followersLoading, setFollowersLoading] = useState(false);
+  const [followersLoading, setFollowersLoading] = useState(Boolean(user?.userid));
   const [loading, setLoading] = useState(false);
 
   // Dialog & Modal states
@@ -66,7 +67,6 @@ const Profile = () => {
 
   useEffect(() => {
     if (!user?.userid) return;
-    setFollowersLoading(true);
     getFollowList(user.userid)
       .then(({ followers, following }) => {
         setFollowersLoading(false);
@@ -130,6 +130,7 @@ const Profile = () => {
           onLogout={() => setIsLogoutAlertOpen(true)}
         />
 
+        <CreatorSettings user={user} />
         {/* Tabbed Navigation */}
         <Tabs defaultValue='overview' className='space-y-6'>
           <div className='flex justify-center sm:justify-start'>

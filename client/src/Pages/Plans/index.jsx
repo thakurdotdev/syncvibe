@@ -26,13 +26,15 @@ const planFeatures = {
     'Up to 3 songs in the room queue',
     'Basic music streaming',
     'Create playlists',
+    '30-day listening stats',
   ],
   PRO: [
     'Up to 10 members in group music',
     'Up to 50 songs in the room queue',
+    'Profile titles, themes and animated photos',
     'Real-time chat in groups',
     'Priority support',
-    'Exclusive badges',
+    'Pro badge',
   ],
 };
 
@@ -61,9 +63,10 @@ export default function PlansPage() {
   useEffect(() => {
     if (!socket) return;
 
-    const handlePaymentSuccess = (data) => {
+    const handlePaymentSuccess = () => {
       toast.success('Payment successful! PRO features activated.');
       queryClient.invalidateQueries({ queryKey: paymentKeys.entitlement() });
+      queryClient.invalidateQueries({ queryKey: ['extras'] });
       setProcessingPlan(null);
     };
 

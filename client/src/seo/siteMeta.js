@@ -127,6 +127,7 @@ export const PUBLIC_INDEXABLE_PATHS = [
   '/plans',
   '/download',
   '/releases',
+  '/about',
   '/privacy-policy',
   '/terms-of-services',
   '/refund-policy',
@@ -193,6 +194,16 @@ export const ROUTE_SEO = {
     ogType: 'website',
     sitemap: { priority: '0.7', changefreq: 'weekly', lastmod: LAST_UPDATED },
     breadcrumb: 'Releases',
+  },
+  '/about': {
+    title: 'About SyncVibe — Pankaj Thakur',
+    description:
+      'Meet Pankaj Thakur, the developer behind SyncVibe, and learn why he built shared listening rooms for web and Android.',
+    robots: 'index, follow',
+    canonical: SITE_URL + '/about',
+    ogType: 'website',
+    sitemap: { priority: '0.6', changefreq: 'monthly', lastmod: '2026-12-31' },
+    breadcrumb: 'About SyncVibe',
   },
   '/privacy-policy': {
     keywords: 'SyncVibe privacy policy, listening history, personal data',

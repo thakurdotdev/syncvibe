@@ -23,6 +23,7 @@ const Profile = lazy(() => import('./components/Auth/Profile'));
 const SeeUserProfile = lazy(() => import('./components/Auth/SeeUserProfile'));
 const Chat = lazy(() => import('./components/Chat/Chat'));
 const Home = lazy(() => import('./components/LandingPage/Home'));
+const About = lazy(() => import('./components/Creator').then((m) => ({ default: m.About })));
 const PrivacyPolicy = lazy(() => import('./components/LandingPage/PrivacyPolicy'));
 const TermsOfService = lazy(() => import('./components/LandingPage/TermOfService'));
 const RefundPolicy = lazy(() => import('./components/LandingPage/RefundPolicy'));
@@ -114,6 +115,7 @@ export const publicRoutes = [
   { path: '/login', element: <Login /> },
   // Passkey sign-in starts from the login page. Old links to this page land there.
   { path: '/passkey-login', element: <Navigate to='/login' replace /> },
+  { path: '/about', element: <About /> },
   { path: '/privacy-policy', element: <PrivacyPolicy /> },
   { path: '/terms-of-services', element: <TermsOfService /> },
   { path: '/refund-policy', element: <RefundPolicy /> },

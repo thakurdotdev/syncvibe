@@ -1,0 +1,317 @@
+import './Profile/styles.css';
+import { useProfile } from '@/Context/Context';
+import axios from 'axios';
+import { useEffect, useState } from 'react';
+import { useQuery, useMutation } from '@tanstack/react-query';
+import { Link, useLocation } from 'react-router-dom';
+import { GitHubLogoIcon, InstagramLogoIcon, LinkedInLogoIcon } from '@radix-ui/react-icons';
+import { ArrowUpRight, X } from 'lucide-react';
+import { toast } from 'sonner';
+import { AUTHOR } from '@/seo/siteMeta';
+import { useUiStore } from '@/stores/uiStore';
+import { selectBusy, useCallStore } from '@/stores/callStore';
+import { Button } from './ui/button';
+
+const api = axios.create({ baseURL: `${import.meta.env.VITE_API_URL}/api`, withCredentials: true });
+const record = (event) =>
+  api
+    .post('/creator/event', { event }, { timeout: 15000 })
+    .then((r) => r.data.first)
+    .catch(() => null);
+const avatar =
+  'https://res.cloudinary.com/dr7lkelwl/image/upload/c_thumb,h_200,w_200/r_max/f_auto/v1745152151/lmdhpag0p6ubockyjs1q.jpg';
+
+function Links({ track = false }) {
+  return (
+    <div className='flex items-center gap-1 max-[359px]:gap-0'>
+      <Button asChild size='sm' className='mr-auto rounded-full'>
+        <a
+          href={AUTHOR.url}
+          target='_blank'
+          rel='noopener noreferrer'
+          onClick={() => track && record('portfolio')}
+        >
+          Portfolio <ArrowUpRight />
+        </a>
+      </Button>
+      {[
+        [
+          AUTHOR.xUrl,
+          'X',
+          <svg key='x' viewBox='0 0 24 24' fill='currentColor'>
+            <path d='M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z' />
+          </svg>,
+        ],
+        ['https://instagram.com/thakurdotdev', 'Instagram', <InstagramLogoIcon key='ig' />],
+        ['https://linkedin.com/in/thakurdotdev', 'LinkedIn', <LinkedInLogoIcon key='li' />],
+        [AUTHOR.githubUrl, 'GitHub', <GitHubLogoIcon key='gh' />],
+      ].map(([url, label, icon]) => (
+        <Button className='max-[359px]:w-9' key={label} asChild variant='ghost' size='icon'>
+          <a aria-label={label} title={label} href={url} target='_blank' rel='noopener noreferrer'>
+            {icon}
+          </a>
+        </Button>
+      ))}
+    </div>
+  );
+}
+
+const canDisplayIntro = () =>
+  !document.hidden &&
+  document.hasFocus() &&
+  !document.activeElement?.matches('input,textarea,[contenteditable]') &&
+  !document.querySelector('[role=dialog],[role=alertdialog],[role=menu]');
+
+export function CreatorIntro({ userid }) {
+  const { pathname } = useLocation();
+  const busy = useCallStore(selectBusy);
+  const player = useUiStore((s) => s.playerSheetOpen);
+  const [shown, show] = useState(false);
+  const eligible = pathname === '/home' && !busy && !player;
+  useEffect(() => {
+    if (!userid) return;
+    if (shown) return;
+    const key = 'creator-intro:' + userid;
+    let elapsed = 0;
+    try {
+      elapsed = Number(localStorage.getItem(key)) || 0;
+    } catch {}
+    if (elapsed < 0) return;
+    let last = Date.now(),
+      pending = false,
+      disposed = false;
+    const save = () => {
+      try {
+        localStorage.setItem(key, String(elapsed));
+      } catch {}
+    };
+    const tick = async () => {
+      const now = Date.now();
+      if (!document.hidden && document.hasFocus()) elapsed += Math.min(now - last, 2000);
+      last = now;
+      if (elapsed < 300000 || pending || !eligible || !canDisplayIntro()) return;
+      pending = true;
+      const requested = Date.now();
+      const first = await record('reserve');
+      if (disposed) return;
+      if (first === false) {
+        elapsed = -1;
+        save();
+        clearInterval(timer);
+        return;
+      }
+      if (first === null || !canDisplayIntro() || Date.now() - requested > 20000) {
+        elapsed = 240000;
+        pending = false;
+        return;
+      }
+      show(true);
+    };
+    const timer = setInterval(tick, 1000);
+    window.addEventListener('pagehide', save);
+    return () => {
+      disposed = true;
+      clearInterval(timer);
+      window.removeEventListener('pagehide', save);
+      save();
+    };
+  }, [userid, eligible, shown]);
+  if (shown && !eligible) show(false);
+  useEffect(() => {
+    if (!shown || !eligible) return;
+    // Wait for the entry animation before counting the impression.
+    const confirm = setTimeout(() => {
+      if (canDisplayIntro()) void record('impression');
+      else show(false);
+    }, 250);
+    const timer = setTimeout(() => show(false), 15000);
+    return () => {
+      clearTimeout(confirm);
+      clearTimeout(timer);
+    };
+  }, [shown, eligible]);
+  if (!shown || !eligible) return null;
+  return (
+    <aside
+      aria-label='Meet the developer'
+      className='fixed z-30 right-3 bottom-[calc(6rem+env(safe-area-inset-bottom))] w-[min(22rem,calc(100vw-1.5rem))] rounded-3xl border bg-card p-4 text-card-foreground shadow-xl motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2 md:right-6 md:bottom-28'
+    >
+      <div className='flex items-center gap-3'>
+        <img src={avatar} alt='' className='size-11 rounded-full' />
+        <div>
+          <p className='font-semibold'>Hi, I’m Pankaj Thakur</p>
+          <p className='text-xs text-muted-foreground'>Founder of SyncVibe</p>
+        </div>
+        <Button
+          size='icon'
+          variant='ghost'
+          aria-label='Dismiss introduction'
+          className='ml-auto'
+          onClick={() => {
+            show(false);
+            record('dismissal');
+          }}
+        >
+          <X />
+        </Button>
+      </div>
+      <p className='my-3 text-sm text-muted-foreground'>
+        I built SyncVibe so friends can listen together from anywhere. Follow along to see what I’m
+        building next.
+      </p>
+      <Links track />
+    </aside>
+  );
+}
+
+export function About() {
+  const { user } = useProfile();
+  return (
+    <main className='mx-auto max-w-2xl px-5 pt-32 pb-20'>
+      <div className='flex items-center gap-4'>
+        <img src={avatar} alt='Pankaj Thakur' className='size-16 rounded-full' />
+        <div>
+          <p className='font-semibold'>Pankaj Thakur</p>
+          <p className='text-sm text-muted-foreground'>Founder of SyncVibe</p>
+        </div>
+      </div>
+      <h1 className='section-title my-8'>About SyncVibe</h1>
+      <div className='space-y-5 text-lg leading-relaxed'>
+        <p>
+          Hi, I’m Pankaj. I built SyncVibe around a simple idea. Sharing a song should feel like
+          sitting next to someone and listening together.
+        </p>
+        <p>
+          A link lets a friend hear a song later. In a SyncVibe room, you hear the same chorus at
+          the same time. You can take turns adding songs, chat and react as you listen.
+        </p>
+        <p>
+          I build the web and Android apps. You can find my other projects and follow my work here.
+        </p>
+      </div>
+      <div className='my-7 max-w-xs'>
+        <Links track={!!user?.userid} />
+      </div>
+      <div className='hairline-glow my-8' />
+      <h2 className='text-xl font-semibold'>Support SyncVibe</h2>
+      <p className='my-3 text-muted-foreground'>
+        Enjoy listening together? A Pro subscription helps me keep building SyncVibe.
+      </p>
+      <Button asChild variant='outline'>
+        <Link to='/plans' onClick={() => user?.userid && record('support')}>
+          Explore Pro <ArrowUpRight />
+        </Link>
+      </Button>
+    </main>
+  );
+}
+
+export function useExtras(user) {
+  return useQuery({
+    queryKey: ['extras', user?.userid],
+    queryFn: async () => (await api.get('/profile/extras')).data,
+    enabled: !!user?.userid,
+  });
+}
+export function CreatorSettings({ user }) {
+  const extras = useExtras(user);
+  const [message, setMessage] = useState('');
+  const support = useMutation({
+    mutationFn: () =>
+      api.post('/app/feedback', { kind: 'bug', appVersion: '1.0.0', priority: true, message }),
+    onSuccess: () => {
+      setMessage('');
+      toast.success('Sent to priority support');
+    },
+    onError: () => toast.error('Could not send. Try again later.'),
+  });
+  const report = useQuery({
+    queryKey: ['creatorReport', user?.userid],
+    enabled: !!user?.isFounder,
+    queryFn: async () => (await api.get('/creator/report')).data,
+  });
+  const save = useMutation({
+    mutationFn: (change) => api.put('/profile/style', change),
+    onSuccess: () => extras.refetch(),
+    onError: () => toast.error('Could not save profile style'),
+  });
+  const data = extras.data;
+  return (
+    <section className='surface-card space-y-4 rounded-2xl p-4'>
+      {data && (
+        <p className='text-sm'>
+          Last 30 days · {data.minutes} minutes · {data.plays} plays · {data.tracks} distinct songs
+        </p>
+      )}
+      {data?.pro && (
+        <>
+          {Object.entries({
+            title: 'Profile title',
+            theme: 'Profile theme',
+            motion: 'Photo animation',
+          }).map(([field, label]) => (
+            <label
+              key={field}
+              className='flex flex-wrap items-center justify-between gap-2 font-medium'
+            >
+              {label}
+              <select
+                className='surface-input rounded-lg p-2 text-sm'
+                disabled={save.isPending}
+                value={data[field]}
+                onChange={(e) => save.mutate({ field, value: e.target.value })}
+              >
+                <option value=''>None</option>
+                {data.options[field].map((t) => (
+                  <option key={t}>{t}</option>
+                ))}
+              </select>
+            </label>
+          ))}
+          <details>
+            <summary className='cursor-pointer font-medium'>Priority support</summary>
+            <p className='my-2 text-sm text-muted-foreground'>
+              Sending shares your account email with support so we can reply.
+            </p>
+            <textarea
+              aria-label='Support request'
+              className='surface-input mb-2 w-full rounded-xl p-3'
+              placeholder='How can we help?'
+              maxLength={2000}
+              value={message}
+              onChange={(e) => setMessage(e.target.value)}
+            />
+            <Button
+              disabled={!message.trim() || support.isPending}
+              onClick={() => support.mutate()}
+            >
+              Send request
+            </Button>
+          </details>
+        </>
+      )}
+      <div className='flex flex-wrap items-center justify-between gap-3'>
+        <Link className='font-medium hover:underline' to='/about'>
+          Meet the developer ↗
+        </Link>
+        {data && !data.pro && (
+          <Button asChild variant='outline' size='sm'>
+            <Link to='/plans' onClick={() => record('support')}>
+              Support SyncVibe
+            </Link>
+          </Button>
+        )}
+      </div>
+      {report.data && (
+        <div className='text-sm'>
+          <h3 className='font-semibold'>Creator analytics · unique accounts</h3>
+          <p>
+            {report.data.impressions} introductions · {report.data.dismissals} closed ·{' '}
+            {report.data.portfolioClicks} portfolio clicks · {report.data.supportClicks} support
+            clicks · {report.data.conversions} paid within 7 days of support
+          </p>
+        </div>
+      )}
+    </section>
+  );
+}

@@ -1,6 +1,7 @@
+import '../Profile/styles.css';
 import { getProfileCloudinaryUrl } from '@/Utils/Cloudinary';
 import axios from 'axios';
-import { useCallback, useContext, useEffect, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { Context } from '../../Context/Context';
@@ -22,37 +23,43 @@ const SeeUserProfile = () => {
     following: [],
     isFollowing: false,
   });
-  const [loading, setLoading] = useState(Boolean(userid));
-
-  const fetchData = useCallback(async () => {
-    try {
-      setLoading(true);
-      const [userResponse, followListResponse] = await Promise.all([
-        axios.get(`${import.meta.env.VITE_API_URL}/api/user/profile/${userid}`, {
-          withCredentials: true,
-        }),
-        getFollowList(userid),
-      ]);
-
-      setUserData({
-        user: userResponse.data,
-        followers: followListResponse.followers,
-        following: followListResponse.following,
-        isFollowing: followListResponse.followers.some(
-          (follower) => follower?.followerDetail?.userid === CurrUser?.userid
-        ),
-      });
-      setLoading(false);
-    } catch (error) {
-      setLoading(false);
-      console.error('Error fetching data:', error);
-      toast.error('Failed to load user data');
-    }
-  }, [userid, CurrUser]);
+  const [loadedId, setLoadedId] = useState(null);
 
   useEffect(() => {
-    if (userid) fetchData();
-  }, [fetchData, userid]);
+    if (!userid) return;
+    let cancelled = false;
+    const fetchData = async () => {
+      try {
+        const [userResponse, followListResponse] = await Promise.all([
+          axios.get(`${import.meta.env.VITE_API_URL}/api/user/profile/${userid}`, {
+            withCredentials: true,
+          }),
+          getFollowList(userid),
+        ]);
+
+        if (cancelled) return;
+        setUserData({
+          user: userResponse.data,
+          followers: followListResponse.followers,
+          following: followListResponse.following,
+          isFollowing: followListResponse.followers.some(
+            (follower) => follower?.followerDetail?.userid === CurrUser?.userid
+          ),
+        });
+        setLoadedId(userid);
+      } catch (error) {
+        if (cancelled) return;
+        setUserData((prev) => ({ ...prev, user: null }));
+        setLoadedId(userid);
+        console.error('Error fetching data:', error);
+        toast.error('Failed to load user data');
+      }
+    };
+    void fetchData();
+    return () => {
+      cancelled = true;
+    };
+  }, [userid, CurrUser?.userid]);
 
   const handleFollow = async () => {
     try {
@@ -77,7 +84,7 @@ const SeeUserProfile = () => {
     }
   };
 
-  if (loading)
+  if (userid && loadedId !== userid)
     return (
       <div className='grid h-[60vh] place-items-center'>
         <Loader2 className='h-6 w-6 animate-spin text-muted-foreground' />
@@ -103,7 +110,10 @@ const SeeUserProfile = () => {
 
   return (
     <div className='mx-auto w-full max-w-2xl px-4 py-8 md:py-14'>
-      <div className='relative overflow-hidden rounded-3xl border border-border bg-card'>
+      <div
+        data-profile-theme={profile.style?.theme}
+        className='relative overflow-hidden rounded-3xl border border-border bg-card'
+      >
         <img
           src={getProfileCloudinaryUrl(profile.profilepic)}
           alt=''
@@ -114,9 +124,20 @@ const SeeUserProfile = () => {
           <img
             src={getProfileCloudinaryUrl(profile.profilepic)}
             alt={profile.name}
+            data-avatar-motion={profile.style?.motion}
             className='h-28 w-28 rounded-full object-cover ring-4 ring-card shadow-xl md:h-32 md:w-32'
           />
           <h1 className='mt-4 text-3xl font-bold'>{profile.name}</h1>
+          {profile.style?.pro && (
+            <span className='rounded-full bg-primary px-3 py-1 text-xs text-primary-foreground'>
+              Pro
+            </span>
+          )}
+          {(profile.isFounder || profile.style?.title) && (
+            <span className='rounded-full bg-muted px-3 py-1 text-xs'>
+              {profile.isFounder ? 'Founder' : profile.style?.title}
+            </span>
+          )}
           <p className='text-sm text-muted-foreground'>@{profile.username}</p>
           {profile.bio && <p className='mt-3 max-w-md text-sm leading-relaxed'>{profile.bio}</p>}
 

@@ -217,6 +217,8 @@ function renderFallbackBody(pathname) {
       return renderDownloadBody(false);
     case '/releases':
       return renderDownloadBody(true);
+    case '/about':
+      return '<main><h1>About SyncVibe</h1><p>I’m <a href="https://thakur.dev">Pankaj Thakur</a>. I built SyncVibe so friends can listen to music together on web and Android.</p></main>';
     case '/privacy-policy':
       return renderLegalBody({
         title: 'Privacy Policy',

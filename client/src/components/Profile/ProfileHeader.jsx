@@ -1,3 +1,4 @@
+import { useExtras } from '../Creator';
 import { BadgeCheck, Camera, Edit3, Loader2, LogOut } from 'lucide-react';
 import { memo } from 'react';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -17,8 +18,12 @@ const ProfileHeader = memo(
     onEditProfile,
     onLogout,
   }) => {
+    const { data } = useExtras(user);
     return (
-      <div className='relative rounded-2xl border border-border/80 bg-card/60 backdrop-blur-xl shadow-sm overflow-hidden mb-6'>
+      <div
+        data-profile-theme={data?.theme}
+        className='relative rounded-2xl border border-border/80 bg-card/60 backdrop-blur-xl shadow-sm overflow-hidden mb-6'
+      >
         {/* Banner Gradient Mesh */}
         <div className='h-28 sm:h-36 w-full bg-gradient-to-r from-primary/25 via-primary/10 to-transparent relative'>
           <div className='absolute inset-0 bg-radial-gradient opacity-30' />
@@ -31,6 +36,7 @@ const ProfileHeader = memo(
             {/* Avatar with Camera Trigger */}
             <div className='relative group/avatar shrink-0'>
               <Avatar
+                data-avatar-motion={data?.motion}
                 className={cn(
                   'w-24 h-24 sm:w-32 sm:h-32 rounded-full ring-4 ring-background shadow-xl transition-all duration-300',
                   loading && 'ring-primary/50 animate-pulse'
@@ -94,14 +100,22 @@ const ProfileHeader = memo(
             <div>
               <div className='flex items-center gap-1.5 flex-wrap'>
                 <h1 className='text-xl sm:text-2xl font-bold text-foreground tracking-tight'>
-                  {user?.name || 'User'}
+                  {user?.name || 'User'}{' '}
+                  {data?.pro && (
+                    <span className='rounded-full bg-primary px-2 py-1 text-xs text-primary-foreground'>
+                      Pro
+                    </span>
+                  )}
+                  {user?.isFounder && (
+                    <span className='ml-2 rounded-full bg-muted px-2 py-1 text-xs'>Founder</span>
+                  )}
                 </h1>
                 {user?.verified && (
                   <BadgeCheck className='text-foreground fill-foreground/20 shrink-0' size={20} />
                 )}
               </div>
               <p className='text-xs sm:text-sm font-medium text-muted-foreground mt-0.5'>
-                @{user?.username}
+                @{user?.username} {data?.title && ' · ' + data.title}
               </p>
             </div>
 
