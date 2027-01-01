@@ -325,8 +325,6 @@ export const useChatStore = create((set, get) => ({
           // Read and delivered positions come only from receipts: a reply sent from a
           // notification doesn't mean the messages before it were read.
           unreadCount: !mine && isNew ? c.unreadCount + 1 : c.unreadCount,
-          // The server brings it out of Archived for the same message (chat-list.service).
-          archived: !mine && isNew && !c.muted ? false : c.archived,
         })) ?? current.conversations
       ),
     }));

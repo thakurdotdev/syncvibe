@@ -12,7 +12,10 @@ import { useUiStore } from '@/stores/uiStore';
 import { selectBusy, useCallStore } from '@/stores/callStore';
 import { Button } from './ui/button';
 
-const api = axios.create({ baseURL: `${import.meta.env.VITE_API_URL}/api`, withCredentials: true });
+export const api = axios.create({
+  baseURL: `${import.meta.env.VITE_API_URL}/api`,
+  withCredentials: true,
+});
 const record = (event) =>
   api
     .post('/creator/event', { event }, { timeout: 15000 })
@@ -42,7 +45,7 @@ function Links({ track = false }) {
             <path d='M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z' />
           </svg>,
         ],
-        ['https://instagram.com/thakurdotdev', 'Instagram', <InstagramLogoIcon key='ig' />],
+        ['https://instagram.com/pannkaj.thakur', 'Instagram', <InstagramLogoIcon key='ig' />],
         ['https://linkedin.com/in/thakurdotdev', 'LinkedIn', <LinkedInLogoIcon key='li' />],
         [AUTHOR.githubUrl, 'GitHub', <GitHubLogoIcon key='gh' />],
       ].map(([url, label, icon]) => (
@@ -225,49 +228,29 @@ export function CreatorSettings({ user }) {
     },
     onError: () => toast.error('Could not send. Try again later.'),
   });
-  const report = useQuery({
-    queryKey: ['creatorReport', user?.userid],
-    enabled: !!user?.isFounder,
-    queryFn: async () => (await api.get('/creator/report')).data,
-  });
-  const save = useMutation({
-    mutationFn: (change) => api.put('/profile/style', change),
-    onSuccess: () => extras.refetch(),
-    onError: () => toast.error('Could not save profile style'),
-  });
   const data = extras.data;
   return (
     <section className='surface-card space-y-4 rounded-2xl p-4'>
       {data && (
-        <p className='text-sm'>
-          Last 30 days · {data.minutes} minutes · {data.plays} plays · {data.tracks} distinct songs
-        </p>
+        <div>
+          <div className='mb-3 flex justify-between'>
+            <strong>Listening</strong>
+            <span className='text-sm text-muted-foreground'>Last 30 days</span>
+          </div>
+          <div className='grid grid-cols-3 divide-x text-center'>
+            {['Minutes', 'Plays', 'Songs'].map((label, i) => (
+              <div key={label}>
+                <div className='text-xl font-bold'>
+                  {[data.minutes, data.plays, data.tracks][i].toLocaleString()}
+                </div>
+                <small className='text-muted-foreground'>{label}</small>
+              </div>
+            ))}
+          </div>
+        </div>
       )}
       {data?.pro && (
         <>
-          {Object.entries({
-            title: 'Profile title',
-            theme: 'Profile theme',
-            motion: 'Photo animation',
-          }).map(([field, label]) => (
-            <label
-              key={field}
-              className='flex flex-wrap items-center justify-between gap-2 font-medium'
-            >
-              {label}
-              <select
-                className='surface-input rounded-lg p-2 text-sm'
-                disabled={save.isPending}
-                value={data[field]}
-                onChange={(e) => save.mutate({ field, value: e.target.value })}
-              >
-                <option value=''>None</option>
-                {data.options[field].map((t) => (
-                  <option key={t}>{t}</option>
-                ))}
-              </select>
-            </label>
-          ))}
           <details>
             <summary className='cursor-pointer font-medium'>Priority support</summary>
             <p className='my-2 text-sm text-muted-foreground'>
@@ -302,16 +285,10 @@ export function CreatorSettings({ user }) {
           </Button>
         )}
       </div>
-      {report.data && (
-        <div className='text-sm'>
-          <h3 className='font-semibold'>Creator analytics · unique accounts</h3>
-          <p>
-            {report.data.impressions} introductions · {report.data.dismissals} closed ·{' '}
-            {report.data.portfolioClicks} portfolio clicks · {report.data.supportClicks} support
-            clicks · {report.data.conversions} accounts with a paid order placed within 7 days of
-            their first support click
-          </p>
-        </div>
+      {user?.adminPermissions?.includes('themes.manage') && (
+        <Button variant='outline' asChild>
+          <Link to='/admin/profile-themes'>Manage profile themes</Link>
+        </Button>
       )}
     </section>
   );

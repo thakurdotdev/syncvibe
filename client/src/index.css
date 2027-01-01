@@ -146,7 +146,8 @@ layer(base);
 }
 
 @layer base {
-  :root {
+  :root,
+  .profile-preview-light {
     /* ═══ Light — Mono ═══ (same palette as the mobile app, theme/color.ts)
        Black and white with true neutral greys: hierarchy comes from surface steps and type
        weight, and colour is left to the artwork. Primary is the page's inverse, so filled

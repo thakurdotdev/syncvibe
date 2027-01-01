@@ -1,3 +1,4 @@
+import { listThemes, saveTheme } from '@/features/auth/themes.controller';
 import { rateLimit } from 'express-rate-limit';
 import { Router } from 'express';
 import { authMiddleware } from '@/middleware/auth.middleware';
@@ -136,4 +137,17 @@ adminRouter.patch(
   authMiddleware,
   requirePermission('feedback.manage'),
   patchFeedback
+);
+
+adminRouter.get(
+  '/admin/profile-themes',
+  authMiddleware,
+  requirePermission('themes.manage'),
+  listThemes
+);
+adminRouter.put(
+  '/admin/profile-themes',
+  authMiddleware,
+  requirePermission('themes.manage'),
+  saveTheme
 );

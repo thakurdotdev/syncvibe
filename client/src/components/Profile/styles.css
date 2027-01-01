@@ -1,11 +1,11 @@
-[data-profile-theme='Spotlight'] {
-  background:
-    radial-gradient(ellipse at top, hsl(var(--foreground)/0.19), transparent 75%), hsl(var(--card));
-}
-[data-profile-theme='Stripes'] {
-  background:
-    repeating-linear-gradient(125deg, hsl(var(--foreground)/0.055) 0 10px, transparent 10px 24px),
-    hsl(var(--card));
+/* Resolve Tailwind's color aliases inside the preview when it differs from the page. */
+.profile-preview {
+  --color-card: hsl(var(--card));
+  --color-card-foreground: hsl(var(--card-foreground));
+  --color-muted-foreground: hsl(var(--muted-foreground));
+  --color-primary: hsl(var(--primary));
+  --color-primary-foreground: hsl(var(--primary-foreground));
+  --color-border: hsl(var(--border));
 }
 @keyframes profile-float {
   to {

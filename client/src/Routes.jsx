@@ -19,6 +19,7 @@ const Header = lazy(() => import('./components/LandingPage/Header'));
 const Footer = lazy(() => import('./components/LandingPage/Footer'));
 
 // Lazy-load components
+const ThemeStudio = lazy(() => import('./components/Profile/ThemeStudio'));
 const Profile = lazy(() => import('./components/Auth/Profile'));
 const SeeUserProfile = lazy(() => import('./components/Auth/SeeUserProfile'));
 const Chat = lazy(() => import('./components/Chat/Chat'));
@@ -73,6 +74,8 @@ export const privateRoutes = [
   { path: '/playlist/:id', element: <Playlist /> },
   { path: '/album/:id', element: <Album /> },
   { path: '/artist/:id', element: <Artist /> },
+  { path: '/profile/design', element: <ThemeStudio /> },
+  { path: '/admin/profile-themes', element: <ThemeStudio admin /> },
   { path: paths.profile, element: <Profile /> },
   { path: '/u/:username', element: <SeeUserProfile /> },
   { path: paths.languages, element: <LanguagePreference /> },

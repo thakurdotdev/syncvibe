@@ -1,3 +1,4 @@
+import { applyTheme } from './themes.controller';
 import { requirePermission } from '@/middleware/admin.middleware';
 import { extras, changeStyle, trackCreator, report } from './creator.controller';
 import { Router } from 'express';
@@ -52,3 +53,5 @@ userRouter.get('/profile/extras', authMiddleware, extras);
 userRouter.put('/profile/style', authMiddleware, changeStyle);
 userRouter.post('/creator/event', authMiddleware, trackCreator);
 userRouter.get('/creator/report', authMiddleware, requirePermission('dashboard.view'), report);
+
+userRouter.patch('/profile/design', authMiddleware, applyTheme);

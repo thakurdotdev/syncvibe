@@ -1,4 +1,4 @@
-import CreatorSettings, { CreatorReport } from '@/components/profile/CreatorSettings';
+import CreatorSettings from '@/components/profile/CreatorSettings';
 import DeveloperProfileModal from '@/components/DeveloperProfileModal';
 import { SectionTitle } from '@/components/music/MusicLists';
 import { DECK_CLEARANCE } from '@/components/music/UnifiedBottomDeck';
@@ -22,6 +22,11 @@ import Feather from '@expo/vector-icons/Feather';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { LinearGradient } from 'expo-linear-gradient';
+import { CachedImage } from '@/components/ui/CachedImage';
+import { personalKeys } from '@/queries/usePersonal';
+import { useQuery } from '@tanstack/react-query';
+import type { Song } from '@/types/song';
+import { mosaicOf } from '@/components/music/detail/format';
 import { router, type Href } from 'expo-router';
 import { memo, useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
@@ -58,12 +63,11 @@ const SHELF: {
   { label: 'History', icon: 'clock', href: '/song-history' },
 ];
 
-/**
- * Your own music, as covers on a shelf like Home's. Liked songs wears the same drawn cover as
- * its own page, so the two read as one place.
- */
 const MusicShelf = memo(function MusicShelf() {
   const { colors } = useTheme();
+  // Reuse cached artwork without downloading the whole library for two thumbnails.
+  const { data: songs = [] } = useQuery<Song[]>({ queryKey: personalKeys.liked, enabled: false });
+  const covers = mosaicOf(songs.slice(0, 2)).slice(0, 2);
   return (
     <View style={styles.shelf}>
       {SHELF.map((item) => (
@@ -76,7 +80,23 @@ const MusicShelf = memo(function MusicShelf() {
           style={styles.shelfItem}
         >
           <View style={[styles.cover, { backgroundColor: colors.raised }]}>
-            {item.filled ? (
+            {item.filled && covers.length ? (
+              covers.map((uri, i) => (
+                <CachedImage
+                  key={uri + i}
+                  source={{ uri }}
+                  style={{
+                    position: 'absolute',
+                    width: 36,
+                    height: 36,
+                    borderRadius: 7,
+                    borderWidth: 1,
+                    borderColor: colors.card,
+                    transform: [{ translateX: i ? 4 : -3 }, { rotate: i ? '8deg' : '-9deg' }],
+                  }}
+                />
+              ))
+            ) : item.filled ? (
               <>
                 <LinearGradient
                   colors={colors.gradients.primary as [string, string, ...string[]]}
@@ -84,15 +104,16 @@ const MusicShelf = memo(function MusicShelf() {
                   end={{ x: 1, y: 1 }}
                   style={StyleSheet.absoluteFill}
                 />
-                <Ionicons name='heart' size={30} color={colors.primaryForeground} />
+                <Ionicons name='heart' size={22} color={colors.primaryForeground} />
               </>
             ) : (
-              <Feather name={item.icon} size={28} color={colors.foreground} />
+              <Feather name={item.icon} size={22} color={colors.foreground} />
             )}
           </View>
           <Text style={[styles.shelfLabel, { color: colors.foreground }]} numberOfLines={1}>
             {item.label}
           </Text>
+          <Feather name='chevron-right' size={17} color={colors.mutedForeground} />
         </PressableScale>
       ))}
     </View>
@@ -179,7 +200,7 @@ export default function ProfileScreen() {
             <SectionTitle title='Settings' />
             <View style={styles.settings}>
               <CreatorSettings userid={user.userid} />
-              {user.isFounder && <CreatorReport userid={user.userid} />}
+
               <SettingsGroup card>
                 <SettingsRow
                   icon='sun'
@@ -270,16 +291,17 @@ const styles = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   content: { paddingTop: 18, gap: 30 },
   update: { paddingHorizontal: 16 },
-  shelf: { flexDirection: 'row', gap: 12, paddingHorizontal: 16 },
-  shelfItem: { flex: 1, minWidth: 0 },
+  shelf: { gap: 8, paddingHorizontal: 16 },
+  shelfItem: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 4 },
   cover: {
-    aspectRatio: 1,
+    width: 46,
+    height: 46,
     borderRadius: 14,
     overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  shelfLabel: { fontSize: 13.5, fontWeight: '500', marginTop: 8 },
+  shelfLabel: { flex: 1, fontSize: 15, fontWeight: '600' },
   settings: { gap: 12 },
   footer: { alignItems: 'center', gap: 2, marginTop: -6 },
   logout: {

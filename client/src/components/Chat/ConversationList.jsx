@@ -451,7 +451,7 @@ const ConversationList = () => {
     const listed = conversations.filter(isListed);
     const archived = listed.filter((c) => c.archived);
     const shown = listed.filter((c) => Boolean(c.archived) === showArchived);
-    const archivedUnread = archived.filter((c) => unreadOf(c) > 0).length;
+    const archivedUnread = archived.filter((c) => c.unreadCount > 0).length;
 
     if (showArchived) {
       return (
@@ -467,7 +467,7 @@ const ConversationList = () => {
           {shown.length ? (
             <>
               <p className='px-3 pb-1 text-xs text-muted-foreground'>
-                New messages bring a chat back, unless it&apos;s muted.
+                Chats stay here when new messages arrive. Use the chat menu to unarchive them.
               </p>
               {shown.map(renderConversation)}
             </>
@@ -492,6 +492,11 @@ const ConversationList = () => {
         {archived.length > 0 && (
           <button
             type='button'
+            aria-label={
+              archivedUnread
+                ? `Archived, ${archivedUnread} unread ${archivedUnread === 1 ? 'chat' : 'chats'}`
+                : 'Archived'
+            }
             onClick={() => setShowArchived(true)}
             className='flex w-full cursor-pointer items-center gap-3 rounded-md px-3 py-2 text-left hover:bg-muted/70'
           >
@@ -499,14 +504,11 @@ const ConversationList = () => {
               <Archive className='h-4.5 w-4.5' />
             </span>
             <span className='flex-1 text-sm font-semibold'>Archived</span>
-            <span
-              className={cn(
-                'text-xs font-semibold tabular-nums',
-                archivedUnread ? 'text-primary' : 'text-muted-foreground'
-              )}
-            >
-              {archivedUnread || archived.length}
-            </span>
+            {archivedUnread > 0 && (
+              <span className='text-xs font-semibold tabular-nums text-primary'>
+                {archivedUnread}
+              </span>
+            )}
           </button>
         )}
         {shown.map(renderConversation)}

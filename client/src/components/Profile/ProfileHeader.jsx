@@ -1,3 +1,5 @@
+import { Link } from 'react-router-dom';
+import { ProBadge, frameStyle } from './ThemeStudio';
 import { useExtras } from '../Creator';
 import { BadgeCheck, Camera, Edit3, Loader2, LogOut } from 'lucide-react';
 import { memo } from 'react';
@@ -20,25 +22,23 @@ const ProfileHeader = memo(
   }) => {
     const { data } = useExtras(user);
     return (
-      <div
-        data-profile-theme={data?.theme}
-        className='relative rounded-2xl border border-border/80 bg-card/60 backdrop-blur-xl shadow-sm overflow-hidden mb-6'
-      >
-        {/* Banner Gradient Mesh */}
-        <div className='h-28 sm:h-36 w-full bg-gradient-to-r from-primary/25 via-primary/10 to-transparent relative'>
-          <div className='absolute inset-0 bg-radial-gradient opacity-30' />
-        </div>
-
+      <div className='relative rounded-2xl border border-border/80 bg-card/60 backdrop-blur-xl shadow-sm overflow-hidden mb-6'>
+        {data?.cover ? (
+          <img className='aspect-[2.35] w-full object-cover' src={data.cover.image} alt='' />
+        ) : (
+          <div className='aspect-[2.35] bg-muted' />
+        )}
         {/* Profile Content */}
         <div className='px-4 sm:px-8 pb-5 sm:pb-7 pt-0 relative'>
           {/* Avatar & Header Action Buttons Row */}
-          <div className='flex items-end justify-between -mt-12 sm:-mt-16 gap-3 mb-4'>
+          <div className='flex items-end justify-between flex-wrap -mt-10 min-[370px]:-mt-12 sm:-mt-16 gap-1 mb-4'>
             {/* Avatar with Camera Trigger */}
             <div className='relative group/avatar shrink-0'>
               <Avatar
+                style={frameStyle(data)}
                 data-avatar-motion={data?.motion}
                 className={cn(
-                  'w-24 h-24 sm:w-32 sm:h-32 rounded-full ring-4 ring-background shadow-xl transition-all duration-300',
+                  'size-20 min-[370px]:size-24 sm:size-32 rounded-full ring-4 ring-background shadow-xl transition-all duration-300',
                   loading && 'ring-primary/50 animate-pulse'
                 )}
               >
@@ -101,31 +101,26 @@ const ProfileHeader = memo(
               <div className='flex items-center gap-1.5 flex-wrap'>
                 <h1 className='text-xl sm:text-2xl font-bold text-foreground tracking-tight'>
                   {user?.name || 'User'}{' '}
-                  {data?.pro && (
-                    <span className='rounded-full bg-primary px-2 py-1 text-xs text-primary-foreground'>
-                      Pro
-                    </span>
-                  )}
-                  {user?.isFounder && (
-                    <span className='ml-2 rounded-full bg-muted px-2 py-1 text-xs'>Founder</span>
-                  )}
                 </h1>
                 {user?.verified && (
                   <BadgeCheck className='text-foreground fill-foreground/20 shrink-0' size={20} />
                 )}
               </div>
               <p className='text-xs sm:text-sm font-medium text-muted-foreground mt-0.5'>
-                @{user?.username} {data?.title && ' · ' + data.title}
+                @{user?.username} {user?.isFounder && ' · Founder'}{' '}
+                {data?.pro && <ProBadge accent={data.cover?.accent} />}{' '}
               </p>
+              {data?.title && <p className='mt-1 text-sm'>{data.title}</p>}
             </div>
 
+            <Button size='sm' variant='outline' asChild>
+              <Link to='/profile/design'>Customize profile</Link>
+            </Button>
             {/* Bio */}
-            {user?.bio ? (
+            {user?.bio && (
               <p className='text-xs sm:text-sm text-foreground/85 max-w-2xl leading-relaxed whitespace-pre-wrap'>
                 {user.bio}
               </p>
-            ) : (
-              <p className='text-xs text-muted-foreground/60 italic'>No bio added yet.</p>
             )}
 
             {/* Followers / Following Stats */}
