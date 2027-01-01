@@ -1,3 +1,4 @@
+import { useMountedSheets } from './SwipeableModal';
 import { CreatorIcon } from './CreatorIcon';
 import { useEffect, useState } from 'react';
 import {
@@ -22,7 +23,8 @@ import { AVATAR, LINKS } from './DeveloperProfileModal';
 import { CachedImage } from './ui/CachedImage';
 import { TAB_BAR_HEIGHT } from './music/UnifiedBottomDeck';
 
-const canDisplayIntro = () => AppState.currentState === 'active';
+const canDisplayIntro = () =>
+  AppState.currentState === 'active' && useMountedSheets.getState() === 0;
 
 export default function CreatorIntro({ userid }: { userid: number }) {
   const { colors } = useTheme();
@@ -32,7 +34,9 @@ export default function CreatorIntro({ userid }: { userid: number }) {
   const segments = useSegments() as string[];
   const keyboard = useKeyboardVisible();
   const player = useFullPlayerOpen((s) => s.open);
-  const eligible = segments[0] === '(tabs)' && segments[1] === 'home' && !keyboard && !player;
+  const sheets = useMountedSheets();
+  const eligible =
+    sheets === 0 && segments[0] === '(tabs)' && segments[1] === 'home' && !keyboard && !player;
   const [shown, show] = useState(false);
   useEffect(() => {
     if (shown) return;

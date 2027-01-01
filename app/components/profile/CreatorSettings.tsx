@@ -152,8 +152,8 @@ export function CreatorReport({ userid }: { userid: number }) {
       <SettingsRow icon='heart' label='Support clicks' value={data.supportClicks} />
       <SettingsRow
         icon='check-circle'
-        label='Paid orders'
-        detail='Within 7 days of first support click'
+        label='Paying accounts'
+        detail='Paid order placed within 7 days of first support click'
         detailLines={2}
         value={data.conversions}
       />

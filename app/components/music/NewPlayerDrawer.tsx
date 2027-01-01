@@ -382,7 +382,7 @@ const NewPlayerDrawer: React.FC<PlayerDrawerProps> = ({
                   }}
                 />
               )}
-            </MenuGroup>{' '}
+            </MenuGroup>
           </View>
         </View>
       </SwipeableModal>
