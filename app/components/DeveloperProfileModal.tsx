@@ -18,7 +18,7 @@ export const AVATAR =
 
 export const LINKS = [
   { name: 'X', handle: '@thakurdotdev', url: 'https://x.com/thakurdotdev' },
-  { name: 'Instagram', handle: '@thakurdotdev', url: 'https://instagram.com/thakurdotdev' },
+  { name: 'Instagram', handle: '@pannkaj.thakur', url: 'https://instagram.com/pannkaj.thakur' },
   { name: 'LinkedIn', handle: 'in/thakurdotdev', url: 'https://linkedin.com/in/thakurdotdev' },
   { name: 'GitHub', handle: '@thakurdotdev', url: 'https://github.com/thakurdotdev' },
 ] as const;

@@ -10,15 +10,16 @@ import { api } from '@/utils/hooks/useApi';
 import { recordCreator } from '@/lib/creator';
 import { SettingsGroup, SettingsRow } from './SettingsGroup';
 
-const labels = { title: 'Profile title', theme: 'Profile theme', motion: 'Photo animation' };
-type Field = keyof typeof labels;
-type Extras = {
+export type Cover = { id: string; name: string; image: string; accent: string; premium: boolean };
+export type Design = { theme: string; title: string; frame: string; motion: string };
+export type ProfileStyle = Design & { pro: boolean; cover: Cover };
+export type Extras = ProfileStyle & {
   minutes: number;
   plays: number;
   tracks: number;
-  pro: boolean;
-  options: Record<Field, string[]>;
-} & Partial<Record<Field, string>>;
+  themes: Cover[];
+  options: Record<keyof Design, string[]>;
+};
 export function useExtras(userid: number) {
   return useQuery({
     queryKey: ['extras', userid],
@@ -37,7 +38,6 @@ export default function CreatorSettings({ userid }: { userid: number }) {
       return () => subscription.remove();
     }, [refetch])
   );
-  const [editing, setEditing] = useState<Field | null>(null);
   const [message, setMessage] = useState('');
   const [support, setSupport] = useState(false);
   const send = useMutation({
@@ -55,23 +55,9 @@ export default function CreatorSettings({ userid }: { userid: number }) {
     },
     onError: () => toast('Could not send. Try again later.', { type: 'error' }),
   });
-  const save = useMutation({
-    mutationFn: (change: { field: Field; value: string }) => api.put('/api/profile/style', change),
-    onSuccess: async () => {
-      await refetch();
-      setEditing(null);
-    },
-    onError: () => toast('Could not save profile style', { type: 'error' }),
-  });
   if (!data) return null;
   return (
     <SettingsGroup card>
-      <SettingsRow
-        icon='bar-chart-2'
-        label='Last 30 days'
-        detailLines={2}
-        detail={`${data.minutes} minutes · ${data.plays} plays · ${data.tracks} distinct songs`}
-      />
       {!data.pro && (
         <SettingsRow
           icon='heart'
@@ -83,26 +69,6 @@ export default function CreatorSettings({ userid }: { userid: number }) {
           }}
         />
       )}
-      {data.pro &&
-        (Object.keys(labels) as Field[]).map((field) => (
-          <View key={field}>
-            <SettingsRow
-              icon={field === 'title' ? 'tag' : field === 'motion' ? 'activity' : 'droplet'}
-              label={labels[field]}
-              value={data[field] || 'None'}
-              onPress={() => setEditing(editing === field ? null : field)}
-            />
-            {editing === field &&
-              ['', ...data.options[field]].map((value) => (
-                <SettingsRow
-                  key={value}
-                  label={value || 'None'}
-                  icon={data[field] === value ? 'check' : 'circle'}
-                  onPress={save.isPending ? undefined : () => save.mutate({ field, value })}
-                />
-              ))}
-          </View>
-        ))}
       {data.pro && (
         <SettingsRow
           icon='help-circle'
@@ -127,36 +93,6 @@ export default function CreatorSettings({ userid }: { userid: number }) {
           />
         </View>
       )}
-    </SettingsGroup>
-  );
-}
-
-type Report = {
-  impressions: string;
-  dismissals: string;
-  portfolioClicks: string;
-  supportClicks: string;
-  conversions: string;
-};
-export function CreatorReport({ userid }: { userid: number }) {
-  const { data } = useQuery({
-    queryKey: ['creatorReport', userid],
-    queryFn: async () => (await api.get<Report>('/api/creator/report')).data,
-  });
-  if (!data) return null;
-  return (
-    <SettingsGroup title='Creator analytics · unique accounts' card>
-      <SettingsRow icon='eye' label='Introductions' value={data.impressions} />
-      <SettingsRow icon='x' label='Manually closed' value={data.dismissals} />
-      <SettingsRow icon='external-link' label='Portfolio clicks' value={data.portfolioClicks} />
-      <SettingsRow icon='heart' label='Support clicks' value={data.supportClicks} />
-      <SettingsRow
-        icon='check-circle'
-        label='Paying accounts'
-        detail='Paid order placed within 7 days of first support click'
-        detailLines={2}
-        value={data.conversions}
-      />
     </SettingsGroup>
   );
 }

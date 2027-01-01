@@ -1,3 +1,5 @@
+import { useUser } from '@/context/UserContext';
+import { CreatorReport } from '@/components/admin/CreatorReport';
 import {
   AnalyticsSummary,
   ListeningQuality,
@@ -66,6 +68,7 @@ export default function AdminScreen() {
   const { bottom } = useSafeAreaInsets();
   const { panel, room } = useLocalSearchParams<{ panel?: string; room?: string }>();
   const api = useApi();
+  const { user } = useUser();
   const { can, any } = useAdminAccess();
   const dashboard = can('dashboard.view'),
     users = can('users.view'),
@@ -83,7 +86,12 @@ export default function AdminScreen() {
     Users: users,
     Analytics: dashboard,
     System:
-      releases || crashes || can('feedback.manage') || can('audit.view') || can('assistant.manage'),
+      can('themes.manage') ||
+      releases ||
+      crashes ||
+      can('feedback.manage') ||
+      can('audit.view') ||
+      can('assistant.manage'),
   };
   const available = (Object.keys(icons) as (keyof typeof icons)[]).filter(
     (name) => permissions[name]
@@ -333,6 +341,9 @@ export default function AdminScreen() {
                 {a && current === 'Releases' && crashes && <Releases releases={a.releases ?? []} />}
               </>
             )}
+            {dashboard && user?.isFounder && current === 'Analytics' && (
+              <CreatorReport userid={user.userid} />
+            )}
             {current === 'System' && (
               <>
                 {crashes && (
@@ -347,8 +358,19 @@ export default function AdminScreen() {
                     )}
                   </SettingsGroup>
                 )}
-                {(releases || can('audit.view') || can('feedback.manage')) && (
+                {(can('themes.manage') ||
+                  releases ||
+                  can('audit.view') ||
+                  can('feedback.manage')) && (
                   <SettingsGroup title='Administration' card>
+                    {can('themes.manage') && (
+                      <SettingsRow
+                        icon='image'
+                        label='Profile themes'
+                        detail='Manage covers and Pro access'
+                        onPress={() => router.push('/admin-themes')}
+                      />
+                    )}
                     {releases && (
                       <SettingsRow
                         icon='smartphone'

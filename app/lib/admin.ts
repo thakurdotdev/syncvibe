@@ -20,6 +20,7 @@ export type AdminPermission =
   | 'audit.view'
   | 'app.crashes'
   | 'app.releases'
+  | 'themes.manage'
   | 'feedback.manage'
   | 'assistant.manage'
   | 'music.manage';

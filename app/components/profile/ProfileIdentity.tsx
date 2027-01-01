@@ -1,4 +1,6 @@
-import { useExtras } from './CreatorSettings';
+import { type ThemeColors } from '@/theme/color';
+import { router } from 'expo-router';
+import { useExtras, type ProfileStyle } from './CreatorSettings';
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
@@ -33,19 +35,75 @@ type User = {
 /** Long names step down a size (then cut off) rather than wrap under the photo. */
 const nameSize = (name: string) => (name.length <= 16 ? 25 : name.length <= 22 ? 22 : 20);
 
-/**
- * Who you are, in one row: your photo (tap to change it), then your name, handle and email.
- * Editing is the header's action, so nothing here competes with the name.
- */
-export const ProfileIdentity = memo(function ProfileIdentity({
+export function ProfileIdentity({
   user,
   onChangePhoto,
 }: {
   user: User;
   onChangePhoto: () => void;
 }) {
-  const { colors } = useTheme();
   const { data } = useExtras(user.userid);
+  const { colors } = useTheme();
+  return (
+    <View style={{ gap: 18, paddingHorizontal: 16 }}>
+      <ProfileCard user={user} data={data} colors={colors} onChangePhoto={onChangePhoto} />
+      {data && (
+        <View style={{ gap: 12 }}>
+          <View
+            style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}
+          >
+            <Text
+              style={{ fontSize: 18, fontFamily: fonts.displayHeavy, color: colors.foreground }}
+            >
+              Listening
+            </Text>
+            <Text style={{ color: colors.mutedForeground }}>Last 30 days</Text>
+          </View>
+          <View
+            style={{
+              flexDirection: 'row',
+              borderRadius: 18,
+              backgroundColor: colors.card,
+              paddingVertical: 16,
+            }}
+          >
+            {['Minutes', 'Plays', 'Songs'].map((label, i) => (
+              <View
+                key={label}
+                style={{
+                  alignItems: 'center',
+                  flex: 1,
+                  borderLeftColor: colors.hairline,
+                  borderLeftWidth: i ? 1 : 0,
+                }}
+              >
+                <Text
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  style={{ fontSize: 21, fontFamily: fonts.displayHeavy, color: colors.foreground }}
+                >
+                  {[data.minutes, data.plays, data.tracks][i].toLocaleString()}
+                </Text>
+                <Text style={{ fontSize: 12, color: colors.mutedForeground }}>{label}</Text>
+              </View>
+            ))}
+          </View>
+        </View>
+      )}
+    </View>
+  );
+}
+export const ProfileCard = memo(function ProfileCard({
+  user,
+  data,
+  colors,
+  onChangePhoto,
+}: {
+  user: User;
+  data?: ProfileStyle;
+  colors: ThemeColors;
+  onChangePhoto?: () => void;
+}) {
   const progress = useSharedValue(0);
   const reduced = useReducedMotion();
   useEffect(() => {
@@ -65,149 +123,152 @@ export const ProfileIdentity = memo(function ProfileIdentity({
   const fontSize = nameSize(name);
 
   return (
-    <View
-      style={[
-        styles.row,
-        data?.theme
-          ? {
-              paddingVertical: 16,
-              borderRadius: 22,
-              overflow: 'hidden',
-              backgroundColor: colors.card,
-            }
-          : null,
-      ]}
-    >
-      {data?.theme === 'Spotlight' && (
-        <View
-          pointerEvents='none'
-          style={{
-            position: 'absolute',
-            width: 180,
-            height: 180,
-            borderRadius: 90,
-            left: -30,
-            backgroundColor: colors.raised,
-          }}
+    <View style={{ borderRadius: 22, overflow: 'hidden', backgroundColor: colors.card }}>
+      {data?.cover ? (
+        <CachedImage
+          source={{ uri: data.cover.image }}
+          style={{ width: '100%', aspectRatio: 2.35 }}
         />
+      ) : (
+        <View style={{ width: '100%', aspectRatio: 2.35, backgroundColor: colors.raised }} />
       )}
-      {data?.theme === 'Stripes' &&
-        Array.from({ length: 24 }, (_, i) => (
-          <View
-            pointerEvents='none'
-            key={i}
-            style={{
-              position: 'absolute',
-              height: 500,
-              width: 12,
-              left: i * 30 - 70,
-              transform: [{ rotate: '32deg' }],
-              backgroundColor: colors.foreground,
-              opacity: 0.05,
-            }}
-          />
-        ))}
-      <Animated.View style={photoStyle}>
-        <PressableScale
-          onPress={onChangePhoto}
-          scaleTo={BUTTON_PRESS_SCALE}
-          accessibilityRole='button'
-          accessibilityLabel='Change profile photo'
-          style={styles.avatarWrap}
+      <View style={{ paddingHorizontal: 16, paddingBottom: 18 }}>
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'flex-end',
+            justifyContent: 'space-between',
+            marginBottom: 10,
+          }}
         >
-          {user.profilepic ? (
-            <CachedImage
-              source={{ uri: getOptimizedImageUrl(user.profilepic) }}
-              style={[styles.avatar, { backgroundColor: colors.raised }]}
-            />
-          ) : (
-            <View style={[styles.avatar, styles.center, { backgroundColor: colors.raised }]}>
-              <Ionicons name='person' size={30} color={colors.mutedForeground} />
-            </View>
-          )}
-          <View
+          <Animated.View
             style={[
-              styles.camera,
-              { backgroundColor: colors.primary, borderColor: colors.background },
+              photoStyle,
+              {
+                marginTop: -42,
+                borderRadius: 60,
+                padding: 3,
+                backgroundColor: colors.card,
+                borderColor: data?.frame ? data.cover?.accent : colors.card,
+                borderWidth: data?.frame === 'Double' ? 4 : 2,
+              },
             ]}
           >
-            <Feather name='camera' size={12} color={colors.primaryForeground} />
-          </View>
-        </PressableScale>
-      </Animated.View>
+            <PressableScale
+              disabled={!onChangePhoto}
+              onPress={onChangePhoto}
+              scaleTo={BUTTON_PRESS_SCALE}
+              accessibilityRole='button'
+              accessibilityLabel='Change profile photo'
+              style={styles.avatarWrap}
+            >
+              {user.profilepic ? (
+                <CachedImage
+                  source={{ uri: getOptimizedImageUrl(user.profilepic) }}
+                  style={[
+                    styles.avatar,
+                    {
+                      backgroundColor: colors.raised,
+                      borderWidth: data?.frame === 'Double' ? 2 : 0,
+                      borderColor: data?.cover?.accent,
+                    },
+                  ]}
+                />
+              ) : (
+                <View style={[styles.avatar, styles.center, { backgroundColor: colors.raised }]}>
+                  <Ionicons name='person' size={30} color={colors.mutedForeground} />
+                </View>
+              )}
+              {onChangePhoto && (
+                <View
+                  style={[
+                    styles.camera,
+                    { backgroundColor: colors.primary, borderColor: colors.background },
+                  ]}
+                >
+                  <Feather name='camera' size={12} color={colors.primaryForeground} />
+                </View>
+              )}
+            </PressableScale>
+          </Animated.View>
 
-      <View style={styles.info}>
-        <View style={styles.nameRow}>
-          <Text
-            style={[
-              styles.name,
-              { color: colors.foreground, fontSize, lineHeight: Math.round(fontSize * 1.15) },
-            ]}
-            numberOfLines={1}
-            accessibilityRole='header'
-          >
-            {name}
-          </Text>
-          {user.verified && (
-            <MaterialCommunityIcons
-              name='check-decagram'
-              size={17}
-              color={colors.foreground}
-              accessibilityLabel='Verified'
-            />
+          {onChangePhoto && (
+            <PressableScale
+              accessibilityRole='button'
+              style={{
+                paddingHorizontal: 14,
+                paddingVertical: 9,
+                borderWidth: 1,
+                borderColor: colors.hairline,
+                borderRadius: 20,
+              }}
+              onPress={() => router.push('/profile-design')}
+            >
+              <Text style={{ color: colors.foreground, fontWeight: '600' }}>Customize</Text>
+            </PressableScale>
           )}
         </View>
-        {data?.pro && (
-          <Text
-            style={{
-              color: colors.primaryForeground,
-              backgroundColor: colors.primary,
-              alignSelf: 'flex-start',
-              borderRadius: 12,
-              paddingHorizontal: 10,
-              paddingVertical: 3,
-              fontWeight: '700',
-            }}
-          >
-            Pro
-          </Text>
-        )}
-        {data?.title ? <Text style={{ color: colors.foreground }}>{data.title}</Text> : null}
-        {user.isFounder && (
-          <Text
-            style={{
-              color: colors.foreground,
-              fontWeight: '700',
-              backgroundColor: colors.raised,
-              borderRadius: 12,
-              paddingHorizontal: 10,
-              paddingVertical: 3,
-              alignSelf: 'flex-start',
-            }}
-          >
-            Founder
-          </Text>
-        )}
-        {user.username ? (
-          <Text style={[styles.handle, { color: colors.foreground }]} numberOfLines={1}>
-            @{user.username}
-          </Text>
-        ) : null}
-        {user.email ? (
-          <Text style={[styles.email, { color: colors.mutedForeground }]} numberOfLines={1}>
-            {user.email}
-          </Text>
-        ) : null}
+        <View>
+          <View style={styles.nameRow}>
+            <Text
+              style={[
+                styles.name,
+                { color: colors.foreground, fontSize, lineHeight: Math.round(fontSize * 1.15) },
+              ]}
+              numberOfLines={1}
+              accessibilityRole='header'
+            >
+              {name}
+            </Text>
+            {user.verified && (
+              <MaterialCommunityIcons
+                name='check-decagram'
+                size={17}
+                color={colors.foreground}
+                accessibilityLabel='Verified'
+              />
+            )}
+          </View>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 5 }}>
+            <Text style={{ color: colors.mutedForeground, flexShrink: 1 }} numberOfLines={1}>
+              @{user.username}
+              {user.isFounder ? ' · Founder' : ''}
+            </Text>
+            {data?.pro && (
+              <View
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 4,
+                  backgroundColor: colors.foreground,
+                  paddingVertical: 3,
+                  paddingHorizontal: 7,
+                  borderRadius: 6,
+                }}
+              >
+                <Feather
+                  name='activity'
+                  color={data.cover?.accent || colors.background}
+                  size={13}
+                />
+                <Text style={{ fontWeight: '800', fontSize: 10, color: colors.background }}>
+                  PRO
+                </Text>
+              </View>
+            )}
+          </View>
+          {!!data?.title && (
+            <Text style={{ marginTop: 5, color: colors.foreground }}>{data.title}</Text>
+          )}
+        </View>
       </View>
     </View>
   );
 });
-
 const AVATAR = 76;
 const CAMERA = 26;
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', gap: 16, paddingHorizontal: 16 },
   center: { alignItems: 'center', justifyContent: 'center' },
   avatarWrap: { width: AVATAR, height: AVATAR },
   avatar: { width: AVATAR, height: AVATAR, borderRadius: AVATAR / 2 },
@@ -222,9 +283,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  info: { flex: 1, minWidth: 0 },
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: 6, maxWidth: '100%' },
   name: { fontFamily: fonts.displayHeavy, letterSpacing: -0.8, flexShrink: 1 },
-  handle: { fontSize: 14, fontWeight: '500', marginTop: 4 },
-  email: { fontSize: 13.5, marginTop: 1 },
 });
