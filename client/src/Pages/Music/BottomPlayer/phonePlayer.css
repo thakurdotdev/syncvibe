@@ -1,0 +1,99 @@
+.phone-player-body {
+  height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  padding: calc(50px + env(safe-area-inset-top)) clamp(16px, 5.25vw, 20px)
+    max(6px, env(safe-area-inset-bottom));
+}
+.phone-art-space {
+  flex: 1 0 192px;
+  display: grid;
+  place-items: center;
+  container-type: size;
+}
+.phone-art {
+  width: min(100cqw, calc(100cqh - 24px));
+  aspect-ratio: 1;
+}
+.phone-panel {
+  display: grid;
+  gap: 14px;
+  flex: none;
+  grid-template-columns: minmax(0, 1fr);
+}
+.phone-lyrics {
+  position: absolute;
+  inset: auto 0 0;
+  padding: 54px 16px 9px;
+  background: linear-gradient(transparent, hsl(var(--scrim)/0.64) 35%, hsl(var(--scrim)/0.87));
+  --color-foreground: hsl(var(--on-scrim));
+  --color-muted-foreground: hsl(var(--on-scrim)/0.75);
+  opacity: 0;
+  pointer-events: none;
+}
+.phone-lyrics[data-visible='true'] {
+  opacity: 1;
+  pointer-events: auto;
+}
+.phone-player [data-seek] {
+  padding-top: 12px;
+}
+.phone-player [data-seek] [data-orientation='horizontal'][dir] > span:first-child {
+  height: 5px;
+  background: hsl(var(--foreground)/0.16);
+}
+.phone-player [data-seek] .tabular-nums {
+  font: 500 12px/16px var(--font-sans);
+  color: hsl(var(--foreground)/0.7);
+}
+.phone-player [data-seek] .justify-between {
+  margin-top: 10px;
+  padding-inline: 0;
+}
+.phone-player .phone-transport {
+  justify-content: space-between;
+  gap: 0;
+}
+.phone-transport button {
+  width: 44px;
+  height: 44px;
+}
+.phone-transport button svg {
+  width: 20px;
+  height: 20px;
+}
+.phone-transport .track-step {
+  color: var(--color-foreground);
+}
+.phone-transport .track-step svg {
+  width: 25px;
+  height: 25px;
+}
+.phone-transport .play-toggle {
+  width: clamp(56px, 17.2vw, 66px);
+  height: clamp(56px, 17.2vw, 66px);
+  background: linear-gradient(var(--color-foreground), hsl(var(--foreground)/0.84));
+  color: var(--color-background);
+  box-shadow: none;
+}
+.phone-transport .play-toggle svg {
+  width: 26px;
+  height: 26px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .phone-lyrics[data-visible='true'] {
+    transition: opacity 280ms ease-out 160ms;
+  }
+  .phone-art > img,
+  .phone-panel h2 {
+    animation: phone-track-in 280ms ease-out;
+  }
+}
+@keyframes phone-track-in {
+  from {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+}

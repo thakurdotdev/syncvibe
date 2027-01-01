@@ -31,6 +31,7 @@ const SHIFT = 'transform 300ms cubic-bezier(.23,1,.32,1), opacity 380ms cubic-be
 
 /** Type per place: the full player, and a room (two rows, smaller). */
 const TYPE = {
+  artwork: { fontSize: 17.5, lineHeight: 24, rows: 3 },
   player: { fontSize: 18, lineHeight: 25, rows: 3 },
   room: { fontSize: 15, lineHeight: 21, rows: 2 },
 };
@@ -51,11 +52,11 @@ const useArrived = (immediate) => {
   return arrived;
 };
 
-const Word = memo(({ text, lit, delay }) => {
+const Word = memo(({ text, lit, delay, size }) => {
   const arrived = useArrived(delay === null);
   // The arrival delay is for arriving only; lighting up later must not wait for it.
   const [landed, setLanded] = useState(delay === null);
-  const bright = lit ? 1 : UNSUNG;
+  const bright = lit ? 1 : size === 'artwork' ? 0.8 : UNSUNG;
   return (
     <span
       className='inline-block whitespace-pre'
@@ -120,7 +121,7 @@ const GlanceLine = memo(
       transition = RISE;
     } else if (role === 'waiting') {
       transform = `translateY(${waitingAt}px)`;
-      opacity = WAITING;
+      opacity = size === 'artwork' ? 0.9 : WAITING;
       transition = SHIFT;
     } else {
       // A share of its own height, so a two-row line lifts as far as it needs to.
@@ -161,6 +162,7 @@ const GlanceLine = memo(
           words.map((word, k) => (
             <Word
               key={k}
+              size={size}
               text={word}
               lit={k < lit}
               delay={arriving && !reducedMotion() ? ARRIVE_DELAY_MS + k * ARRIVE_STAGGER_MS : null}

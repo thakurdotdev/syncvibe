@@ -15,7 +15,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { memo, useCallback, useState, useRef } from 'react';
+import { memo, useState } from 'react';
 import ShareDrawer from '@/components/Posts/ShareDrawer';
 import { Button } from '@/components/ui/button';
 import { Slider } from '@/components/ui/slider';
@@ -137,7 +137,8 @@ export const MusicControls = memo(({ size = 'default', showExtras = true }) => {
   const toggleShuffle = usePlayerStore((s) => s.toggleShuffle);
   const toggleRepeat = usePlayerStore((s) => s.toggleRepeat);
 
-  const isLarge = size === 'large';
+  const phone = size === 'phone';
+  const isLarge = size === 'large' || phone;
   const RepeatIcon = repeatMode === 'one' ? Repeat1 : Repeat;
   const repeatLabel = { off: 'Repeat: Off', all: 'Repeat: All', one: 'Repeat: One' };
 
@@ -149,6 +150,7 @@ export const MusicControls = memo(({ size = 'default', showExtras = true }) => {
       <div
         className={cn(
           'flex items-center justify-center',
+          phone && 'phone-transport',
           isLarge ? 'gap-3 sm:gap-5' : 'gap-1 sm:gap-2'
         )}
       >
@@ -197,6 +199,7 @@ export const MusicControls = memo(({ size = 'default', showExtras = true }) => {
                 onClick={handlePrevSong}
                 className={cn(
                   'transition-colors duration-200 text-muted-foreground hover:text-foreground hover:bg-muted rounded-full cursor-pointer',
+                  phone && 'track-step',
                   isLarge ? 'h-11 w-11' : 'h-8.5 w-8.5'
                 )}
                 aria-label='Previous track'
@@ -218,6 +221,7 @@ export const MusicControls = memo(({ size = 'default', showExtras = true }) => {
                 onClick={handlePlayPause}
                 className={cn(
                   'bg-primary text-primary-foreground hover:bg-primary/90 transition-all duration-200 cursor-pointer shadow-md',
+                  phone && 'play-toggle',
                   isLarge ? 'h-14 w-14 rounded-full' : 'h-9.5 w-9.5 rounded-full'
                 )}
                 aria-label={isPlaying ? 'Pause' : 'Play'}
@@ -258,6 +262,7 @@ export const MusicControls = memo(({ size = 'default', showExtras = true }) => {
                 onClick={() => handleNextSong(false)}
                 className={cn(
                   'transition-colors duration-200 text-muted-foreground hover:text-foreground hover:bg-muted rounded-full cursor-pointer',
+                  phone && 'track-step',
                   isLarge ? 'h-11 w-11' : 'h-8.5 w-8.5'
                 )}
                 aria-label='Next track'
@@ -314,19 +319,9 @@ export const MusicControls = memo(({ size = 'default', showExtras = true }) => {
 export const VolumeControl = memo(({ showVolume = false, alwaysShowSlider = false }) => {
   const handleVolumeChange = usePlayerStore((s) => s.handleVolumeChange);
   const volume = usePlayerStore((s) => s.volume);
-  const [isMuted, setIsMuted] = useState(false);
-  const [prevVolume, setPrevVolume] = useState(1);
-
-  const toggleMute = useCallback(() => {
-    if (isMuted) {
-      handleVolumeChange(prevVolume);
-      setIsMuted(false);
-    } else {
-      setPrevVolume(volume);
-      handleVolumeChange(0);
-      setIsMuted(true);
-    }
-  }, [isMuted, volume, prevVolume, handleVolumeChange]);
+  const lastAudibleVolume = usePlayerStore((s) => s.lastAudibleVolume);
+  const isMuted = volume === 0;
+  const toggleMute = () => handleVolumeChange(isMuted ? lastAudibleVolume : 0);
 
   if (!showVolume) return null;
 
@@ -341,25 +336,25 @@ export const VolumeControl = memo(({ showVolume = false, alwaysShowSlider = fals
                 size='icon'
                 className='h-8.5 w-8.5 transition-colors duration-200 text-muted-foreground hover:text-foreground hover:bg-muted rounded-full cursor-pointer'
                 onClick={toggleMute}
-                aria-label={isMuted || volume === 0 ? 'Unmute' : 'Mute'}
+                aria-label={isMuted ? 'Unmute' : 'Mute'}
               >
                 <AnimatePresence mode='wait' initial={false}>
                   <motion.span
-                    key={isMuted || volume === 0 ? 'muted' : 'unmuted'}
+                    key={isMuted ? 'muted' : 'unmuted'}
                     initial={{ scale: 0.5, opacity: 0 }}
                     animate={{ scale: 1, opacity: 1 }}
                     exit={{ scale: 0.5, opacity: 0 }}
                     transition={{ duration: 0.15 }}
                     className='flex items-center justify-center'
                   >
-                    {isMuted || volume === 0 ? <VolumeX size={17} /> : <Volume2 size={17} />}
+                    {isMuted ? <VolumeX size={17} /> : <Volume2 size={17} />}
                   </motion.span>
                 </AnimatePresence>
               </Button>
             </motion.div>
           </TooltipTrigger>
           <TooltipContent side='top' className='text-xs'>
-            {isMuted || volume === 0 ? 'Unmute' : 'Mute'}
+            {isMuted ? 'Unmute' : 'Mute'}
           </TooltipContent>
         </Tooltip>
         <div
@@ -371,7 +366,7 @@ export const VolumeControl = memo(({ showVolume = false, alwaysShowSlider = fals
           )}
         >
           <Slider
-            value={[isMuted ? 0 : volume]}
+            value={[volume]}
             min={0}
             max={1}
             step={0.01}
@@ -381,10 +376,7 @@ export const VolumeControl = memo(({ showVolume = false, alwaysShowSlider = fals
               '[&>span:first-child>span]:bg-primary [&>span:first-child>span]:rounded-full',
               '**:[[role=slider]]:h-2.5 **:[[role=slider]]:w-2.5 **:[[role=slider]]:bg-primary **:[[role=slider]]:border-0'
             )}
-            onValueChange={([value]) => {
-              handleVolumeChange(value);
-              if (value > 0) setIsMuted(false);
-            }}
+            onValueChange={([value]) => handleVolumeChange(value)}
           />
         </div>
       </div>
@@ -392,14 +384,13 @@ export const VolumeControl = memo(({ showVolume = false, alwaysShowSlider = fals
   );
 });
 
-export const ProgressBarMusic = memo(({ isTimeVisible = false }) => {
+export const ProgressBarMusic = memo(({ isTimeVisible = false, remaining = false }) => {
   const currentTime = usePlayerStore((s) => s.currentTime);
   const duration = usePlayerStore((s) => s.duration);
   const handleTimeSeek = usePlayerStore((s) => s.handleTimeSeek);
   const [hoverTime, setHoverTime] = useState(null);
   const [hoverX, setHoverX] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
-  const containerRef = useRef(null);
 
   const handleMouseMove = (e) => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -416,16 +407,10 @@ export const ProgressBarMusic = memo(({ isTimeVisible = false }) => {
   const showTooltip = (hoverTime !== null || isDragging) && duration > 0;
   const displayTime = isDragging ? currentTime : hoverTime;
 
-  let activeX = hoverX;
-  if (isDragging && containerRef.current) {
-    const rect = containerRef.current.getBoundingClientRect();
-    const pct = currentTime / (duration || 1);
-    activeX = pct * rect.width;
-  }
+  const activeX = isDragging ? `${(100 * currentTime) / (duration || 1)}%` : `${hoverX}px`;
 
   return (
     <div
-      ref={containerRef}
       className='relative group/progress cursor-pointer overflow-visible'
       onMouseMove={handleMouseMove}
       onMouseLeave={handleMouseLeave}
@@ -434,7 +419,7 @@ export const ProgressBarMusic = memo(({ isTimeVisible = false }) => {
         <div
           className='absolute z-[100] bg-popover border border-border text-popover-foreground text-[10px] font-mono font-semibold px-2 py-0.5 rounded shadow-xl pointer-events-none -translate-x-1/2'
           style={{
-            left: `${activeX}px`,
+            left: activeX,
             bottom: '18px',
           }}
         >
@@ -467,10 +452,12 @@ export const ProgressBarMusic = memo(({ isTimeVisible = false }) => {
       {isTimeVisible && (
         <div className='flex justify-between px-0.5'>
           <span className='text-[11px] text-muted-foreground font-mono tabular-nums font-medium'>
-            {formatTime(currentTime)}
+            {remaining ? formatTime(currentTime).replace(/^0/, '') : formatTime(currentTime)}
           </span>
           <span className='text-[11px] text-muted-foreground font-mono tabular-nums font-medium'>
-            {formatTime(duration)}
+            {remaining
+              ? '-' + formatTime(Math.max(0, duration - currentTime)).replace(/^0/, '')
+              : formatTime(duration)}
           </span>
         </div>
       )}
