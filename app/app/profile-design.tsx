@@ -8,7 +8,7 @@ import { toast } from '@/context/ToastContext';
 import { useTheme } from '@/context/ThemeContext';
 import { Button } from '@/components/ui/button';
 import { api } from '@/utils/hooks/useApi';
-import { useExtras, type Design } from '@/components/profile/CreatorSettings';
+import { useFocusedExtras, type Design } from '@/components/profile/CreatorSettings';
 import { Choices, Covers, EditorPage, Preview } from '@/components/profile/ThemeEditor';
 
 export default function ProfileDesign() {
@@ -22,7 +22,7 @@ export default function ProfileDesign() {
 function Editor({ userid }: { userid: number }) {
   const navigation = useNavigation();
   const { colors } = useTheme();
-  const { data, isError, isFetching, refetch } = useExtras(userid);
+  const { data, isError, isFetching, refetch } = useFocusedExtras(userid);
   const [changes, set] = useState<Partial<Design>>({});
   const save = useMutation({
     mutationFn: (patch: Partial<Design>) => api.patch('/api/profile/design', patch),

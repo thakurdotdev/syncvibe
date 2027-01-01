@@ -3,6 +3,7 @@ import { Text, View, ActivityIndicator, Pressable } from 'react-native';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Redirect } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
+import { coverUpload } from '@/lib/profileDesign';
 import { useAdminAccess } from '@/lib/admin';
 import { useUser } from '@/context/UserContext';
 import { toast } from '@/context/ToastContext';
@@ -66,16 +67,25 @@ export default function AdminThemes() {
       });
       const asset = result.assets?.[0];
       if (!asset) return;
+      const file = coverUpload(asset);
+      if (!file) {
+        toast('Choose a JPEG, PNG or WebP cover.', { type: 'error' });
+        return;
+      }
       const image = await uploadToCloudinary(
         api,
         asset.uri,
-        asset.fileName || 'cover.jpg',
-        asset.mimeType || 'image/jpeg',
+        file.fileName,
+        file.mimeType,
         'profile'
       );
+      if (!/\.(jpe?g|png|webp)$/i.test(image)) {
+        toast('Choose a JPEG, PNG or WebP cover.', { type: 'error' });
+        return;
+      }
       set((prev) => (prev ? { ...prev, image } : null));
     } catch {
-      toast('Upload failed. Try a JPEG or PNG.', { type: 'error' });
+      toast('Upload failed. Try a JPEG, PNG or WebP.', { type: 'error' });
     } finally {
       busy(false);
     }

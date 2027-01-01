@@ -26,11 +26,12 @@ export function useExtras(userid: number) {
     queryFn: async () => (await api.get<Extras>('/api/profile/extras')).data,
   });
 }
-export default function CreatorSettings({ userid }: { userid: number }) {
-  const { data, refetch } = useExtras(userid);
+export function useFocusedExtras(userid: number) {
+  const query = useExtras(userid);
+  const { refetch } = query;
   useFocusEffect(
     useCallback(() => {
-      // Checkout runs in the browser while the profile tab remains mounted.
+      // Checkout runs in the browser while the profile or editor remains mounted.
       void refetch({ cancelRefetch: false });
       const subscription = AppState.addEventListener('change', (state) => {
         if (state === 'active') void refetch();
@@ -38,6 +39,11 @@ export default function CreatorSettings({ userid }: { userid: number }) {
       return () => subscription.remove();
     }, [refetch])
   );
+  return query;
+}
+
+export default function CreatorSettings({ userid }: { userid: number }) {
+  const { data } = useFocusedExtras(userid);
   const [message, setMessage] = useState('');
   const [support, setSupport] = useState(false);
   const send = useMutation({
