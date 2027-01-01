@@ -1,4 +1,4 @@
-import { Op, type Transaction } from 'sequelize';
+import { Op } from 'sequelize';
 import { ChatStar, ConversationMember, Message } from '@/models/index';
 import { clearMessageNotification } from '@/socket/notification';
 import { ChatError, invalid } from '../chat.errors';
@@ -97,25 +97,6 @@ export const setMarkedUnread = async (
   const markedUnread = parseFlag(unreadInput, 'unread');
   await requireMembers(conversationId, userId);
   return change(userId, conversationId, { markedUnread });
-};
-
-/**
- * A new message brings an archived conversation back for the people it was sent to, unless they
- * muted it: then it stays archived, quietly. Devices apply the same rule to the message they get,
- * so no event is sent for it.
- */
-export const unarchiveFor = async (
-  conversationId: number,
-  senderId: number,
-  transaction: Transaction
-): Promise<void> => {
-  await ConversationMember.update(
-    { archived: false },
-    {
-      where: { conversationId, userId: { [Op.ne]: senderId }, archived: true, muted: false },
-      transaction,
-    }
-  );
 };
 
 /**

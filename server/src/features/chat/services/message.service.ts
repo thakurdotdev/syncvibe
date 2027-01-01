@@ -47,7 +47,7 @@ import {
   removeAttachmentOf,
 } from './attachment.service';
 import { blockBetween, isMuted, requireNotBlocked } from './block.service';
-import { clearMarkedUnread, unarchiveFor } from './chat-list.service';
+import { clearMarkedUnread } from './chat-list.service';
 import { queueLinkPreview } from './link-preview.service';
 import { announcePins } from './pin.service';
 import {
@@ -152,7 +152,6 @@ const storeMessage = async (
   if (isStoredFile(input.attachment)) {
     await claimAttachment(input.attachment.id, message.id, transaction);
   }
-  await unarchiveFor(input.conversationId, input.senderId, transaction);
 
   await Conversation.update(
     { lastMessageAt: message.createdAt },

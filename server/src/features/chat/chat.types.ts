@@ -124,7 +124,7 @@ export interface ConversationDto {
   blocked: boolean;
   /** Pinned to the top of your list (the latest pinned first), or null. */
   pinnedAt: string | null;
-  /** In your Archived chats. A message from the other person brings it back, unless muted. */
+  /** New messages leave archived conversations in Archived. */
   archived: boolean;
   /** You marked it unread to come back to; reading it clears this. */
   markedUnread: boolean;
