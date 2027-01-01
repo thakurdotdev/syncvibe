@@ -1,3 +1,4 @@
+import { ProBadge, frameStyle } from '../Profile/ThemeStudio';
 import '../Profile/styles.css';
 import { getProfileCloudinaryUrl } from '@/Utils/Cloudinary';
 import axios from 'axios';
@@ -110,35 +111,33 @@ const SeeUserProfile = () => {
 
   return (
     <div className='mx-auto w-full max-w-2xl px-4 py-8 md:py-14'>
-      <div
-        data-profile-theme={profile.style?.theme}
-        className='relative overflow-hidden rounded-3xl border border-border bg-card'
-      >
-        <img
-          src={getProfileCloudinaryUrl(profile.profilepic)}
-          alt=''
-          aria-hidden='true'
-          className='pointer-events-none absolute inset-x-0 top-0 h-40 w-full scale-125 object-cover opacity-40 blur-3xl'
-        />
-        <div className='relative flex flex-col items-center px-6 pb-8 pt-12 text-center'>
+      <div className='relative overflow-hidden rounded-3xl border border-border bg-card'>
+        {profile.style?.cover && (
+          <img
+            className='aspect-[2.35] w-full object-cover'
+            src={profile.style.cover.image}
+            alt=''
+          />
+        )}
+        <div
+          className={
+            'relative flex flex-col items-center px-6 pb-8 text-center ' +
+            (profile.style?.cover ? '-mt-14' : 'pt-12')
+          }
+        >
           <img
             src={getProfileCloudinaryUrl(profile.profilepic)}
             alt={profile.name}
+            style={frameStyle(profile.style)}
             data-avatar-motion={profile.style?.motion}
             className='h-28 w-28 rounded-full object-cover ring-4 ring-card shadow-xl md:h-32 md:w-32'
           />
           <h1 className='mt-4 text-3xl font-bold'>{profile.name}</h1>
-          {profile.style?.pro && (
-            <span className='rounded-full bg-primary px-3 py-1 text-xs text-primary-foreground'>
-              Pro
-            </span>
-          )}
-          {(profile.isFounder || profile.style?.title) && (
-            <span className='rounded-full bg-muted px-3 py-1 text-xs'>
-              {profile.isFounder ? 'Founder' : profile.style?.title}
-            </span>
-          )}
-          <p className='text-sm text-muted-foreground'>@{profile.username}</p>
+          <p className='text-sm text-muted-foreground'>
+            @{profile.username} {profile.isFounder && ' · Founder'}{' '}
+            {profile.style?.pro && <ProBadge accent={profile.style.cover?.accent} />}
+          </p>
+          {profile.style?.title && <p>{profile.style.title}</p>}
           {profile.bio && <p className='mt-3 max-w-md text-sm leading-relaxed'>{profile.bio}</p>}
 
           <div className='mt-4 flex gap-1'>
