@@ -6,6 +6,7 @@ export const Feedback = sequelize.define(
   {
     id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
     kind: { type: DataTypes.TEXT, allowNull: false },
+    supportUserId: DataTypes.INTEGER,
     message: { type: DataTypes.STRING(2000), allowNull: false },
     appVersion: { type: DataTypes.STRING(32), allowNull: false },
     details: { type: DataTypes.JSONB, allowNull: true },

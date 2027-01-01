@@ -1,3 +1,4 @@
+import { profileStyle } from './creator.service';
 import crypto from 'node:crypto';
 import { Op, UniqueConstraintError } from 'sequelize';
 import { User, Follower, OTP } from '@/models/index';
@@ -6,7 +7,7 @@ import { isOnline } from '@/socket/presence';
 import { otpForDeleteMailSender, accountDeletedMailSender } from '@/utils/resend';
 import sequelize from '@/utils/sequelize';
 import { authDatabase } from '../database';
-import { permissionsOf } from '@/features/admin/admin.permissions';
+import { permissionsOf, roleOf } from '@/features/admin/admin.permissions';
 import { AuthError } from '../auth.errors';
 import { sameUsername } from '../username';
 import { updateSocketProfile } from '@/utils/socket-emitter';
@@ -27,13 +28,18 @@ const MAX_SEARCH_RESULTS = 50;
 export const getUserDetailsService = async (userid: number) => {
   const user = await User.findOne({
     where: { userid },
-    attributes: ['userid', 'name', 'username', 'bio', 'profilepic', 'verified'],
+    attributes: ['userid', 'name', 'username', 'bio', 'profilepic', 'verified', 'email'],
   });
 
   if (!user) {
     throw new AuthError('User not found', 404);
   }
-  return user;
+  const { email, ...profile } = user.get({ plain: true });
+  return {
+    ...profile,
+    isFounder: roleOf({ email, verified: user.verified }) === 'owner',
+    style: await profileStyle(userid),
+  };
 };
 
 export const updateProfilePicService = async (userid: number, profilepic?: string) => {
@@ -328,6 +334,7 @@ const loadProfile = async (userId: number) => {
 const profileResponse = (user: User, hasPassword: boolean) => ({
   ...user.get({ plain: true }),
   hasPassword,
+  isFounder: roleOf(user) === 'owner',
   adminPermissions: permissionsOf(user),
 });
 
