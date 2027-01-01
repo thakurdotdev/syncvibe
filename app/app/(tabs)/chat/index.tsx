@@ -29,7 +29,7 @@ import { traceMark } from '@/lib/perfTrace';
 import { openConversation } from '@/lib/chatScreen';
 import { LIST_PRESS_DELAY, ROW_PRESS_SCALE } from '@/lib/motion';
 import { useChatDraftStore } from '@/stores/chatDraftStore';
-import { isListed, unreadOf, useChatStore, type Conversation } from '@/stores/chatStore';
+import { isListed, useChatStore, type Conversation } from '@/stores/chatStore';
 
 interface SearchUser {
   userid: number;
@@ -80,7 +80,7 @@ const ChatListScreen: React.FC = () => {
     () => allConversations.filter((c) => c.archived && isListed(c)),
     [allConversations]
   );
-  const archivedUnread = archived.filter((c) => unreadOf(c) > 0).length;
+  const archivedUnread = archived.filter((c) => c.unreadCount > 0).length;
   const [held, setHeld] = useState<Conversation | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
   const holdConversation = useCallback((conversation: Conversation) => {
@@ -172,31 +172,23 @@ const ChatListScreen: React.FC = () => {
           scaleTo={ROW_PRESS_SCALE}
           unstable_pressDelay={LIST_PRESS_DELAY}
           accessibilityRole='button'
-          accessibilityLabel={`Archived, ${archived.length} ${archived.length === 1 ? 'chat' : 'chats'}`}
+          accessibilityLabel={
+            archivedUnread
+              ? `Archived, ${archivedUnread} unread ${archivedUnread === 1 ? 'chat' : 'chats'}`
+              : 'Archived'
+          }
           style={styles.archivedRow}
         >
           <View style={[styles.archivedIcon, { backgroundColor: colors.muted }]}>
             <Ionicons name='archive-outline' size={22} color={colors.foreground} />
           </View>
           <Text style={[styles.archivedLabel, { color: colors.foreground }]}>Archived</Text>
-          <Text
-            style={[
-              styles.archivedCount,
-              { color: archivedUnread ? colors.primary : colors.mutedForeground },
-            ]}
-          >
-            {archivedUnread || archived.length}
-          </Text>
+          {archivedUnread > 0 && (
+            <Text style={[styles.archivedCount, { color: colors.primary }]}>{archivedUnread}</Text>
+          )}
         </PressableScale>
       ) : null,
-    [
-      archived.length,
-      archivedUnread,
-      colors.muted,
-      colors.foreground,
-      colors.primary,
-      colors.mutedForeground,
-    ]
+    [archived.length, archivedUnread, colors.muted, colors.foreground, colors.primary]
   );
 
   const renderPerson = useCallback(

@@ -114,7 +114,7 @@ export interface Conversation {
   blocked?: boolean;
   /** Pinned to the top of your list, the latest pinned first. Missing from older servers. */
   pinnedAt?: string | null;
-  /** In Archived. A message from the other person brings it back, unless it's muted. */
+  /** New messages leave archived conversations in Archived. */
   archived?: boolean;
   /** Marked unread to come back to: a dot until it's opened. */
   markedUnread?: boolean;
@@ -595,8 +595,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
           // Read and delivered positions come only from receipts: a reply sent from a
           // notification doesn't mean the messages before it were read.
           unreadCount: !mine && isNew ? c.unreadCount + 1 : c.unreadCount,
-          // The server brings it out of Archived for the same message (chat-list.service).
-          archived: !mine && isNew && !c.muted ? false : c.archived,
         })) ?? current.conversations
       ),
     }));

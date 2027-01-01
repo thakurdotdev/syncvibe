@@ -10,10 +10,6 @@ import React, { useCallback, useMemo, useState } from 'react';
 import { FlatList, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-/**
- * Chats you archived, out of the way of the rest. A message from the other person brings one
- * back to Messages, unless it's muted. Hold one to unarchive it.
- */
 export default function ArchivedScreen() {
   const { colors } = useTheme();
   const meId = useChatStore((s) => s.meId);
@@ -60,7 +56,7 @@ export default function ArchivedScreen() {
         ListHeaderComponent={
           archived.length ? (
             <Text style={[styles.note, { color: colors.mutedForeground }]}>
-              New messages bring a chat back, unless it's muted.
+              Chats stay here when new messages arrive. Hold a chat to unarchive it.
             </Text>
           ) : null
         }
