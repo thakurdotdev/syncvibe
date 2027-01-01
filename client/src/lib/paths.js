@@ -17,6 +17,7 @@ export const paths = {
   artist: (id) => `/artist/${id}`,
   user: (username) => `/u/${username}`,
   profile: '/profile',
+  profileSettings: '/profile/settings',
   /** Your music taste: languages, favourite artists, sharing what you play. */
   languages: '/settings/languages',
   billing: '/settings/billing',
