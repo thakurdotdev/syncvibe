@@ -20,6 +20,7 @@ export const PERMISSIONS = [
   'music.manage',
   'assistant.manage',
   'feedback.manage',
+  'themes.manage',
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];

@@ -1,3 +1,5 @@
+import { visibleCover } from './theme-policy';
+import { ProfileTheme, themeView } from '@/models/profile-theme.model';
 import { Op, QueryTypes, fn, col } from 'sequelize';
 import sequelize from '@/utils/sequelize';
 import { CreatorProfile } from '@/models/creator-profile.model';
@@ -9,21 +11,33 @@ export const options = {
   title: titles,
   theme: ['Spotlight', 'Stripes'],
   motion: ['Float', 'Pulse'],
+  frame: ['Ring', 'Double'],
 };
-export async function profileStyle(userid: number) {
-  if (!(await getActiveEntitlement(userid, 'PRO'))) return { pro: false };
-  const profile = await CreatorProfile.findByPk(userid);
+const published = () =>
+  ProfileTheme.findAll({ where: { status: 'published' }, order: [['id', 'ASC']] });
+export async function profileStyle(userid: number, catalog = published()) {
+  const [entitlement, profile, themes] = await Promise.all([
+    getActiveEntitlement(userid, 'PRO'),
+    CreatorProfile.findByPk(userid),
+    catalog,
+  ]);
+  const pro = !!entitlement;
+  const selected = visibleCover(themes, profile?.get('coverId'), pro);
+  const field = (key: string) => (pro ? String(profile?.get(key) ?? '') : '');
   return {
-    pro: true,
-    title: profile?.get('title') ?? '',
-    theme: profile?.get('theme') ?? '',
-    motion: profile?.get('motion') ?? '',
+    pro,
+    theme: field('theme'),
+    cover: selected ? themeView(selected) : null,
+    title: field('title'),
+    motion: field('motion'),
+    frame: field('frame'),
   };
 }
 
 export async function profileExtras(userid: number) {
+  const catalog = published();
   const [style, stats] = await Promise.all([
-    profileStyle(userid),
+    profileStyle(userid, catalog),
     PlayEvent.findOne({
       attributes: [
         [fn('COUNT', col('id')), 'plays'],
@@ -41,6 +55,7 @@ export async function profileExtras(userid: number) {
   const totals = stats as unknown as { plays: string; tracks: string; total: string | null };
   return {
     ...style,
+    themes: (await catalog).map(themeView),
     options,
     plays: Number(totals.plays),
     tracks: Number(totals.tracks),
