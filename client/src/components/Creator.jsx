@@ -308,7 +308,8 @@ export function CreatorSettings({ user }) {
           <p>
             {report.data.impressions} introductions · {report.data.dismissals} closed ·{' '}
             {report.data.portfolioClicks} portfolio clicks · {report.data.supportClicks} support
-            clicks · {report.data.conversions} paid within 7 days of support
+            clicks · {report.data.conversions} accounts with a paid order placed within 7 days of
+            their first support click
           </p>
         </div>
       )}
