@@ -298,6 +298,8 @@ export type BugDetails = {
   device?: string;
 };
 export type FeedbackItem = {
+  supportUserId?: number;
+  contact?: { email: string } | null;
   details?: BugDetails | null;
   id: number;
   kind: 'idea' | 'bug';
@@ -328,10 +330,10 @@ export const adminApi = {
       }),
       'Couldn’t delete Android releases'
     ),
-  feedback: (api: AxiosInstance, reviewed: boolean, before: number | null) =>
+  feedback: (api: AxiosInstance, reviewed: boolean, before: number | null, priority = false) =>
     run(
       api.get<{ items: FeedbackItem[]; nextBefore: number | null }>('/api/admin/feedback', {
-        params: { reviewed, before },
+        params: { reviewed, before, priority },
       }),
       'Couldn’t load feedback'
     ),

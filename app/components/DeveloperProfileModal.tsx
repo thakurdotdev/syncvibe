@@ -1,3 +1,4 @@
+import { recordCreator } from '@/lib/creator';
 import PressableScale from '@/components/ui/PressableScale';
 import { useTheme } from '@/context/ThemeContext';
 import { BUTTON_PRESS_SCALE, ENTER, EXIT, POP_FROM_SCALE, ROW_PRESS_SCALE } from '@/lib/motion';
@@ -9,34 +10,18 @@ import { Linking, StyleSheet, Text, View } from 'react-native';
 import { CachedImage } from '@/components/ui/CachedImage';
 import Animated, { FadeOut, Keyframe } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Svg, { Path } from 'react-native-svg';
+import { CreatorIcon } from './CreatorIcon';
 import SwipeableModal from './SwipeableModal';
 
-const AVATAR =
+export const AVATAR =
   'https://res.cloudinary.com/dr7lkelwl/image/upload/c_thumb,h_200,w_200/r_max/f_auto/v1745152151/lmdhpag0p6ubockyjs1q.jpg';
 
-type Link = {
-  name: string;
-  handle: string;
-  url: string;
-  icon: keyof typeof Feather.glyphMap | 'x';
-};
-
-const LINKS: Link[] = [
-  {
-    name: 'GitHub',
-    handle: '@thakurdotdev',
-    url: 'https://github.com/thakurdotdev',
-    icon: 'github',
-  },
-  {
-    name: 'LinkedIn',
-    handle: 'in/thakurdotdev',
-    url: 'https://linkedin.com/in/thakurdotdev',
-    icon: 'linkedin',
-  },
-  { name: 'X', handle: '@thakurdotdev', url: 'https://x.com/thakurdotdev', icon: 'x' },
-];
+export const LINKS = [
+  { name: 'X', handle: '@thakurdotdev', url: 'https://x.com/thakurdotdev' },
+  { name: 'Instagram', handle: '@thakurdotdev', url: 'https://instagram.com/thakurdotdev' },
+  { name: 'LinkedIn', handle: 'in/thakurdotdev', url: 'https://linkedin.com/in/thakurdotdev' },
+  { name: 'GitHub', handle: '@thakurdotdev', url: 'https://github.com/thakurdotdev' },
+] as const;
 
 // The easter egg pops from just under full size, never from nothing.
 const EGG_IN = new Keyframe({
@@ -44,15 +29,6 @@ const EGG_IN = new Keyframe({
   100: { opacity: 1, transform: [{ translateY: 0 }, { scale: 1 }] },
 }).duration(ENTER.duration);
 const EGG_OUT = FadeOut.duration(EXIT.duration);
-
-/** X's mark; Feather only has the old bird. */
-function XMark({ color }: { color: string }) {
-  return (
-    <Svg width={17} height={17} viewBox='0 0 24 24' fill='none'>
-      <Path d='M4 4l16 16M20 4 4 20' stroke={color} strokeWidth={1.9} strokeLinecap='round' />
-    </Svg>
-  );
-}
 
 interface DeveloperProfileModalProps {
   isVisible: boolean;
@@ -145,11 +121,7 @@ const DeveloperProfileModal: React.FC<DeveloperProfileModalProps> = ({ isVisible
               ]}
             >
               <View style={[styles.tile, { backgroundColor: tileBg }]}>
-                {link.icon === 'x' ? (
-                  <XMark color={colors.foreground} />
-                ) : (
-                  <Feather name={link.icon} size={18} color={colors.foreground} />
-                )}
+                <CreatorIcon name={link.name} color={colors.foreground} />
               </View>
               <View style={styles.linkText}>
                 <Text style={[styles.linkName, { color: colors.foreground }]}>{link.name}</Text>
@@ -163,7 +135,10 @@ const DeveloperProfileModal: React.FC<DeveloperProfileModalProps> = ({ isVisible
         </View>
 
         <PressableScale
-          onPress={() => open('https://thakur.dev')}
+          onPress={() => {
+            void recordCreator('portfolio');
+            open('https://thakur.dev');
+          }}
           accessibilityRole='link'
           accessibilityLabel='Visit thakur.dev'
           style={[styles.cta, { backgroundColor: colors.primary }]}

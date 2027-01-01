@@ -3,7 +3,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 
 type LyricsPrefs = {
-  /** The two lines under the cover (the mic button in the player). */
+  /** Show the lyric preview on the full player artwork. */
   showLyrics: boolean;
   setShowLyrics: (showLyrics: boolean) => void;
 };

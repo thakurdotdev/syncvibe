@@ -1,5 +1,5 @@
 import type { Shelf } from '@/api/personal';
-import { coverOf, mosaicOf, songCount } from '@/components/music/detail/format';
+import { coverOf, mosaicOf } from '@/components/music/detail/format';
 import { ICON_IN, ICON_OUT } from '@/components/music/detail/motion';
 import { playList, useCollection } from '@/components/music/detail/useCollection';
 import { PlayingBars } from '@/components/music/PlayingBars';
@@ -9,17 +9,14 @@ import PressableScale from '@/components/ui/PressableScale';
 import { useTheme } from '@/context/ThemeContext';
 import { BUTTON_PRESS_SCALE, IMAGE_FADE_MS, LIST_PRESS_DELAY, ROW_PRESS_SCALE } from '@/lib/motion';
 import { shortSongName } from '@/lib/stations';
-import { usePlayerStore } from '@/stores/playerStore';
 import { fonts, typography } from '@/theme/typography';
 import type { Song } from '@/types/song';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { memo, useCallback } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
-import Animated, { FadeIn, FadeOut, ReduceMotion } from 'react-native-reanimated';
+import Animated from 'react-native-reanimated';
 
 export const SIDE = 16;
-const ARRIVE = FadeIn.duration(220).reduceMotion(ReduceMotion.System);
-const LEAVE = FadeOut.duration(160).reduceMotion(ReduceMotion.System);
 
 const artistOf = (song: Song) =>
   song.artist_map?.primary_artists?.[0]?.name ||
@@ -44,49 +41,6 @@ export const PlayIcon = memo(function PlayIcon({
         <Ionicons name={icon} size={size} color={color} style={{ marginLeft: playing ? 0 : 2 }} />
       </Animated.View>
     </View>
-  );
-});
-
-// ─── Continue an album ──────────────────────────────────────────────────────────────────────────
-
-/**
- * The album you stopped partway through, and how much of it is left. Only while nothing is
- * playing: with music on it's beside the point, and once you tap it you're continuing it, so it
- * steps aside.
- */
-export const ContinueRow = memo(function ContinueRow({ shelf }: { shelf: Shelf }) {
-  const { colors } = useTheme();
-  const { playing, toggle } = useCollection(shelf.songs);
-  const busy = usePlayerStore((s) => s.isPlaying);
-  const cover = coverOf(shelf.songs[0]?.image, 1);
-  if (busy) return null;
-  return (
-    <Animated.View entering={ARRIVE} exiting={LEAVE}>
-      <PressableScale
-        onPress={toggle}
-        scaleTo={ROW_PRESS_SCALE}
-        accessibilityRole='button'
-        accessibilityLabel={`${playing ? 'Pause' : 'Play'} ${shelf.title}`}
-        style={[styles.continue, { backgroundColor: colors.card, borderColor: colors.hairline }]}
-      >
-        <CachedImage
-          source={{ uri: cover }}
-          transition={IMAGE_FADE_MS}
-          style={[styles.continueArt, { backgroundColor: colors.raised }]}
-        />
-        <View style={styles.flex}>
-          <Text style={[styles.continueTitle, { color: colors.foreground }]} numberOfLines={1}>
-            {shelf.title}
-          </Text>
-          <Text style={[styles.small, { color: colors.mutedForeground }]} numberOfLines={1}>
-            Album you didn&apos;t finish · {songCount(shelf.songs.length)} left
-          </Text>
-        </View>
-        <View style={[styles.ring, { borderColor: colors.hairline }]}>
-          <PlayIcon playing={playing} size={16} color={colors.foreground} />
-        </View>
-      </PressableScale>
-    </Animated.View>
   );
 });
 
@@ -121,21 +75,10 @@ export const HomeHeading = memo(function HomeHeading({
   );
 });
 
-const MIX_CARD = 140;
+const MIX_CARD = 128;
 const MIX_RADIUS = 14;
-/*
- * Images round their own corners instead of being clipped by a rounded wrapper: Android clips
- * again on every frame of a scroll, and these cards are what you scroll past.
- */
-const TILE_CORNERS = [
-  { borderTopLeftRadius: MIX_RADIUS },
-  { borderTopRightRadius: MIX_RADIUS },
-  { borderBottomLeftRadius: MIX_RADIUS },
-  { borderBottomRightRadius: MIX_RADIUS },
-];
 const SONG_CARD = 118;
 
-/** A mix: four of its covers in a square, its name and the people in it. Tap plays it. */
 const MixCard = memo(function MixCard({ shelf }: { shelf: Shelf }) {
   const { colors } = useTheme();
   const { playing, active, toggle } = useCollection(shelf.songs);
@@ -149,22 +92,10 @@ const MixCard = memo(function MixCard({ shelf }: { shelf: Shelf }) {
       style={styles.mix}
     >
       <View style={[styles.mixCover, { backgroundColor: colors.raised }]}>
-        {covers.length >= 4 ? (
-          <View style={styles.mosaic}>
-            {covers.slice(0, 4).map((uri, i) => (
-              <CachedImage
-                key={uri}
-                source={{ uri }}
-                style={[styles.mosaicTile, TILE_CORNERS[i]]}
-              />
-            ))}
-          </View>
-        ) : (
-          <CachedImage
-            source={{ uri: covers[0] }}
-            style={[StyleSheet.absoluteFill, styles.mixRound]}
-          />
-        )}
+        <CachedImage
+          source={{ uri: covers[0] }}
+          style={[StyleSheet.absoluteFill, styles.mixRound]}
+        />
         {active && (
           <View style={styles.coverBars}>
             <PlayingBars color='#fff' active={false} />
@@ -174,11 +105,6 @@ const MixCard = memo(function MixCard({ shelf }: { shelf: Shelf }) {
       <Text style={[styles.cardTitle, { color: colors.foreground }]} numberOfLines={1}>
         {shelf.title}
       </Text>
-      {shelf.subtitle ? (
-        <Text style={[styles.small, { color: colors.mutedForeground }]} numberOfLines={1}>
-          {shelf.subtitle}
-        </Text>
-      ) : null}
     </PressableScale>
   );
 });
@@ -249,8 +175,8 @@ const ReleaseCard = memo(function ReleaseCard({
   );
 });
 
-/** Songs new from the artists you play. */
-export const NewReleasesRow = memo(function NewReleasesRow({ shelf }: { shelf?: Shelf }) {
+/** A horizontal row of playable songs. */
+export const SongShelfRow = memo(function SongShelfRow({ shelf }: { shelf?: Shelf }) {
   if (!shelf?.songs.length) return null;
   return (
     <View style={styles.section}>
@@ -375,29 +301,7 @@ const styles = StyleSheet.create({
 
   chips: { flexDirection: 'row', gap: 6, paddingHorizontal: SIDE, paddingTop: 14 },
 
-  continue: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    marginHorizontal: SIDE,
-    marginTop: 12,
-    padding: 10,
-    paddingRight: 12,
-    borderRadius: 18,
-    borderWidth: StyleSheet.hairlineWidth,
-  },
-  continueArt: { width: 44, height: 44, borderRadius: 10 },
-  continueTitle: { ...typography.labelLg, fontSize: 14.5 },
-  ring: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    borderWidth: 1.5,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-
-  section: { marginTop: 34 },
+  section: { marginTop: 24 },
   heading: {
     flexDirection: 'row',
     alignItems: 'baseline',
@@ -413,8 +317,6 @@ const styles = StyleSheet.create({
   mix: { width: MIX_CARD },
   mixCover: { width: MIX_CARD, height: MIX_CARD, borderRadius: MIX_RADIUS },
   mixRound: { borderRadius: MIX_RADIUS },
-  mosaic: { flex: 1, flexDirection: 'row', flexWrap: 'wrap' },
-  mosaicTile: { width: '50%', height: '50%' },
   coverBars: {
     position: 'absolute',
     left: 8,
@@ -439,7 +341,7 @@ const styles = StyleSheet.create({
   pickTitle: { ...typography.labelLg, fontSize: 15, letterSpacing: -0.15 },
 
   skelChip: { height: 34, borderRadius: 17 },
-  skelHero: { height: 236, borderRadius: 26, marginHorizontal: SIDE, marginTop: 18 },
+  skelHero: { height: 212, borderRadius: 26, marginHorizontal: SIDE, marginTop: 18 },
   skelLines: { gap: 7 },
   skelLine: { height: 13, borderRadius: 5 },
 });

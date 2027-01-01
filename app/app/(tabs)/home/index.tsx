@@ -1,9 +1,8 @@
 import type { Shelf } from '@/api/personal';
 import {
-  ContinueRow,
   HomeFeedSkeleton,
   MixRow,
-  NewReleasesRow,
+  SongShelfRow,
   PickList,
   SIDE,
 } from '@/components/music/home/HomeFeed';
@@ -120,14 +119,13 @@ function HomeScreen() {
   );
 
   // Your shelves, each to its place on the page.
-  const { hero, continueAlbum, mixes, releases } = useMemo(() => {
+  const { hero, mixes, releases } = useMemo(() => {
     const usable = shelves.filter((s) => s.songs?.length);
     const time = usable.find((s) => s.key.startsWith('time-'));
     const mixShelves = usable.filter((s) => s.key.startsWith('mix-'));
     const heroShelf = time ?? mixShelves[0];
     return {
       hero: heroShelf,
-      continueAlbum: usable.find((s) => s.key === 'continue-album'),
       mixes: usable.filter(
         (s) =>
           s !== heroShelf &&
@@ -141,21 +139,22 @@ function HomeScreen() {
   const rightNow = useMemo(
     () =>
       hero
-        ? { key: 'right-now', title: hero.title, subtitle: hero.subtitle, songs: hero.songs }
+        ? { key: 'right-now', title: hero.title, songs: hero.songs }
         : {
             key: 'for-you',
             title: 'For you',
-            subtitle: signedIn
-              ? 'New for you, and songs you keep coming back to'
-              : 'Popular right now',
             songs: forYou,
           },
-    [hero, signedIn, forYou]
+    [hero, forYou]
   );
 
   const picks = useMemo(
     () => uniqueSongs(recommendations?.songs ?? []).slice(0, PICKS),
     [recommendations?.songs]
+  );
+  const recent = useMemo(
+    () => (signedIn ? uniqueSongs(recommendations?.recentlyPlayed ?? []).slice(0, 12) : []),
+    [signedIn, recommendations?.recentlyPlayed]
   );
   const popular = useMemo(() => trending.slice(0, PICKS), [trending]);
 
@@ -201,14 +200,22 @@ function HomeScreen() {
           ) : (
             <>
               <RightNow stations={stations} fallback={rightNow} />
-              {continueAlbum && <ContinueRow shelf={continueAlbum} />}
               <MixRow shelves={mixes} />
               {picks.length ? (
                 <PickList title='Picked for you' songs={picks} reasons={recommendations?.reasons} />
               ) : (
                 <PickList title='Popular right now' songs={popular} />
               )}
-              <NewReleasesRow shelf={releases} />
+              {recent.length ? (
+                <SongShelfRow
+                  shelf={{
+                    key: 'recent',
+                    title: 'Recently played',
+                    songs: recent,
+                  }}
+                />
+              ) : null}
+              <SongShelfRow shelf={releases} />
               {signedIn ? <FriendsStrip /> : null}
               <BrowseRow />
             </>

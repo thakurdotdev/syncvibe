@@ -55,7 +55,7 @@ const PULL_SLOP = 6;
 /** Height the header and the player's own rows need; the artwork takes whatever is left. */
 const CHROME_HEIGHT = 350;
 /** Space either side of the artwork. */
-const ARTWORK_MARGIN = 16;
+const ARTWORK_MARGIN = 20;
 const MIN_ARTWORK = 180;
 
 /** The cover's corners, as in ArtworkCarousel. */
@@ -130,8 +130,6 @@ export default function Player() {
   /** Where the cover sits in the full player, measured from its layout (not the screen). */
   const coverTop = useSharedValue(-1);
   const coverScale = useSharedValue(1);
-  // Set by the player tab: the cover shrinks to make room for the lyrics under it.
-  const artScale = useSharedValue(1);
   /**
    * Whether the cover's place in the player has been measured. Until it has, the closed player
    * stays laid out (invisible: at rest its opacity is 0), so the very first open already knows
@@ -494,7 +492,7 @@ export default function Player() {
   const flyingCoverStyle = useAnimatedStyle(() => {
     const p = progress.get();
     const { art } = origin.get() ?? fallback;
-    const box = artworkSize * artScale.get();
+    const box = artworkSize;
     const size = box * coverScale.get();
     const top = insets.top + PLAYER_HEADER_HEIGHT + (coverMeasured.get() ? coverTop.get() : 24);
     const x = lerp(art.x, (screenWidth - size) / 2, p);
@@ -607,7 +605,6 @@ export default function Player() {
                     onOpenQueue={openQueue}
                     morph={progress}
                     onArtLayout={onArtLayout}
-                    artScale={artScale}
                   />
                 </View>
               </GestureDetector>
@@ -638,6 +635,7 @@ export default function Player() {
 
       {playerDrawerOpen && (
         <NewPlayerDrawer
+          fromPlayer
           isVisible={playerDrawerOpen}
           onClose={() => setPlayerDrawerOpen(false)}
           song={currentSong}

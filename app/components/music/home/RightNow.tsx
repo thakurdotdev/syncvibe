@@ -1,4 +1,5 @@
-import { mosaicOf } from '@/components/music/detail/format';
+import SwipeableModal, { SheetFlatList } from '@/components/SwipeableModal';
+import { mosaicOf, songCount } from '@/components/music/detail/format';
 import { SaveAsPlaylistSheet } from '@/components/music/detail/SaveAsPlaylist';
 import { TrackRow } from '@/components/music/detail/TrackRow';
 import { useCollection } from '@/components/music/detail/useCollection';
@@ -39,16 +40,12 @@ import { PlayIcon, SIDE } from './HomeFeed';
 
 /** A preview nobody touches goes back to the card it replaced. */
 const PREVIEW_IDLE_MS = 30_000;
-/** Songs shown when the card opens its list, before "Show all". */
-const PEEK = 5;
 /** How far, or how fast, a swipe has to go to move to the next station. */
 const SWIPE_COMMIT = 56;
 const SWIPE_FLICK = 500;
 /** Past the first or last station the card only gives a little. */
 const EDGE_GIVE = 0.2;
 const FOLLOW = 0.55;
-/** More than this and the dots would be a ruler, not a hint. */
-const MAX_DOTS = 20;
 const HERO_RADIUS = 26;
 
 const system = ReduceMotion.System;
@@ -68,11 +65,6 @@ const PULSE = {
   animationIterationCount: 'infinite',
   animationTimingFunction: 'ease-in-out',
 } as const;
-const CHEVRON_TURN = {
-  transitionProperty: 'transform',
-  transitionDuration: 220,
-  transitionTimingFunction: 'ease-out',
-} as const;
 const DOT_GROW = {
   transitionProperty: ['width', 'opacity'] as ('width' | 'opacity')[],
   transitionDuration: 200,
@@ -80,23 +72,13 @@ const DOT_GROW = {
 };
 
 const FAN = [
-  undefined,
-  { transform: [{ translateY: 6 }, { rotate: '4deg' }] },
-  { transform: [{ translateY: 12 }, { rotate: '8deg' }] },
+  { transform: [{ rotate: '-8deg' }] },
+  { transform: [{ translateX: 10 }, { translateY: -5 }, { rotate: '4deg' }] },
+  { transform: [{ translateX: 18 }, { translateY: -9 }, { rotate: '13deg' }] },
 ];
 
 /** What the card shows when nothing is being previewed: the mix for this time of day. */
-export type RightNowDefault = { key: string; title: string; subtitle?: string; songs: Song[] };
-
-const subtitleOf = (station: Station, signedIn: boolean) => {
-  if (station.key === 'for-you') {
-    return signedIn ? 'New for you, and songs you keep coming back to' : 'Popular right now';
-  }
-  if (station.source?.kind === 'mood') {
-    return `From ${station.title.toLowerCase()} playlists, picked for your taste`;
-  }
-  return 'Featured right now';
-};
+export type RightNowDefault = { key: string; title: string; songs: Song[] };
 
 // ─── Chips ──────────────────────────────────────────────────────────────────────────────────────
 
@@ -164,61 +146,25 @@ const EMPTY: Song[] = [];
 
 // ─── Card parts ─────────────────────────────────────────────────────────────────────────────────
 
-const CardAction = memo(function CardAction({
-  icon,
-  label,
-  onPress,
-  on = false,
-  trailing,
-  accessibilityLabel,
-}: {
-  icon: keyof typeof Ionicons.glyphMap;
-  label: string;
-  onPress: () => void;
-  on?: boolean;
-  trailing?: React.ReactNode;
-  accessibilityLabel?: string;
-}) {
-  const { colors } = useTheme();
-  return (
-    <PressableScale
-      onPress={onPress}
-      scaleTo={BUTTON_PRESS_SCALE}
-      accessibilityRole='button'
-      accessibilityLabel={accessibilityLabel ?? label}
-      accessibilityState={trailing ? { expanded: on } : undefined}
-      style={[
-        styles.action,
-        {
-          borderColor: colors.hairline,
-          backgroundColor: on ? colors.foreground : alpha(colors.foreground, 0.06),
-        },
-      ]}
-    >
-      <Ionicons name={icon} size={15} color={on ? colors.background : colors.foreground} />
-      <Text style={[styles.actionText, { color: on ? colors.background : colors.foreground }]}>
-        {label}
-      </Text>
-      {trailing}
-    </PressableScale>
-  );
-});
-
 const Dots = memo(function Dots({ count, at }: { count: number; at: number }) {
   const { colors } = useTheme();
-  if (count < 2 || count > MAX_DOTS) return null;
+  if (count < 2) return null;
+  const visible = Math.min(count, 3);
+  // Keep neighboring dots keyed to their stations so the active pill still moves on each swipe.
+  const start = Math.max(0, Math.min(at - 1, count - visible));
+  const selected = at - start;
   return (
     <View style={styles.dots} accessibilityElementsHidden importantForAccessibility='no'>
-      {Array.from({ length: count }, (_, i) => (
+      {Array.from({ length: visible }, (_, i) => (
         <Animated.View
-          key={i}
+          key={start + i}
           style={[
             styles.dot,
             DOT_GROW,
             {
-              width: i === at ? 16 : 5,
-              opacity: i === at ? 1 : 0.35,
-              backgroundColor: i === at ? colors.foreground : colors.mutedForeground,
+              width: i === selected ? 16 : 5,
+              opacity: i === selected ? 1 : 0.35,
+              backgroundColor: i === selected ? colors.foreground : colors.mutedForeground,
             },
           ]}
         />
@@ -250,7 +196,7 @@ export const RightNow = memo(function RightNow({
   const [picked, setPicked] = useState<string | null>(null);
   const [dir, setDir] = useState(1);
   const [open, setOpen] = useState(false);
-  const [showAll, setShowAll] = useState(false);
+
   const [saving, setSaving] = useState(false);
   const [touched, setTouched] = useState(0);
 
@@ -271,19 +217,6 @@ export const RightNow = memo(function RightNow({
   const { active, playing, toggle, shuffle, playAt } = collection;
 
   const title = station?.title ?? fallback.title;
-  const subtitle = failed
-    ? "Couldn't load these songs. Tap to try again."
-    : station
-      ? subtitleOf(station, signedIn)
-      : fallback.subtitle;
-  const kicker = !station
-    ? 'RIGHT NOW'
-    : active
-      ? 'PLAYING'
-      : station.source?.kind === 'mood'
-        ? 'PREVIEW · MOOD'
-        : 'PREVIEW';
-
   const show = useCallback(
     (key: string) => {
       const next = key === fallback.key ? null : key;
@@ -292,7 +225,6 @@ export const RightNow = memo(function RightNow({
       setDir(Math.sign(pages.indexOf(key) - pages.indexOf(shownKey)) || 1);
       setPicked(next);
       setOpen(false);
-      setShowAll(false);
     },
     [fallback.key, picked, pages, shownKey]
   );
@@ -326,14 +258,14 @@ export const RightNow = memo(function RightNow({
 
   // Untouched for a while, and not playing it: the preview gives way to Right now again.
   useEffect(() => {
-    if (!picked || active) return undefined;
+    if (!picked || active || open || saving) return undefined;
     const timer = setTimeout(() => {
       setDir(-1);
       setPicked(null);
       setOpen(false);
     }, PREVIEW_IDLE_MS);
     return () => clearTimeout(timer);
-  }, [picked, active, touched]);
+  }, [picked, active, touched, open, saving]);
 
   // Coming back to Home finds Right now, not whatever was being looked at before.
   useFocusEffect(
@@ -341,7 +273,6 @@ export const RightNow = memo(function RightNow({
       () => () => {
         setPicked(null);
         setOpen(false);
-        setShowAll(false);
       },
       []
     )
@@ -383,12 +314,11 @@ export const RightNow = memo(function RightNow({
     if (swiping.get() > 0) return;
     setTouched((n) => n + 1);
     if (failed) void fetched.refetch();
-    else toggle();
-  }, [failed, fetched, toggle, swiping]);
+    else setOpen(true);
+  }, [failed, fetched, swiping]);
 
   if (!fallback.songs.length && !stations.length) return null;
 
-  const visibleSongs = showAll ? songs : songs.slice(0, PEEK);
   const ready = !loading && songs.length > 0;
 
   return (
@@ -420,7 +350,7 @@ export const RightNow = memo(function RightNow({
             disabled={loading || (!songs.length && !failed)}
             scaleTo={PRESS_SCALE}
             accessibilityRole='button'
-            accessibilityLabel={`${playing ? 'Pause' : 'Play'} ${title}`}
+            accessibilityLabel={failed ? 'Retry ' + title : 'View songs in ' + title}
             accessibilityHint='Swipe left or right for other stations'
             style={[styles.hero, { backgroundColor: colors.card, borderColor: colors.hairline }]}
           >
@@ -444,165 +374,136 @@ export const RightNow = memo(function RightNow({
               style={[styles.heroSheen, { backgroundColor: colors.sheen }]}
             />
 
-            <Animated.View style={followStyle}>
-              <View style={styles.kickRow}>
-                <Animated.Text
-                  key={kicker}
-                  entering={FADE_IN}
-                  style={[styles.kicker, { color: colors.mutedForeground }]}
-                >
-                  {kicker}
-                </Animated.Text>
-                {picked ? (
-                  <Animated.View entering={POP_IN} exiting={FADE_OUT}>
-                    <PressableScale
-                      onPress={restore}
-                      scaleTo={BUTTON_PRESS_SCALE}
-                      hitSlop={8}
-                      accessibilityRole='button'
-                      accessibilityLabel='Back to Right now'
-                      style={[styles.restore, { backgroundColor: alpha(colors.foreground, 0.1) }]}
-                    >
-                      <Ionicons name='arrow-undo' size={12} color={colors.foreground} />
-                      <Text style={[styles.restoreText, { color: colors.foreground }]}>
-                        Right now
-                      </Text>
-                    </PressableScale>
-                  </Animated.View>
-                ) : null}
-              </View>
-
-              <Animated.View key={`words-${shownKey}`} entering={slideIn(dir)}>
-                <Text style={[styles.heroTitle, { color: colors.foreground }]} numberOfLines={2}>
-                  {title}
-                </Text>
-                {subtitle ? (
+            <Animated.View style={[styles.content, followStyle]}>
+              <View style={styles.left}>
+                <Animated.View key={`words-${shownKey}`} entering={slideIn(dir)}>
                   <Text
-                    style={[styles.heroSub, { color: colors.mutedForeground }]}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.74}
+                    style={[styles.heroTitle, { color: colors.foreground }]}
                     numberOfLines={2}
                   >
-                    {subtitle}
+                    {title}
                   </Text>
-                ) : null}
-              </Animated.View>
-
-              <View style={styles.heroBottom}>
-                <View style={styles.fan}>
-                  {loading
-                    ? [0, 1, 2].map((i) => (
-                        <View key={i} style={[styles.fanSlot, { zIndex: 3 - i }]}>
-                          <Animated.View
-                            style={[
-                              styles.fanCover,
-                              PULSE,
-                              { borderColor: colors.card, backgroundColor: colors.raised },
-                              FAN[i],
-                            ]}
-                          />
-                        </View>
-                      ))
-                    : covers.map((uri, i) => (
-                        <Animated.View
-                          key={`${shownKey}-${uri}`}
-                          entering={slideIn(dir, 30 + i * 30)}
-                          style={[styles.fanSlot, { zIndex: 3 - i }]}
-                        >
-                          <CachedImage
-                            source={{ uri }}
-                            style={[
-                              styles.fanCover,
-                              { borderColor: colors.card, backgroundColor: colors.raised },
-                              FAN[i],
-                            ]}
-                          />
-                        </Animated.View>
-                      ))}
-                </View>
-                <View
-                  style={[
-                    styles.heroPlay,
-                    { backgroundColor: colors.primary },
-                    !ready && styles.dimmed,
-                  ]}
-                >
-                  <Gloss />
-                  <PlayIcon playing={playing} size={22} color={colors.primaryForeground} />
-                </View>
-              </View>
-
-              {ready ? (
-                <View style={styles.actions}>
-                  <CardAction
-                    icon='list'
-                    label='Songs'
-                    on={open}
-                    accessibilityLabel={open ? 'Hide songs' : 'Show songs'}
-                    onPress={() => {
-                      setTouched((n) => n + 1);
-                      setOpen((v) => !v);
-                      setShowAll(false);
-                    }}
-                    trailing={
-                      <Animated.View
-                        style={[
-                          CHEVRON_TURN,
-                          { transform: [{ rotate: open ? '180deg' : '0deg' }] },
-                        ]}
+                  <Text style={[styles.heroSub, { color: colors.mutedForeground }]}>
+                    {failed
+                      ? 'Tap to retry'
+                      : loading
+                        ? 'Loading…'
+                        : songs.length
+                          ? songCount(songs.length)
+                          : 'No songs available'}
+                  </Text>
+                </Animated.View>
+                {ready && (
+                  <View style={styles.actions}>
+                    <PressableScale
+                      onPress={toggle}
+                      scaleTo={BUTTON_PRESS_SCALE}
+                      accessibilityRole='button'
+                      accessibilityLabel={`${playing ? 'Pause' : 'Play'} ${title}`}
+                      style={[styles.heroPlay, { backgroundColor: colors.primary }]}
+                    >
+                      <Gloss />
+                      <PlayIcon playing={playing} size={19} color={colors.primaryForeground} />
+                    </PressableScale>
+                    {songs.length > 1 && (
+                      <PressableScale
+                        onPress={shuffle}
+                        scaleTo={BUTTON_PRESS_SCALE}
+                        accessibilityRole='button'
+                        accessibilityLabel='Shuffle'
+                        style={[styles.action, { backgroundColor: alpha(colors.card, 0.65) }]}
                       >
-                        <Ionicons
-                          name='chevron-down'
-                          size={14}
-                          color={open ? colors.background : colors.mutedForeground}
+                        <Ionicons name='shuffle' size={20} color={colors.foreground} />
+                      </PressableScale>
+                    )}
+                    {signedIn && (
+                      <PressableScale
+                        onPress={() => setSaving(true)}
+                        scaleTo={BUTTON_PRESS_SCALE}
+                        accessibilityRole='button'
+                        accessibilityLabel='Save as a playlist'
+                        style={[styles.action, { backgroundColor: alpha(colors.card, 0.65) }]}
+                      >
+                        <Ionicons name='add' size={22} color={colors.foreground} />
+                      </PressableScale>
+                    )}
+                  </View>
+                )}
+              </View>
+              <View style={styles.fan}>
+                {loading
+                  ? [0, 1, 2].map((i) => (
+                      <View key={i} style={[styles.fanSlot, { zIndex: 3 - i }]}>
+                        <Animated.View
+                          style={[
+                            styles.fanCover,
+                            PULSE,
+                            { borderColor: colors.card, backgroundColor: colors.raised },
+                            FAN[i],
+                          ]}
+                        />
+                      </View>
+                    ))
+                  : covers.map((uri, i) => (
+                      <Animated.View
+                        key={`${shownKey}-${uri}`}
+                        entering={slideIn(dir, 30 + i * 30)}
+                        style={[styles.fanSlot, { zIndex: 3 - i }]}
+                      >
+                        <CachedImage
+                          source={{ uri }}
+                          style={[
+                            styles.fanCover,
+                            { borderColor: colors.card, backgroundColor: colors.raised },
+                            FAN[i],
+                          ]}
                         />
                       </Animated.View>
-                    }
-                  />
-                  {songs.length > 1 ? (
-                    <CardAction icon='shuffle' label='Shuffle' onPress={shuffle} />
-                  ) : null}
-                  {signedIn ? (
-                    <CardAction
-                      icon='add'
-                      label='Save'
-                      accessibilityLabel='Save as a playlist'
-                      onPress={() => setSaving(true)}
-                    />
-                  ) : null}
-                </View>
-              ) : null}
-            </Animated.View>
-
-            {open && ready ? (
-              <View style={styles.peek}>
-                {visibleSongs.map((song, i) => (
-                  <Animated.View
-                    key={song.id}
-                    entering={FadeIn.duration(180)
-                      .delay(Math.min(i, 8) * 25)
-                      .reduceMotion(system)}
-                  >
-                    <TrackRow song={song} index={i} onPlay={playAt} />
-                  </Animated.View>
-                ))}
-                {songs.length > PEEK ? (
-                  <PressableScale
-                    onPress={() => setShowAll((v) => !v)}
-                    scaleTo={BUTTON_PRESS_SCALE}
-                    accessibilityRole='button'
-                    style={styles.showAll}
-                  >
-                    <Text style={[styles.showAllText, { color: colors.mutedForeground }]}>
-                      {showAll ? 'Show fewer' : `Show all ${songs.length}`}
-                    </Text>
-                  </PressableScale>
-                ) : null}
+                    ))}
               </View>
-            ) : null}
 
-            <Dots count={pages.length} at={at} />
+              {picked && (
+                <Animated.View entering={POP_IN} exiting={FADE_OUT} style={styles.restore}>
+                  <PressableScale
+                    onPress={restore}
+                    scaleTo={BUTTON_PRESS_SCALE}
+                    hitSlop={6}
+                    accessibilityRole='button'
+                    accessibilityLabel='Back to Right now'
+                    style={[styles.action, { backgroundColor: colors.card }]}
+                  >
+                    <Ionicons name='arrow-undo' size={16} color={colors.foreground} />
+                  </PressableScale>
+                </Animated.View>
+              )}
+            </Animated.View>
           </PressableScale>
+          <Dots count={pages.length} at={at} />
         </Animated.View>
       </GestureDetector>
+
+      <SwipeableModal isVisible={open} onClose={() => setOpen(false)} maxHeight='82%'>
+        <View style={styles.sheetHeader}>
+          <Text numberOfLines={2} style={[styles.sheetTitle, { color: colors.foreground }]}>
+            {title}
+          </Text>
+          <PressableScale
+            accessibilityLabel='Close songs'
+            accessibilityRole='button'
+            onPress={() => setOpen(false)}
+            style={styles.action}
+          >
+            <Ionicons name='close' size={22} color={colors.foreground} />
+          </PressableScale>
+        </View>
+        <SheetFlatList
+          data={songs}
+          keyExtractor={(song) => song.id}
+          renderItem={({ item, index }) => <TrackRow song={item} index={index} onPlay={playAt} />}
+        />
+      </SwipeableModal>
 
       <SaveAsPlaylistSheet
         open={saving}
@@ -633,81 +534,47 @@ const styles = StyleSheet.create({
     borderRadius: HERO_RADIUS,
     borderWidth: StyleSheet.hairlineWidth,
     padding: 18,
-    paddingBottom: 14,
     overflow: 'hidden',
   },
   heroArt: { opacity: 0.9, borderRadius: HERO_RADIUS },
   heroRound: { borderRadius: HERO_RADIUS },
   heroSheen: { position: 'absolute', top: 0, left: HERO_RADIUS, right: HERO_RADIUS, height: 1 },
-  kickRow: {
+  content: {
     flexDirection: 'row',
     alignItems: 'center',
+    minHeight: 176,
     justifyContent: 'space-between',
-    minHeight: 26,
   },
-  kicker: { ...typography.labelSm, letterSpacing: 1.4 },
-  restore: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    height: 26,
-    paddingLeft: 9,
-    paddingRight: 11,
-    borderRadius: 13,
-  },
-  restoreText: { ...typography.labelSm, fontSize: 12 },
-  heroTitle: {
-    fontFamily: fonts.displayHeavy,
-    fontSize: 27,
-    lineHeight: 30,
-    letterSpacing: -0.8,
-    marginTop: 2,
-  },
-  heroSub: { ...typography.bodySm, marginTop: 4 },
-  heroBottom: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    justifyContent: 'space-between',
-    marginTop: 18,
-    paddingBottom: 12,
-  },
-  fan: { flexDirection: 'row', height: 96 },
-  fanSlot: { marginRight: -24 },
-  fanCover: {
-    width: 84,
-    height: 84,
-    borderRadius: 12,
-    borderWidth: 2,
-    // A system shadow, not a blurred one: this scrolls, and a blurred shadow is redrawn each frame.
-    elevation: 4,
-  },
+  left: { width: '53%', minHeight: 170, justifyContent: 'space-between', gap: 16 },
+  heroTitle: { fontFamily: fonts.displayHeavy, fontSize: 32, lineHeight: 34, letterSpacing: -1 },
+  heroSub: { ...typography.bodySm, marginTop: 8 },
+  fan: { width: '37%', maxWidth: 138, aspectRatio: 1, marginRight: '8%' },
+  fanSlot: { ...StyleSheet.absoluteFill },
+  fanCover: { width: '100%', height: '100%', borderRadius: 15, borderWidth: 2, elevation: 4 },
+  restore: { position: 'absolute', right: -6, top: -6 },
+  actions: { flexDirection: 'row', alignItems: 'center', gap: 7 },
   heroPlay: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
+    width: 46,
+    height: 46,
+    borderRadius: 23,
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
   },
-  dimmed: { opacity: 0.5 },
-
-  actions: { flexDirection: 'row', gap: 8, marginTop: 4 },
   action: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sheetHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    height: 34,
-    paddingHorizontal: 12,
-    borderRadius: 17,
-    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: SIDE,
+    paddingVertical: 10,
   },
-  actionText: { ...typography.labelMd, fontSize: 13 },
-
-  // TrackRow brings its own margin; the card's padding would double it.
-  peek: { marginHorizontal: -18, marginTop: 10 },
-  showAll: { alignSelf: 'center', paddingVertical: 8, paddingHorizontal: 16 },
-  showAllText: { ...typography.labelMd },
-
+  sheetTitle: { flex: 1, fontFamily: fonts.display, fontSize: 23 },
   dots: { flexDirection: 'row', justifyContent: 'center', gap: 5, marginTop: 14 },
   dot: { height: 5, borderRadius: 3 },
 });

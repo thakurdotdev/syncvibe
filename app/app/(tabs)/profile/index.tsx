@@ -1,3 +1,4 @@
+import CreatorSettings, { CreatorReport } from '@/components/profile/CreatorSettings';
 import DeveloperProfileModal from '@/components/DeveloperProfileModal';
 import { SectionTitle } from '@/components/music/MusicLists';
 import { DECK_CLEARANCE } from '@/components/music/UnifiedBottomDeck';
@@ -177,6 +178,8 @@ export default function ProfileScreen() {
           <View>
             <SectionTitle title='Settings' />
             <View style={styles.settings}>
+              <CreatorSettings userid={user.userid} />
+              {user.isFounder && <CreatorReport userid={user.userid} />}
               <SettingsGroup card>
                 <SettingsRow
                   icon='sun'

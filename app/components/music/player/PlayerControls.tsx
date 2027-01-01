@@ -289,9 +289,9 @@ const styles = StyleSheet.create({
   modeDot: { position: 'absolute', bottom: 3, width: 4, height: 4, borderRadius: 2 },
   skip: { width: 56, height: 56, alignItems: 'center', justifyContent: 'center' },
   play: {
-    width: 72,
-    height: 72,
-    borderRadius: 36,
+    width: 66,
+    height: 66,
+    borderRadius: 33,
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',

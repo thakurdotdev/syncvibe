@@ -1,3 +1,4 @@
+import { artworkOverlay } from '@/theme/color';
 import { useAppActive } from '@/hooks/useAppActive';
 import type { LyricLine, Lyrics } from '@/api/lyrics';
 import PressableScale from '@/components/ui/PressableScale';
@@ -18,7 +19,7 @@ import Animated, {
 import { breakShare, INTRO_MIN_MS, lineAt, LEAD_MS, wordsLit, wordsOf } from './lyricsTiming';
 
 /*
- * Two lines of a song's lyrics under its cover: the one being sung, its words lighting as
+ * Two lines of a song's lyrics: the one being sung, its words lighting as
  * they're reached, and the next one waiting faintly underneath. When the singer moves on, the
  * sung line lifts away, the waiting one glides up into its place, and the one after arrives
  * word by word. Breaks are three dots that fill across the break and breathe.
@@ -44,7 +45,7 @@ const ARRIVE_DELAY_MS = 160;
 const ARRIVE_STAGGER_MS = 45;
 /** How bright a word is before it's sung. */
 const UNSUNG = 0.4;
-/** The waiting line as a whole, over its unsung words: about a quarter in all. */
+/** In rooms the waiting line sits on the page. Artwork needs more contrast. */
 const WAITING = 0.6;
 
 export type GlanceSize = 'player' | 'room';
@@ -87,24 +88,32 @@ const Word = memo(function Word({
   size: GlanceSize;
 }) {
   const { colors } = useTheme();
+  const unsung = size === 'player' ? 0.8 : UNSUNG;
   const arrived = useSharedValue(delay === null ? 1 : 0);
-  const bright = useSharedValue(lit ? 1 : UNSUNG);
+  const bright = useSharedValue(lit ? 1 : unsung);
   useEffect(() => {
     if (delay !== null) arrived.set(withDelay(delay, withTiming(1, ARRIVE)));
   }, [arrived, delay]);
   useEffect(() => {
-    bright.set(withTiming(lit ? 1 : UNSUNG, WORD));
-  }, [bright, lit]);
+    bright.set(withTiming(lit ? 1 : unsung, WORD));
+  }, [bright, lit, unsung]);
   const style = useAnimatedStyle(() => {
     const b = bright.get();
     return {
       opacity: arrived.get() * b,
       // An unsung word sits a hair low and rises as it lights.
-      transform: [{ translateY: (1 - arrived.get()) * 8 + ((1 - b) / (1 - UNSUNG)) * 1.5 }],
+      transform: [{ translateY: (1 - arrived.get()) * 8 + ((1 - b) / (1 - unsung)) * 1.5 }],
     };
   });
   return (
-    <Animated.Text style={[styles.word, TYPE[size], { color: colors.foreground }, style]}>
+    <Animated.Text
+      style={[
+        styles.word,
+        TYPE[size],
+        { color: size === 'player' ? artworkOverlay.text : colors.foreground },
+        style,
+      ]}
+    >
       {text}
     </Animated.Text>
   );
@@ -112,12 +121,14 @@ const Word = memo(function Word({
 
 /** A break: three dots that fill across it, breathing while it lasts. */
 const Dots = memo(function Dots({
+  size,
   lit,
   current,
   height,
 }: {
   lit: number;
   current: boolean;
+  size: GlanceSize;
   /** A text row's height: the dots sit in one. */
   height: number;
 }) {
@@ -140,7 +151,11 @@ const Dots = memo(function Dots({
   return (
     <Animated.View style={[styles.dots, { height }, rowStyle]}>
       {[0, 1, 2].map((k) => (
-        <Dot key={k} on={current && lit > k} color={colors.foreground} />
+        <Dot
+          key={k}
+          on={current && lit > k}
+          color={size === 'player' ? artworkOverlay.text : colors.foreground}
+        />
       ))}
     </Animated.View>
   );
@@ -179,7 +194,8 @@ const GlanceLine = memo(function GlanceLine({
 }) {
   const height = useRef<number>(TYPE[size].lineHeight);
   const y = useSharedValue(role === 'waiting' ? waitingAt : role === 'current' ? 8 : 0);
-  const opacity = useSharedValue(role === 'waiting' ? WAITING : 0);
+  const waiting = size === 'player' ? 0.9 : WAITING;
+  const opacity = useSharedValue(role === 'waiting' ? waiting : 0);
   const scale = useSharedValue(1);
 
   useEffect(() => {
@@ -188,13 +204,13 @@ const GlanceLine = memo(function GlanceLine({
       opacity.set(withTiming(1, FADE));
     } else if (role === 'waiting') {
       y.set(withTiming(waitingAt, SHIFT));
-      opacity.set(withTiming(WAITING, FADE));
+      opacity.set(withTiming(waiting, FADE));
     } else {
       y.set(withTiming(-height.current * 0.7, LEAVE));
       opacity.set(withTiming(0, LEAVE));
       scale.set(withTiming(0.97, LEAVE));
     }
-  }, [opacity, role, scale, waitingAt, y]);
+  }, [opacity, role, scale, waitingAt, y, waiting]);
 
   const style = useAnimatedStyle(() => ({
     opacity: opacity.get(),
@@ -219,7 +235,7 @@ const GlanceLine = memo(function GlanceLine({
       ]}
     >
       {words.length === 0 ? (
-        <Dots lit={lit} current={current} height={TYPE[size].lineHeight} />
+        <Dots size={size} lit={lit} current={current} height={TYPE[size].lineHeight} />
       ) : (
         words.map((word, k) => (
           <Word
@@ -357,9 +373,11 @@ export const LyricsGlance = memo(function LyricsGlance({
 
 /** For untimed lyrics: one quiet row that opens them. */
 export const PlainLyricsLink = memo(function PlainLyricsLink({
+  onArtwork = false,
   lyrics,
   onOpen,
 }: {
+  onArtwork?: boolean;
   lyrics: Extract<Lyrics, { kind: 'plain' }>;
   onOpen: () => void;
 }) {
@@ -376,10 +394,25 @@ export const PlainLyricsLink = memo(function PlainLyricsLink({
       accessibilityRole='button'
       style={styles.plain}
     >
-      <Text style={[styles.plainLine, { color: colors.foreground }]} numberOfLines={1}>
+      <Text
+        style={[
+          styles.plainLine,
+          onArtwork ? { color: artworkOverlay.text, opacity: 1 } : { color: colors.foreground },
+        ]}
+        numberOfLines={1}
+      >
         {first}
       </Text>
-      <Text style={[styles.plainHint, { color: colors.mutedForeground }]}>Read the lyrics</Text>
+      <Text
+        style={[
+          styles.plainHint,
+          onArtwork
+            ? { color: artworkOverlay.text, opacity: 0.8 }
+            : { color: colors.mutedForeground },
+        ]}
+      >
+        Read the lyrics
+      </Text>
     </PressableScale>
   );
 });

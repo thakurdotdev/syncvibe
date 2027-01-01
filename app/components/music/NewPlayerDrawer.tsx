@@ -1,3 +1,5 @@
+import { useLyricsPrefs } from '@/stores/lyricsPrefsStore';
+import { closeFullPlayer } from '@/stores/playerStore';
 import { usePlayerControls, usePlaybackState, usePlaylistState } from '@/stores/playerStore';
 import { toastRoomAdd, useGroupSessionStore } from '@/stores/groupMusic/groupSessionStore';
 import { useGroupMusic } from '@/context/GroupMusicContext';
@@ -14,8 +16,8 @@ import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { router } from 'expo-router';
 import PressableScale from '@/components/ui/PressableScale';
 import { ROW_PRESS_SCALE } from '@/lib/motion';
-import React, { useEffect, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import React, { useState } from 'react';
+import { StyleSheet, Text, View, Switch } from 'react-native';
 import { CachedImage } from '@/components/ui/CachedImage';
 import SwipeableModal from '../SwipeableModal';
 import AddToPlaylist from './AddToPlaylist';
@@ -29,8 +31,37 @@ interface PlayerDrawerProps {
   isVisible: boolean;
   onClose: () => void;
   song: Song;
+  fromPlayer?: boolean;
   /** Shown on your own playlist's page; the page asks before removing. */
   onRemoveFromPlaylist?: () => void;
+}
+
+function MenuGroup({ title, children }: { title: string; children: React.ReactNode }) {
+  const { colors } = useTheme();
+  return (
+    <View>
+      <Text
+        accessibilityRole='header'
+        style={[styles.groupTitle, { color: colors.mutedForeground }]}
+      >
+        {title}
+      </Text>
+      <View style={{ backgroundColor: colors.raised, borderRadius: 16 }}>
+        {React.Children.toArray(children).map((child, index) => (
+          <View
+            key={index}
+            style={
+              index
+                ? { borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.hairline }
+                : undefined
+            }
+          >
+            {child}
+          </View>
+        ))}
+      </View>
+    </View>
+  );
 }
 
 const OptionRow = ({
@@ -61,16 +92,19 @@ const NewPlayerDrawer: React.FC<PlayerDrawerProps> = ({
   isVisible,
   onClose,
   song,
+  fromPlayer = false,
   onRemoveFromPlaylist,
 }) => {
   const { colors } = useTheme();
   // Callers unmount this drawer from onClose, so options close it here and let it slide away.
   const [open, setOpen] = useState(isVisible);
-  useEffect(() => setOpen(isVisible), [isVisible]);
+
   const close = () => setOpen(false);
   const [playlistModal, setPlaylistModal] = useState(false);
   const [sleepSheet, setSleepSheet] = useState(false);
   const [sendSheet, setSendSheet] = useState(false);
+  const showLyrics = useLyricsPrefs((s) => s.showLyrics);
+  const setShowLyrics = useLyricsPrefs((s) => s.setShowLyrics);
   const sleepLeft = sleepTimerLabel(useSleepTimer());
   const { addToQueue, removeFromQueue } = usePlayerControls();
   const { currentSong } = usePlaybackState();
@@ -91,6 +125,7 @@ const NewPlayerDrawer: React.FC<PlayerDrawerProps> = ({
 
   const handlePress = (id: string, path: string) => {
     close();
+    closeFullPlayer();
     router.push({
       pathname: path as any,
       params: { id },
@@ -142,7 +177,13 @@ const NewPlayerDrawer: React.FC<PlayerDrawerProps> = ({
 
   return (
     <>
-      <SwipeableModal isVisible={open} onClose={onClose} dragAnywhere>
+      <SwipeableModal
+        isVisible={isVisible && open}
+        onClose={onClose}
+        scrollable
+        useScrollView
+        maxHeight='92%'
+      >
         <View style={styles.container}>
           <View style={styles.headerContainer}>
             <View style={styles.albumArtContainer}>
@@ -159,22 +200,119 @@ const NewPlayerDrawer: React.FC<PlayerDrawerProps> = ({
                 {artistName?.[0].name}
               </Text>
             </View>
+            <PressableScale
+              onPress={close}
+              accessibilityRole='button'
+              accessibilityLabel='Close song options'
+              hitSlop={10}
+              scaleTo={ROW_PRESS_SCALE}
+            >
+              <Feather name='x' size={21} color={colors.foreground} />
+            </PressableScale>
           </View>
 
           <View style={[styles.divider, { backgroundColor: colors.border }]} />
 
           <View style={styles.optionsContainer}>
-            {currentSong?.id !== song.id && (
-              <OptionRow
-                icon={<MaterialIcons name='queue-music' size={22} color={colors.foreground} />}
-                label={isSongInQueue ? 'Remove from Queue' : 'Add to Queue'}
-                color={colors.foreground}
-                onPress={handleAddToQueue}
-              />
-            )}
+            {(fromPlayer || canStartRoom || currentSong?.id !== song.id) && (
+              <MenuGroup title='Playback'>
+                {fromPlayer && (
+                  <View style={styles.optionRow}>
+                    <View style={styles.iconContainer}>
+                      <Feather name='align-left' size={20} color={colors.foreground} />
+                    </View>
+                    <Text style={[styles.optionText, { color: colors.foreground }]}>
+                      Show lyrics on artwork
+                    </Text>
+                    <Switch
+                      accessibilityLabel='Show lyrics on artwork'
+                      value={showLyrics}
+                      onValueChange={setShowLyrics}
+                      trackColor={{ true: colors.primary, false: colors.border }}
+                      thumbColor={colors.card}
+                    />
+                  </View>
+                )}
+                {canStartRoom && (
+                  <OptionRow
+                    icon={<Ionicons name='moon-outline' size={21} color={colors.foreground} />}
+                    label={sleepLeft ? `Sleep timer · ${sleepLeft}` : 'Sleep timer'}
+                    color={colors.foreground}
+                    onPress={() => setSleepSheet(true)}
+                  />
+                )}
 
+                {currentSong?.id !== song.id && (
+                  <OptionRow
+                    icon={<MaterialIcons name='queue-music' size={22} color={colors.foreground} />}
+                    label={isSongInQueue ? 'Remove from Queue' : 'Add to Queue'}
+                    color={colors.foreground}
+                    onPress={handleAddToQueue}
+                  />
+                )}
+              </MenuGroup>
+            )}
+            <MenuGroup title='Library & sharing'>
+              {!fromPlayer && user?.userid && (
+                <OptionRow
+                  icon={
+                    <Ionicons
+                      name={liked ? 'heart' : 'heart-outline'}
+                      size={22}
+                      color={colors.foreground}
+                    />
+                  }
+                  label={liked ? 'Remove from Liked Songs' : 'Like'}
+                  color={colors.foreground}
+                  onPress={() => {
+                    toggleLike(song, !liked);
+                    close();
+                  }}
+                />
+              )}
+
+              <OptionRow
+                icon={<MaterialIcons name='playlist-add' size={22} color={colors.foreground} />}
+                label='Add to playlist'
+                color={colors.foreground}
+                onPress={() => setPlaylistModal(true)}
+              />
+
+              {user?.userid && (
+                <OptionRow
+                  icon={<Feather name='send' size={19} color={colors.foreground} />}
+                  label='Send in chat'
+                  color={colors.foreground}
+                  onPress={() => setSendSheet(true)}
+                />
+              )}
+
+              {canStartRoom && (
+                <OptionRow
+                  icon={<Ionicons name='radio-outline' size={22} color={colors.foreground} />}
+                  label='Start a room with this song'
+                  color={colors.foreground}
+                  onPress={() => {
+                    close();
+                    startRoomFromMusic(user?.name);
+                  }}
+                />
+              )}
+
+              {onRemoveFromPlaylist && (
+                <OptionRow
+                  icon={<Feather name='trash-2' size={20} color={colors.destructive} />}
+                  label='Remove from this Playlist'
+                  color={colors.destructive}
+                  onPress={() => {
+                    close();
+                    onRemoveFromPlaylist();
+                  }}
+                />
+              )}
+            </MenuGroup>
             {currentGroup && (
-              <>
+              <MenuGroup title='Room'>
                 <OptionRow
                   icon={<Ionicons name='people-outline' size={22} color={colors.foreground} />}
                   label='Add to Group Queue'
@@ -199,115 +337,52 @@ const NewPlayerDrawer: React.FC<PlayerDrawerProps> = ({
                     close();
                   }}
                 />
-              </>
+              </MenuGroup>
             )}
-
-            {canStartRoom && (
-              <OptionRow
-                icon={<Ionicons name='radio-outline' size={22} color={colors.foreground} />}
-                label='Start a Room with This'
-                color={colors.foreground}
-                onPress={() => {
-                  close();
-                  startRoomFromMusic(user?.name);
-                }}
-              />
-            )}
-
-            {user?.userid && (
-              <OptionRow
-                icon={
-                  <Ionicons
-                    name={liked ? 'heart' : 'heart-outline'}
-                    size={22}
+            {(artistName?.[0].id || song?.album_id) && (
+              <MenuGroup title='Explore'>
+                {artistName?.[0].id && (
+                  <OptionRow
+                    icon={<Ionicons name='person-outline' size={20} color={colors.foreground} />}
+                    label='View artist'
                     color={colors.foreground}
+                    onPress={() => handlePress(artistName?.[0].id, paths.artist)}
                   />
-                }
-                label={liked ? 'Remove from Liked Songs' : 'Like'}
+                )}
+
+                {song?.album_id && (
+                  <OptionRow
+                    icon={<Ionicons name='disc-outline' size={20} color={colors.foreground} />}
+                    label='View album'
+                    color={colors.foreground}
+                    onPress={() => handlePress(song.album_id, paths.albums)}
+                  />
+                )}
+              </MenuGroup>
+            )}
+            <MenuGroup title='Recommendations'>
+              <OptionRow
+                icon={<Feather name='thumbs-down' size={20} color={colors.foreground} />}
+                label="Don't recommend this song"
                 color={colors.foreground}
                 onPress={() => {
-                  toggleLike(song, !liked);
+                  dislike(song);
                   close();
                 }}
               />
-            )}
 
-            {canStartRoom && (
-              <OptionRow
-                icon={<Ionicons name='moon-outline' size={21} color={colors.foreground} />}
-                label={sleepLeft ? `Sleep Timer · ${sleepLeft}` : 'Sleep Timer'}
-                color={colors.foreground}
-                onPress={() => setSleepSheet(true)}
-              />
-            )}
-
-            <OptionRow
-              icon={<MaterialIcons name='playlist-add' size={22} color={colors.foreground} />}
-              label='Add to Playlist'
-              color={colors.foreground}
-              onPress={() => setPlaylistModal(true)}
-            />
-
-            {user?.userid && (
-              <OptionRow
-                icon={<Feather name='send' size={19} color={colors.foreground} />}
-                label='Send in a Chat'
-                color={colors.foreground}
-                onPress={() => setSendSheet(true)}
-              />
-            )}
-
-            {artistName?.[0].id && (
-              <OptionRow
-                icon={<Ionicons name='person-outline' size={20} color={colors.foreground} />}
-                label='View Artist'
-                color={colors.foreground}
-                onPress={() => handlePress(artistName?.[0].id, paths.artist)}
-              />
-            )}
-
-            {song?.album_id && (
-              <OptionRow
-                icon={<Ionicons name='disc-outline' size={20} color={colors.foreground} />}
-                label='View Album'
-                color={colors.foreground}
-                onPress={() => handlePress(song.album_id, paths.albums)}
-              />
-            )}
-
-            {onRemoveFromPlaylist && (
-              <OptionRow
-                icon={<Feather name='trash-2' size={20} color={colors.destructive} />}
-                label='Remove from this Playlist'
-                color={colors.destructive}
-                onPress={() => {
-                  close();
-                  onRemoveFromPlaylist();
-                }}
-              />
-            )}
-
-            <OptionRow
-              icon={<Feather name='thumbs-down' size={20} color={colors.foreground} />}
-              label="Don't Recommend"
-              color={colors.foreground}
-              onPress={() => {
-                dislike(song);
-                close();
-              }}
-            />
-
-            {user?.userid && mainArtist && (
-              <OptionRow
-                icon={<Feather name='user-x' size={20} color={colors.foreground} />}
-                label={`Don't Recommend ${mainArtist.name}`}
-                color={colors.foreground}
-                onPress={() => {
-                  dislikeArtist(mainArtist);
-                  close();
-                }}
-              />
-            )}
+              {user?.userid && mainArtist && (
+                <OptionRow
+                  icon={<Feather name='user-x' size={20} color={colors.foreground} />}
+                  label={`Don't recommend ${mainArtist.name}`}
+                  color={colors.foreground}
+                  onPress={() => {
+                    dislikeArtist(mainArtist);
+                    close();
+                  }}
+                />
+              )}
+            </MenuGroup>{' '}
           </View>
         </View>
       </SwipeableModal>
@@ -346,7 +421,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 24,
-    paddingVertical: 18,
+    paddingVertical: 10,
   },
   albumArtContainer: {
     width: 52,
@@ -375,14 +450,20 @@ const styles = StyleSheet.create({
     marginHorizontal: 24,
     marginVertical: 4,
   },
-  optionsContainer: {
-    paddingHorizontal: 16,
-    paddingVertical: 12,
+  groupTitle: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 1.2,
+    textTransform: 'uppercase',
+    marginBottom: 7,
+    marginLeft: 4,
   },
+  optionsContainer: { gap: 15, paddingHorizontal: 16, paddingVertical: 12 },
   optionRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 14,
+    minHeight: 46,
+    paddingVertical: 7,
     paddingHorizontal: 12,
     borderRadius: 12,
   },
@@ -391,12 +472,9 @@ const styles = StyleSheet.create({
     height: 24,
     justifyContent: 'center',
     alignItems: 'center',
-    marginRight: 16,
+    marginRight: 12,
   },
-  optionText: {
-    fontSize: 16,
-    fontWeight: '500',
-  },
+  optionText: { flex: 1, fontSize: 14.5, fontWeight: '500' },
   optionTextEmphasized: {
     fontWeight: '600',
   },
