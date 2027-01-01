@@ -18,6 +18,7 @@ import { Choices, EditorPage, Preview, styles } from '@/components/profile/Theme
 
 type Status = 'published' | 'draft' | 'archived';
 type Entry = Cover & { status: Status; uses: number; revision: number };
+type ThemeDraft = Entry & { local?: { uri: string; fileName: string; mimeType: string } };
 const path = '/api/admin/profile-themes';
 export default function AdminThemes() {
   const { user } = useUser();
@@ -25,16 +26,29 @@ export default function AdminThemes() {
   const client = useQueryClient();
   const { colors } = useTheme();
   const [filter, filterBy] = useState('All');
-  const [draft, set] = useState<Entry | null>(null);
-  const [uploading, busy] = useState(false);
+  const [draft, set] = useState<ThemeDraft | null>(null);
+  const [picking, busy] = useState(false);
   const query = useQuery({
     queryKey: ['themeLibrary', user?.userid],
     enabled: can,
     queryFn: async () => (await api.get<Entry[]>(path)).data,
   });
   const save = useMutation({
-    mutationFn: (entry: Entry | Pick<Entry, 'id' | 'revision' | 'status'>) =>
-      api.put(path, { ...entry, id: entry.id || undefined }),
+    mutationFn: async (entry: ThemeDraft | Pick<Entry, 'id' | 'revision' | 'status'>) => {
+      if (!('image' in entry)) return api.put(path, entry);
+      const { local, ...fields } = entry;
+      if (!local) return api.put(path, { ...fields, id: fields.id || undefined });
+      let image: string;
+      try {
+        image = await uploadToCloudinary(api, local.uri, local.fileName, local.mimeType, 'profile');
+        if (!/\.(jpe?g|png|webp)$/i.test(image)) throw new Error();
+      } catch {
+        throw new Error('cover-upload');
+      }
+      // Keep the uploaded asset if only the theme write needs to be retried.
+      set((prev) => prev && { ...prev, local: undefined, image });
+      return api.put(path, { ...fields, image, id: fields.id || undefined });
+    },
     onSuccess: async () => {
       await Promise.all(
         ['themeLibrary', 'extras'].map((key) => client.invalidateQueries({ queryKey: [key] }))
@@ -43,7 +57,13 @@ export default function AdminThemes() {
       filterBy('All');
       toast('Theme library updated', { type: 'success' });
     },
-    onError: async (e: { response?: { status?: number } }) => {
+    onError: async (e: { message?: string; response?: { status?: number } }) => {
+      if (e.message === 'cover-upload') {
+        toast('Could not upload the cover. Try again or choose a smaller image.', {
+          type: 'error',
+        });
+        return;
+      }
       if (e.response?.status === 412) {
         await query.refetch();
         set(null);
@@ -58,11 +78,13 @@ export default function AdminThemes() {
       );
     },
   });
-  const upload = async () => {
+  const pickCover = async () => {
     busy(true);
     try {
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images'],
+        allowsEditing: true,
+        aspect: [47, 20],
         quality: 0.9,
       });
       const asset = result.assets?.[0];
@@ -72,20 +94,13 @@ export default function AdminThemes() {
         toast('Choose a JPEG, PNG or WebP cover.', { type: 'error' });
         return;
       }
-      const image = await uploadToCloudinary(
-        api,
-        asset.uri,
-        file.fileName,
-        file.mimeType,
-        'profile'
-      );
-      if (!/\.(jpe?g|png|webp)$/i.test(image)) {
-        toast('Choose a JPEG, PNG or WebP cover.', { type: 'error' });
+      if (asset.fileSize && asset.fileSize > 5 * 1024 * 1024) {
+        toast('Choose a cover under 5 MB.', { type: 'error' });
         return;
       }
-      set((prev) => (prev ? { ...prev, image } : null));
+      set((prev) => prev && { ...prev, local: { uri: asset.uri, ...file } });
     } catch {
-      toast('Upload failed. Try a JPEG, PNG or WebP.', { type: 'error' });
+      toast('Could not open the image. Try another file.', { type: 'error' });
     } finally {
       busy(false);
     }
@@ -103,7 +118,7 @@ export default function AdminThemes() {
       </EditorPage>
     );
   const valid = draft && /^#[0-9a-f]{6}$/i.test(draft.accent);
-  const disabled = uploading || save.isPending;
+  const disabled = picking || save.isPending;
   if (draft)
     return (
       <EditorPage title={draft.id ? 'Edit theme' : 'New theme'}>
@@ -114,7 +129,11 @@ export default function AdminThemes() {
             motion: '',
             frame: '',
             pro: true,
-            cover: { ...draft, accent: valid ? draft.accent : colors.primary },
+            cover: {
+              ...draft,
+              image: draft.local?.uri ?? draft.image,
+              accent: valid ? draft.accent : colors.primary,
+            },
           }}
         />
         <Input
@@ -125,13 +144,27 @@ export default function AdminThemes() {
           onChangeText={(name) => set({ ...draft, name })}
         />
         <Button
-          title='Upload artwork'
+          title={draft.local ? 'Replace and crop' : 'Choose and crop artwork'}
           variant='outline'
           disabled={disabled}
-          isLoading={uploading}
-          onPress={upload}
+          isLoading={picking}
+          onPress={pickCover}
         />
-        <Text style={{ color: colors.mutedForeground }}>Center crop · 940 × 400 recommended</Text>
+        {draft.local && (
+          <Button
+            title='Undo crop'
+            variant='ghost'
+            disabled={disabled}
+            onPress={() => set({ ...draft, local: undefined })}
+          />
+        )}
+        <Text style={{ color: colors.mutedForeground }}>
+          {save.isPending
+            ? 'Saving theme…'
+            : draft.local
+              ? 'Local preview · Uploads when you save'
+              : '940 × 400 recommended · Up to 5 MB'}
+        </Text>
         <View style={styles.wrap}>
           {Array.from(new Map(list.map((t) => [t.image, t])).values()).map((t) => (
             <Pressable
@@ -139,14 +172,15 @@ export default function AdminThemes() {
               disabled={disabled}
               accessibilityRole='button'
               accessibilityLabel={'Use artwork from ' + t.name}
-              accessibilityState={{ selected: draft.image === t.image }}
-              onPress={() => set({ ...draft, image: t.image, accent: t.accent })}
+              accessibilityState={{ selected: !draft.local && draft.image === t.image }}
+              onPress={() => set({ ...draft, local: undefined, image: t.image, accent: t.accent })}
               style={{
                 width: '22%',
                 borderWidth: 2,
                 padding: 2,
                 borderRadius: 12,
-                borderColor: draft.image === t.image ? colors.foreground : colors.background,
+                borderColor:
+                  !draft.local && draft.image === t.image ? colors.foreground : colors.background,
               }}
             >
               <CachedImage source={{ uri: t.image }} style={styles.art} />

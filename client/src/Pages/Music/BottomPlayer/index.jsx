@@ -97,6 +97,7 @@ const BottomPlayer = () => {
     <>
       {/* Full-Screen Player Sheet */}
       <PlayerSheet
+        isMobile={isMobile}
         isOpen={isSheetOpen}
         onClose={() => setIsSheetOpen(false)}
         currentSong={currentSong}

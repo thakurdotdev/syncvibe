@@ -278,6 +278,7 @@ function RootLayoutNav() {
           />
           <Stack.Screen name='feedback' options={{ headerShown: false }} />
           <Stack.Screen name='admin-releases' options={{ headerShown: false }} />
+          <Stack.Screen name='profile-settings' options={{ headerShown: false }} />
           <Stack.Screen name='profile-design' options={{ headerShown: false }} />
           <Stack.Screen name='admin-themes' options={{ headerShown: false }} />
           <Stack.Screen name='admin-feedback' options={{ headerShown: false }} />

@@ -44,6 +44,7 @@ export const usePlayerStore = create(
       isPlaying: false,
       isLoading: false,
       volume: 1,
+      lastAudibleVolume: 1,
       currentTime: 0,
       duration: 0,
       playlist: [],
@@ -143,7 +144,10 @@ export const usePlayerStore = create(
         if (audioElement) {
           audioElement.volume = newVolume;
         }
-        set({ volume: newVolume });
+        set((state) => ({
+          volume: newVolume,
+          lastAudibleVolume: newVolume || state.volume || state.lastAudibleVolume,
+        }));
       },
 
       setVolume: (volume) => set({ volume: Math.min(Math.max(volume, 0), 1) }),
@@ -501,6 +505,7 @@ export const usePlayerStore = create(
         playlist: state.playlist,
         originalPlaylist: state.originalPlaylist,
         volume: state.volume,
+        lastAudibleVolume: state.lastAudibleVolume,
         shuffleMode: state.shuffleMode,
         repeatMode: state.repeatMode,
       }),

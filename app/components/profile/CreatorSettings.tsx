@@ -4,7 +4,7 @@ import { CURRENT_APP_VERSION } from '@/stores/appUpdateStore';
 import { toast } from '@/context/ToastContext';
 import { AppState, Linking, View } from 'react-native';
 import { useCallback, useState } from 'react';
-import { useFocusEffect } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { useQuery, useMutation } from '@tanstack/react-query';
 import { api } from '@/utils/hooks/useApi';
 import { recordCreator } from '@/lib/creator';
@@ -42,7 +42,7 @@ export function useFocusedExtras(userid: number) {
   return query;
 }
 
-export default function CreatorSettings({ userid }: { userid: number }) {
+export default function CreatorSettings({ userid, admin }: { userid: number; admin: boolean }) {
   const { data } = useFocusedExtras(userid);
   const [message, setMessage] = useState('');
   const [support, setSupport] = useState(false);
@@ -61,10 +61,15 @@ export default function CreatorSettings({ userid }: { userid: number }) {
     },
     onError: () => toast('Could not send. Try again later.', { type: 'error' }),
   });
-  if (!data) return null;
+
   return (
     <SettingsGroup card>
-      {!data.pro && (
+      <SettingsRow
+        icon='settings'
+        label='Settings'
+        onPress={() => router.push('/profile-settings')}
+      />
+      {data && !data.pro && (
         <SettingsRow
           icon='heart'
           label='Support SyncVibe'
@@ -75,14 +80,14 @@ export default function CreatorSettings({ userid }: { userid: number }) {
           }}
         />
       )}
-      {data.pro && (
+      {data?.pro && (
         <SettingsRow
           icon='help-circle'
           label='Priority support'
           onPress={() => setSupport(!support)}
         />
       )}
-      {data.pro && support && (
+      {data?.pro && support && (
         <View style={{ padding: 14, gap: 10 }}>
           <Input
             multiline
@@ -99,6 +104,7 @@ export default function CreatorSettings({ userid }: { userid: number }) {
           />
         </View>
       )}
+      {admin && <SettingsRow icon='shield' label='Admin' onPress={() => router.push('/admin')} />}
     </SettingsGroup>
   );
 }

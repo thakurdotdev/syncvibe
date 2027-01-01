@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
 import { ProBadge, frameStyle } from './ThemeStudio';
 import { useExtras } from '../Creator';
-import { BadgeCheck, Camera, Edit3, Loader2, LogOut } from 'lucide-react';
+import { BadgeCheck, Camera, Edit3, Loader2 } from 'lucide-react';
 import { memo } from 'react';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
@@ -10,19 +10,10 @@ import Followings from '@/components/Modals/Followings';
 import { cn } from '@/lib/utils';
 
 const ProfileHeader = memo(
-  ({
-    user,
-    followers,
-    following,
-    followersLoading,
-    loading,
-    onOpenPhotoDialog,
-    onEditProfile,
-    onLogout,
-  }) => {
+  ({ user, followers, following, followersLoading, loading, onOpenPhotoDialog, onEditProfile }) => {
     const { data } = useExtras(user);
     return (
-      <div className='relative rounded-2xl border border-border/80 bg-card/60 backdrop-blur-xl shadow-sm overflow-hidden mb-6'>
+      <div className='relative rounded-2xl border border-border/80 bg-card/60 backdrop-blur-xl shadow-sm overflow-hidden'>
         {data?.cover ? (
           <img className='aspect-[2.35] w-full object-cover' src={data.cover.image} alt='' />
         ) : (
@@ -71,7 +62,7 @@ const ProfileHeader = memo(
               </button>
             </div>
 
-            {/* Actions: Edit Profile & Logout */}
+            {/* Edit profile */}
             <div className='flex items-center gap-2 shrink-0 pt-2 sm:pt-0'>
               <Button
                 variant='outline'
@@ -81,16 +72,6 @@ const ProfileHeader = memo(
               >
                 <Edit3 size={13} className='sm:w-3.5 sm:h-3.5' />
                 <span>Edit Profile</span>
-              </Button>
-
-              <Button
-                variant='ghost'
-                size='icon'
-                onClick={onLogout}
-                className='h-8 w-8 sm:h-9 sm:w-9 rounded-xl text-muted-foreground hover:text-destructive hover:bg-destructive/10 cursor-pointer shrink-0'
-                title='Log out of your account'
-              >
-                <LogOut size={15} />
               </Button>
             </div>
           </div>

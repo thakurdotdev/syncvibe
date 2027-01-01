@@ -75,7 +75,7 @@ export const privateRoutes = [
   { path: '/album/:id', element: <Album /> },
   { path: '/artist/:id', element: <Artist /> },
   { path: '/profile/design', element: <ThemeStudio /> },
-  { path: '/admin/profile-themes', element: <ThemeStudio admin /> },
+  { path: paths.profileSettings, element: <Profile settings /> },
   { path: paths.profile, element: <Profile /> },
   { path: '/u/:username', element: <SeeUserProfile /> },
   { path: paths.languages, element: <LanguagePreference /> },

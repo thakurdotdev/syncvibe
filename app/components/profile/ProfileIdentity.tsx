@@ -45,51 +45,108 @@ export function ProfileIdentity({
   const { data } = useExtras(user.userid);
   const { colors } = useTheme();
   return (
-    <View style={{ gap: 18, paddingHorizontal: 16 }}>
+    <View style={{ gap: 12, paddingHorizontal: 16 }}>
       <ProfileCard user={user} data={data} colors={colors} onChangePhoto={onChangePhoto} />
-      {data && (
-        <View style={{ gap: 12 }}>
-          <View
-            style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}
-          >
+      <View style={{ backgroundColor: colors.card, borderRadius: 20, paddingHorizontal: 16 }}>
+        <PressableScale
+          accessibilityRole='button'
+          accessibilityHint='Open your week in music'
+          scaleTo={BUTTON_PRESS_SCALE}
+          onPress={() => router.push('/recap')}
+        >
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 50 }}>
+            <Feather name='bar-chart-2' size={20} color={colors.foreground} />
             <Text
-              style={{ fontSize: 18, fontFamily: fonts.displayHeavy, color: colors.foreground }}
+              style={{
+                flex: 1,
+                fontSize: 16,
+                fontFamily: fonts.displayHeavy,
+                color: colors.foreground,
+              }}
             >
               Listening
             </Text>
-            <Text style={{ color: colors.mutedForeground }}>Last 30 days</Text>
+            <Text style={{ color: colors.mutedForeground, fontSize: 13 }}>
+              {data ? 'Last 30 days' : 'Your week'}
+            </Text>
+            <Feather name='chevron-right' size={17} color={colors.mutedForeground} />
           </View>
-          <View
-            style={{
-              flexDirection: 'row',
-              borderRadius: 18,
-              backgroundColor: colors.card,
-              paddingVertical: 16,
-            }}
-          >
-            {['Minutes', 'Plays', 'Songs'].map((label, i) => (
+          {data && (
+            <View style={{ flexDirection: 'row', paddingBottom: 16 }}>
+              {['Minutes', 'Plays', 'Songs'].map((label, i) => (
+                <View
+                  key={label}
+                  style={{
+                    alignItems: 'center',
+                    flex: 1,
+                    borderLeftColor: colors.hairline,
+                    borderLeftWidth: i ? 1 : 0,
+                  }}
+                >
+                  <Text
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    style={{
+                      fontSize: 21,
+                      fontFamily: fonts.displayHeavy,
+                      color: colors.foreground,
+                    }}
+                  >
+                    {[data.minutes, data.plays, data.tracks][i].toLocaleString()}
+                  </Text>
+                  <Text style={{ fontSize: 12, color: colors.mutedForeground }}>{label}</Text>
+                </View>
+              ))}
+            </View>
+          )}
+        </PressableScale>
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            borderTopWidth: StyleSheet.hairlineWidth,
+            borderColor: colors.hairline,
+          }}
+        >
+          {(
+            [
+              { name: 'Liked songs', icon: 'heart', href: '/liked' },
+              { name: 'History', icon: 'time-outline', href: '/song-history' },
+            ] as const
+          ).map(({ name, icon, href }, i) => (
+            <PressableScale
+              key={name}
+              accessibilityRole='button'
+              scaleTo={BUTTON_PRESS_SCALE}
+              style={{ flex: 1, minHeight: 50, justifyContent: 'center' }}
+              onPress={() => router.push(href)}
+            >
               <View
-                key={label}
                 style={{
+                  flexDirection: 'row',
                   alignItems: 'center',
-                  flex: 1,
-                  borderLeftColor: colors.hairline,
-                  borderLeftWidth: i ? 1 : 0,
+                  justifyContent: 'center',
+                  gap: 7,
+                  borderLeftWidth: i ? StyleSheet.hairlineWidth : 0,
+                  borderColor: colors.hairline,
                 }}
               >
+                <Ionicons name={icon} size={19} color={colors.foreground} />
                 <Text
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
-                  style={{ fontSize: 21, fontFamily: fonts.displayHeavy, color: colors.foreground }}
+                  style={{
+                    fontSize: 14,
+                    fontWeight: '600',
+                    flexShrink: 1,
+                    color: colors.foreground,
+                  }}
                 >
-                  {[data.minutes, data.plays, data.tracks][i].toLocaleString()}
+                  {name}
                 </Text>
-                <Text style={{ fontSize: 12, color: colors.mutedForeground }}>{label}</Text>
               </View>
-            ))}
-          </View>
+            </PressableScale>
+          ))}
         </View>
-      )}
+      </View>
     </View>
   );
 }

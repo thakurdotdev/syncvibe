@@ -1,3 +1,4 @@
+import { paths } from '@/lib/paths';
 import './Profile/styles.css';
 import { useProfile } from '@/Context/Context';
 import axios from 'axios';
@@ -5,7 +6,16 @@ import { useEffect, useState } from 'react';
 import { useQuery, useMutation } from '@tanstack/react-query';
 import { Link, useLocation } from 'react-router-dom';
 import { GitHubLogoIcon, InstagramLogoIcon, LinkedInLogoIcon } from '@radix-ui/react-icons';
-import { ArrowUpRight, X } from 'lucide-react';
+import {
+  ArrowUpRight,
+  X,
+  ChartNoAxesColumn,
+  ChevronRight,
+  Heart,
+  Clock,
+  Settings,
+  CircleHelp,
+} from 'lucide-react';
 import { toast } from 'sonner';
 import { AUTHOR } from '@/seo/siteMeta';
 import { useUiStore } from '@/stores/uiStore';
@@ -230,66 +240,99 @@ export function CreatorSettings({ user }) {
   });
   const data = extras.data;
   return (
-    <section className='surface-card space-y-4 rounded-2xl p-4'>
-      {data && (
-        <div>
-          <div className='mb-3 flex justify-between'>
+    <div className='min-w-0 space-y-3'>
+      <section className='surface-card overflow-hidden rounded-2xl'>
+        <Link to={paths.recap} className='block px-4 hover:bg-muted/50' title='Your week in music'>
+          <div className='flex min-h-12 items-center gap-2'>
+            <ChartNoAxesColumn size={20} />
             <strong>Listening</strong>
-            <span className='text-sm text-muted-foreground'>Last 30 days</span>
+            <span className='ml-auto text-xs text-muted-foreground'>
+              {data ? 'Last 30 days' : 'Your week'}
+            </span>
+            <ChevronRight size={16} className='text-muted-foreground' />
           </div>
-          <div className='grid grid-cols-3 divide-x text-center'>
-            {['Minutes', 'Plays', 'Songs'].map((label, i) => (
-              <div key={label}>
-                <div className='text-xl font-bold'>
-                  {[data.minutes, data.plays, data.tracks][i].toLocaleString()}
+          {data && (
+            <div className='grid grid-cols-3 divide-x pb-4 text-center'>
+              {['Minutes', 'Plays', 'Songs'].map((label, i) => (
+                <div key={label}>
+                  <div className='text-lg font-bold tabular-nums sm:text-xl'>
+                    {[data.minutes, data.plays, data.tracks][i].toLocaleString()}
+                  </div>
+                  <small className='text-muted-foreground'>{label}</small>
                 </div>
-                <small className='text-muted-foreground'>{label}</small>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-      {data?.pro && (
-        <>
-          <details>
-            <summary className='cursor-pointer font-medium'>Priority support</summary>
-            <p className='my-2 text-sm text-muted-foreground'>
-              Sending shares your account email with support so we can reply.
-            </p>
-            <textarea
-              aria-label='Support request'
-              className='surface-input mb-2 w-full rounded-xl p-3'
-              placeholder='How can we help?'
-              maxLength={2000}
-              value={message}
-              onChange={(e) => setMessage(e.target.value)}
-            />
-            <Button
-              disabled={!message.trim() || support.isPending}
-              onClick={() => support.mutate()}
-            >
-              Send request
-            </Button>
-          </details>
-        </>
-      )}
-      <div className='flex flex-wrap items-center justify-between gap-3'>
-        <Link className='font-medium hover:underline' to='/about'>
-          Meet the developer ↗
+              ))}
+            </div>
+          )}
         </Link>
-        {data && !data.pro && (
-          <Button asChild variant='outline' size='sm'>
-            <Link to='/plans' onClick={() => record('support')}>
-              Support SyncVibe
-            </Link>
-          </Button>
+        <div className='grid grid-cols-2 border-t text-sm font-semibold'>
+          <Link
+            to={paths.liked}
+            className='flex min-h-12 items-center justify-center gap-2 hover:bg-muted/50'
+          >
+            <Heart size={17} fill='currentColor' />
+            Liked songs
+          </Link>
+          <Link
+            to={paths.history}
+            className='flex min-h-12 items-center justify-center gap-2 border-l hover:bg-muted/50'
+          >
+            <Clock size={17} />
+            History
+          </Link>
+        </div>
+      </section>
+      <section className='surface-card divide-y overflow-hidden rounded-2xl text-sm font-medium'>
+        <Link
+          to={paths.profileSettings}
+          className='flex min-h-12 items-center gap-3 px-4 hover:bg-muted/50'
+        >
+          <Settings size={19} />
+          Settings
+          <ChevronRight className='ml-auto text-muted-foreground' size={16} />
+        </Link>
+        {data?.pro && (
+          <details className='group'>
+            <summary className='flex min-h-12 cursor-pointer list-none items-center gap-3 px-4 hover:bg-muted/50'>
+              <CircleHelp size={19} />
+              Priority support
+              <ChevronRight
+                size={16}
+                className='ml-auto text-muted-foreground group-open:rotate-90'
+              />
+            </summary>
+            <div className='px-4 pb-4'>
+              <p className='my-2 text-sm text-muted-foreground'>
+                Sending shares your account email with support so we can reply.
+              </p>
+              <textarea
+                aria-label='Support request'
+                className='surface-input mb-2 w-full rounded-xl p-3'
+                placeholder='How can we help?'
+                maxLength={2000}
+                value={message}
+                onChange={(e) => setMessage(e.target.value)}
+              />
+              <Button
+                disabled={!message.trim() || support.isPending}
+                onClick={() => support.mutate()}
+              >
+                Send request
+              </Button>
+            </div>
+          </details>
         )}
-      </div>
-      {user?.adminPermissions?.includes('themes.manage') && (
-        <Button variant='outline' asChild>
-          <Link to='/admin/profile-themes'>Manage profile themes</Link>
-        </Button>
-      )}
-    </section>
+        {data && !data.pro && (
+          <Link
+            to={paths.plans}
+            onClick={() => record('support')}
+            className='flex min-h-12 items-center gap-3 px-4 hover:bg-muted/50'
+          >
+            <Heart size={19} />
+            Support SyncVibe
+            <ChevronRight className='ml-auto text-muted-foreground' size={16} />
+          </Link>
+        )}
+      </section>
+    </div>
   );
 }
