@@ -37,7 +37,9 @@ export const ArtworkCarousel = memo(function ArtworkCarousel({
   index,
   size,
   width,
+  children,
 }: {
+  children?: React.ReactNode;
   song: Song;
   prev: Song | null;
   next: Song | null;
@@ -132,6 +134,7 @@ export const ArtworkCarousel = memo(function ArtworkCarousel({
               <View key={item.id} style={[styles.slot, { left: at * width, width, height: size }]}>
                 <View style={[styles.cover, { width: size, height: size }]}>
                   <CachedImage source={{ uri: art(item) }} style={styles.coverImage} />
+                  {at === index ? children : null}
                 </View>
               </View>
             ))}

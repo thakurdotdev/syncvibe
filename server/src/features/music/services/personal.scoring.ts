@@ -144,3 +144,34 @@ export const weekStartOf = (now: number, tzOffsetMinutes: number): Date => {
   const localMidnight = localNow - (((localNow % DAY_MS) + DAY_MS) % DAY_MS);
   return new Date(localMidnight - (WEEK_DAYS - 1) * DAY_MS + tzOffsetMinutes * 60_000);
 };
+
+// Start with a real habit. Adjacent songs should fit it even when several unrelated
+// listening routines fall in the same six-hour window.
+export function timeMixOrder(
+  habits: { songId: string }[],
+  fresh: { songId: string }[],
+  facts: ReadonlyMap<string, { language: string }>,
+  moods: ReadonlyMap<string, string>,
+  limit: number
+) {
+  const first = habits[0];
+  if (!first || limit <= 0) return [];
+  const language = facts.get(first.songId)?.language;
+  const mood = moods.get(first.songId);
+  const fit = ({ songId }: { songId: string }) => {
+    const other = moods.get(songId);
+    const lang = facts.get(songId)?.language;
+    return (
+      (mood && other ? (mood === other ? 3 : -3) : 0) +
+      (language && lang ? (language === lang ? 2 : -2) : 0)
+    );
+  };
+  const known = new Set(habits.map((item) => item.songId));
+  const candidates = interleave(
+    fresh.filter((item) => !known.has(item.songId)),
+    habits.slice(1),
+    2,
+    fresh.length + habits.length
+  );
+  return [first, ...candidates.sort((a, b) => fit(b) - fit(a))].slice(0, limit);
+}

@@ -1,8 +1,10 @@
+import { create } from 'zustand';
 import React, {
   createContext,
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -146,6 +148,9 @@ const SwipeableModal: React.FC<SwipeableModalProps> = (props) => {
   return <Sheet {...props} onClosed={handleClosed} />;
 };
 
+// Count mounted windows through their exit animation, including stacked sheets.
+export const useMountedSheets = create<number>(() => 0);
+
 const Sheet: React.FC<SwipeableModalProps & { onClosed: () => void }> = ({
   isVisible,
   onClose,
@@ -164,6 +169,12 @@ const Sheet: React.FC<SwipeableModalProps & { onClosed: () => void }> = ({
   dragAnywhere = false,
   dismissible = true,
 }) => {
+  useLayoutEffect(() => {
+    useMountedSheets.setState((count) => count + 1);
+    return () => {
+      useMountedSheets.setState((count) => count - 1);
+    };
+  }, []);
   const { colors, theme } = useTheme();
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();

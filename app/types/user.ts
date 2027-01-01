@@ -12,6 +12,7 @@ export interface User {
   hasPassword?: boolean;
   /** What this account may do in the admin portal. Empty for almost everyone. */
   adminPermissions?: string[];
+  isFounder?: boolean;
   expoPushToken?: string;
   favoriteGenres?: string[];
 }

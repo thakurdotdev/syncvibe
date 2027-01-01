@@ -577,3 +577,6 @@ export const voiceGlow = {
   live: ['#FF3DCB', '#4A7DFF', '#22D3EE'],
   thinking: ['#A9A3FF', '#8FB4FF', '#C4C9FF'],
 } as const;
+
+// Artwork is independent of the selected app palette.
+export const artworkOverlay = { text: '#FFFFFF', shade: '#000000' } as const;

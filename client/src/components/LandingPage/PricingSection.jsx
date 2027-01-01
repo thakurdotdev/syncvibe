@@ -16,6 +16,7 @@ const PLANS = [
       '3 songs in the room queue',
       'Synced playback and reactions',
       'Music streaming and playlists',
+      '30-day listening stats',
     ],
   },
   {
@@ -27,6 +28,7 @@ const PLANS = [
     features: [
       'Rooms with up to 10 listeners',
       'Up to 50 songs in the room queue',
+      'Profile titles, themes and animated photos',
       'Room chat, GIFs and sound clips',
       'Pro badge and priority support',
     ],

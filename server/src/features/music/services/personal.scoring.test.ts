@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import {
   composeBlend,
   hourBandOf,
+  timeMixOrder,
   interleave,
   leadArtists,
   mixGroups,
@@ -118,5 +119,28 @@ describe('weekStartOf', () => {
     // 01:30 on 17 November in India.
     const start = weekStartOf(Date.parse('2026-11-16T20:00:00Z'), -330);
     assert.equal(start.toISOString(), '2026-11-10T18:30:00.000Z');
+  });
+});
+
+describe('timeMixOrder', () => {
+  const songs = (...ids: string[]) => ids.map((songId) => ({ songId }));
+  it('opens with a familiar track and keeps matching devotional songs together', () => {
+    const facts = new Map(
+      ['ram', 'prayer', 'pop', 'chalisa'].map((id) => [
+        id,
+        { language: id === 'pop' ? 'english' : 'hindi' },
+      ])
+    );
+    const moods = new Map(['ram', 'prayer', 'chalisa'].map((id) => [id, 'devotional']));
+    assert.deepEqual(
+      timeMixOrder(songs('ram', 'prayer'), songs('pop', 'chalisa', 'ram'), facts, moods, 3),
+      songs('ram', 'chalisa', 'prayer')
+    );
+  });
+  it('preserves discovery order without tags and respects the limit', () => {
+    assert.deepEqual(
+      timeMixOrder(songs('a', 'b'), songs('c', 'd', 'e'), new Map(), new Map(), 4),
+      songs('a', 'c', 'd', 'b')
+    );
   });
 });

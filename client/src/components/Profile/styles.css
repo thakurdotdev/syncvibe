@@ -1,0 +1,27 @@
+[data-profile-theme='Spotlight'] {
+  background:
+    radial-gradient(ellipse at top, hsl(var(--foreground)/0.19), transparent 75%), hsl(var(--card));
+}
+[data-profile-theme='Stripes'] {
+  background:
+    repeating-linear-gradient(125deg, hsl(var(--foreground)/0.055) 0 10px, transparent 10px 24px),
+    hsl(var(--card));
+}
+@keyframes profile-float {
+  to {
+    translate: 0 -6px;
+  }
+}
+@keyframes profile-pulse {
+  to {
+    scale: 1.055;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-avatar-motion='Float'] {
+    animation: profile-float 2s ease-in-out infinite alternate;
+  }
+  [data-avatar-motion='Pulse'] {
+    animation: profile-pulse 1.6s ease-in-out infinite alternate;
+  }
+}

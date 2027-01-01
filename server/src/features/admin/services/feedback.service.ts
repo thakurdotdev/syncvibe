@@ -1,15 +1,33 @@
+import { User } from '@/models/index';
+import { getActiveEntitlement } from '@/services/entitlement.service';
 import { Op } from 'sequelize';
 import { Feedback } from '@/models/feedback.model';
 import { AdminError } from '../admin.errors';
 import type { parseFeedback } from '../admin.validation';
 
-export async function submitFeedback(input: ReturnType<typeof parseFeedback>) {
-  await Feedback.create(input);
+Feedback.belongsTo(User, { foreignKey: 'supportUserId', as: 'contact' });
+export async function submitFeedback(
+  input: ReturnType<typeof parseFeedback>,
+  supportUserId: number | null
+) {
+  if (supportUserId !== null && !(await getActiveEntitlement(supportUserId, 'PRO')))
+    throw new AdminError('Priority support requires Pro');
+  await Feedback.create({ ...input, supportUserId });
 }
 
-export async function listFeedback(reviewed: boolean, before: number | null) {
+export async function listFeedback(
+  reviewed: boolean,
+  before: number | null,
+  priority: boolean,
+  privateAccess: boolean
+) {
   const rows = await Feedback.findAll({
-    where: { reviewed, ...(before ? { id: { [Op.lt]: before } } : {}) },
+    include: privateAccess ? [{ model: User, as: 'contact', attributes: ['email'] }] : [],
+    where: {
+      reviewed,
+      ...(priority ? { supportUserId: { [Op.ne]: null } } : {}),
+      ...(before ? { id: { [Op.lt]: before } } : {}),
+    },
     order: [['id', 'DESC']],
     limit: 26,
   });

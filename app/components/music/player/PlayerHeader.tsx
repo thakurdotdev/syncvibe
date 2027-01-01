@@ -1,3 +1,5 @@
+import { PlayingOnRow } from './DeviceSheet';
+import { useGroupSessionStore } from '@/stores/groupMusic/groupSessionStore';
 import PressableScale from '@/components/ui/PressableScale';
 import { useTheme } from '@/context/ThemeContext';
 import { BUTTON_PRESS_SCALE } from '@/lib/motion';
@@ -32,6 +34,7 @@ export const PlayerHeader = memo(function PlayerHeader({
   onOptionsPress,
 }: PlayerHeaderProps) {
   const { colors } = useTheme();
+  const inRoom = useGroupSessionStore((s) => Boolean(s.currentGroup));
   const inQueue = activeTab === 'queue';
 
   // One chevron turning from down (close) to left (back), rather than swapping icons.
@@ -69,16 +72,22 @@ export const PlayerHeader = memo(function PlayerHeader({
         </Animated.View>
       </PressableScale>
 
-      <View style={styles.titles} pointerEvents='none'>
-        <Animated.Text
-          style={[styles.title, { color: colors.foreground }, playerTitleStyle]}
-          accessibilityRole='header'
+      <View style={styles.titles} pointerEvents={inQueue ? 'none' : 'auto'}>
+        <Animated.View
+          style={[styles.titles, playerTitleStyle, { width: '100%' }]}
           accessibilityElementsHidden={inQueue}
           importantForAccessibility={inQueue ? 'no-hide-descendants' : 'auto'}
         >
-          Now playing
-        </Animated.Text>
+          {inRoom ? (
+            <Animated.Text style={[styles.title, { color: colors.foreground }]}>
+              Now playing
+            </Animated.Text>
+          ) : (
+            <PlayingOnRow />
+          )}
+        </Animated.View>
         <Animated.Text
+          pointerEvents='none'
           style={[styles.title, styles.overlay, { color: colors.foreground }, queueTitleStyle]}
           accessibilityRole='header'
           accessibilityElementsHidden={!inQueue}

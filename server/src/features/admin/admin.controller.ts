@@ -182,7 +182,10 @@ export const getLiveStats = handle('Couldn’t load live activity', async (req, 
 
 export const postFeedback: Handler = async (req, res) => {
   try {
-    await submitFeedback(parseFeedback(req.body));
+    await submitFeedback(
+      parseFeedback(req.body),
+      req.body.priority === true ? req.user!.userid : null
+    );
     res.sendStatus(201);
   } catch (error) {
     // Database exceptions can include the submitted text.
@@ -192,7 +195,14 @@ export const postFeedback: Handler = async (req, res) => {
 };
 
 export const getFeedback = handle('Couldn’t load feedback', async (req, res) => {
-  res.json(await listFeedback(req.query.reviewed === 'true', parseBeforeId(req.query.before)));
+  res.json(
+    await listFeedback(
+      req.query.reviewed === 'true',
+      parseBeforeId(req.query.before),
+      req.query.priority === 'true',
+      hasPermission(req.user, 'users.view_private')
+    )
+  );
 });
 
 export const patchFeedback = handle('Couldn’t update feedback', async (req, res) => {

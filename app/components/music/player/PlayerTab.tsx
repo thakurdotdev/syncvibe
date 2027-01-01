@@ -1,14 +1,18 @@
 import PressableScale from '@/components/ui/PressableScale';
 import { useTheme } from '@/context/ThemeContext';
-import { BUTTON_PRESS_SCALE, EASE_OUT, IMAGE_FADE_MS, ROW_PRESS_SCALE } from '@/lib/motion';
+import { EASE_OUT, IMAGE_FADE_MS, ROW_PRESS_SCALE } from '@/lib/motion';
 import { fonts } from '@/theme/typography';
 import { Song } from '@/types/song';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { MicVocal } from '@/components/ui/icons';
+import { LinearGradient } from 'expo-linear-gradient';
+import { artworkOverlay } from '@/theme/color';
+import { alpha } from '@/lib/color';
 import { memo, useEffect, useState } from 'react';
 import { StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
 import { CachedImage } from '@/components/ui/CachedImage';
 import Animated, {
+  useAnimatedReaction,
+  withDelay,
   useAnimatedStyle,
   useSharedValue,
   withTiming,
@@ -24,10 +28,10 @@ import Animated, {
 import { ArtworkCarousel } from './ArtworkCarousel';
 import { LikeButton } from '../LikeButton';
 import { useGroupSessionStore } from '@/stores/groupMusic/groupSessionStore';
-import { PlayingOnRow } from './DeviceSheet';
+
 import { RoomOwnsPlayback } from './RoomOwnsPlayback';
 import { Scrubber, secondary, Transport } from './PlayerControls';
-import { glanceHeight, LyricsGlance, PlainLyricsLink } from '../lyrics/LyricsGlance';
+import { LyricsGlance, PlainLyricsLink } from '../lyrics/LyricsGlance';
 import { LyricsSheet } from '../lyrics/LyricsSheet';
 import { heardPosition, useLyricsPlayback } from '../lyrics/useLyricsPlayback';
 import { prefetchLyrics, useLyrics } from '@/queries/useLyrics';
@@ -51,12 +55,11 @@ const TEXT_MOTION = {
 } as const;
 const UP_NEXT_ENTER = FadeIn.duration(180).easing(EASE_OUT).reduceMotion(system);
 const UP_NEXT_EXIT = FadeOut.duration(100).easing(EASE_OUT).reduceMotion(system);
-/** The cover making room for the lyrics under it, and taking it back. */
-const MAKE_ROOM = { duration: 460, easing: EASE_OUT, reduceMotion: system } as const;
-/** Space taken under the cover by the lyrics: their lines and the gap above them. */
-const GLANCE_SPACE = glanceHeight('player') + 18;
-/** The cover never shrinks past this for the lyrics. */
-const MIN_COVER_SCALE = 0.62;
+const lyricShade = [
+  alpha(artworkOverlay.shade, 0),
+  alpha(artworkOverlay.shade, 0.7),
+  alpha(artworkOverlay.shade, 0.84),
+] as const;
 
 interface PlayerTabProps {
   currentSong: Song;
@@ -74,8 +77,6 @@ interface PlayerTabProps {
   morph: SharedValue<number>;
   /** Where the cover sits, from the top of this tab: the flying copy lands there. */
   onArtLayout: (top: number) => void;
-  /** How much the cover is shrunk to make room for the lyrics under it (the flying copy too). */
-  artScale: SharedValue<number>;
 }
 
 /** Now playing: artwork, song, position, transport, and the way into the queue. */
@@ -93,16 +94,15 @@ export const PlayerTab = memo(function PlayerTab({
   onOpenQueue,
   morph,
   onArtLayout,
-  artScale,
 }: PlayerTabProps) {
   const { colors } = useTheme();
   const quiet = secondary(colors.foreground);
   const nextArt = nextSong?.image?.[1]?.link || nextSong?.image?.[0]?.link;
   const inRoom = useGroupSessionStore((s) => Boolean(s.currentGroup));
-  // Two lines of the lyrics under the cover; tapping them opens the whole song.
+  // Two lines of the lyrics on the cover; tapping them opens the whole song.
   const lyrics = useLyricsPlayback();
   const showLyrics = useLyricsPrefs((s) => s.showLyrics);
-  const setShowLyrics = useLyricsPrefs((s) => s.setShowLyrics);
+
   const [lyricsOpen, setLyricsOpen] = useState(false);
   const client = useQueryClient();
   const { data: lyricsData } = useLyrics(lyrics.songId, showLyrics);
@@ -114,23 +114,25 @@ export const PlayerTab = memo(function PlayerTab({
     if (isOpen && showLyrics) prefetchLyrics(client, lyrics.nextSongId);
   }, [client, isOpen, lyrics.nextSongId, showLyrics]);
 
-  // The cover shrinks just enough (if at all) for the lines to fit under it.
-  const [areaHeight, setAreaHeight] = useState(0);
-  const scaleFor = glance
-    ? Math.min(1, Math.max(MIN_COVER_SCALE, (areaHeight - GLANCE_SPACE) / artworkSize))
-    : 1;
-  const glanceSpace = useSharedValue(glance ? GLANCE_SPACE : 0);
-  useEffect(() => {
-    if (areaHeight === 0) return;
-    artScale.set(withTiming(scaleFor, MAKE_ROOM));
-    glanceSpace.set(withTiming(glance ? GLANCE_SPACE : 0, MAKE_ROOM));
-  }, [areaHeight, artScale, glance, glanceSpace, scaleFor]);
-  const coverBoxStyle = useAnimatedStyle(() => ({ height: artworkSize * artScale.get() }));
-  const coverShrinkStyle = useAnimatedStyle(() => {
-    const s = artScale.get();
-    return { transform: [{ translateY: (-artworkSize * (1 - s)) / 2 }, { scale: s }] };
-  });
-  const glanceStyle = useAnimatedStyle(() => ({ height: glanceSpace.get() }));
+  // The orb and carousel swap at 1. Never change the landing box when lyrics arrive.
+  const opacity = useSharedValue(0);
+  const visibleSong = glance && isOpen ? lyrics.songId : null;
+  useAnimatedReaction(
+    () => (morph.get() >= 1 ? visibleSong : null),
+    (song, previous) => {
+      if (song === previous) return;
+      opacity.set(0);
+      if (song)
+        opacity.set(
+          withDelay(
+            160,
+            withTiming(1, { duration: 280, easing: EASE_OUT, reduceMotion: system }),
+            system
+          )
+        );
+    }
+  );
+  const glanceStyle = useAnimatedStyle(() => ({ opacity: opacity.get() }));
 
   // Which way the last song change went, set while rendering so the new title animates the right
   // way on its first frame. Only one step back is "previous": jumps, and wrapping round to the
@@ -144,47 +146,43 @@ export const PlayerTab = memo(function PlayerTab({
   const textMotion = TEXT_MOTION[direction];
 
   const coverStyle = useAnimatedStyle(() => ({ opacity: morph.get() >= 1 ? 1 : 0 }));
-  // The art area centres the cover (and the lyrics under it): it starts half the leftover
-  // height down.
-  const [areaTop, setAreaTop] = useState(0);
   const onArtAreaLayout = (e: LayoutChangeEvent) => {
-    setAreaTop(e.nativeEvent.layout.y);
-    setAreaHeight(e.nativeEvent.layout.height);
+    const { y, height } = e.nativeEvent.layout;
+    if (height > 0) onArtLayout(y + (height - artworkSize) / 2);
   };
-  useEffect(() => {
-    // Not until the area has been laid out: before that the answer is only a guess.
-    if (areaHeight <= 0) return;
-    const column = artworkSize * scaleFor + (glance ? GLANCE_SPACE : 0);
-    onArtLayout(areaTop + (areaHeight - column) / 2);
-  }, [areaHeight, areaTop, artworkSize, glance, onArtLayout, scaleFor]);
 
   return (
     <View style={[styles.root, { paddingBottom: Math.max(14, bottomInset + 6) }]}>
       <Animated.View style={[styles.artArea, coverStyle]} onLayout={onArtAreaLayout}>
-        <Animated.View style={coverBoxStyle}>
-          <Animated.View style={coverShrinkStyle}>
-            <ArtworkCarousel
-              song={currentSong}
-              prev={prevSong}
-              next={nextSong}
-              index={queueIndex}
-              size={artworkSize}
-              width={screenWidth}
-            />
-          </Animated.View>
-        </Animated.View>
-        <Animated.View style={[styles.glance, glanceStyle]}>
-          {glance?.kind === 'synced' ? (
-            <LyricsGlance
-              lines={glance.lines}
-              getPosition={heardPosition}
-              active={isOpen}
-              onOpen={() => setLyricsOpen(true)}
-            />
-          ) : glance?.kind === 'plain' ? (
-            <PlainLyricsLink lyrics={glance} onOpen={() => setLyricsOpen(true)} />
-          ) : null}
-        </Animated.View>
+        <ArtworkCarousel
+          song={currentSong}
+          prev={prevSong}
+          next={nextSong}
+          index={queueIndex}
+          size={artworkSize}
+          width={screenWidth}
+        >
+          {glance && (
+            <Animated.View style={[styles.glance, glanceStyle]} pointerEvents='box-none'>
+              <LinearGradient
+                pointerEvents='none'
+                colors={lyricShade}
+                locations={[0, 0.35, 1]}
+                style={StyleSheet.absoluteFill}
+              />
+              {glance?.kind === 'synced' ? (
+                <LyricsGlance
+                  lines={glance.lines}
+                  getPosition={heardPosition}
+                  active={isOpen}
+                  onOpen={() => setLyricsOpen(true)}
+                />
+              ) : glance?.kind === 'plain' ? (
+                <PlainLyricsLink onArtwork lyrics={glance} onOpen={() => setLyricsOpen(true)} />
+              ) : null}
+            </Animated.View>
+          )}
+        </ArtworkCarousel>
       </Animated.View>
       <LyricsSheet
         isVisible={lyricsOpen}
@@ -210,21 +208,6 @@ export const PlayerTab = memo(function PlayerTab({
               {artistName}
             </Text>
           </Animated.View>
-          <PressableScale
-            onPress={() => setShowLyrics(!showLyrics)}
-            scaleTo={BUTTON_PRESS_SCALE}
-            hitSlop={6}
-            accessibilityRole='switch'
-            accessibilityLabel='Lyrics under the cover'
-            accessibilityState={{ checked: showLyrics }}
-            style={styles.lyricsButton}
-          >
-            <MicVocal
-              size={20}
-              color={showLyrics ? colors.foreground : quiet}
-              strokeWidth={showLyrics ? 2.1 : 1.8}
-            />
-          </PressableScale>
           <LikeButton song={currentSong} />
         </View>
 
@@ -234,7 +217,6 @@ export const PlayerTab = memo(function PlayerTab({
           <>
             <Scrubber active={isOpen} fallbackDuration={Number(currentSong.duration) || 0} />
             <Transport />
-            <PlayingOnRow />
           </>
         )}
 
@@ -286,34 +268,38 @@ export const PlayerTab = memo(function PlayerTab({
 const styles = StyleSheet.create({
   root: { flex: 1 },
   artArea: { flex: 1, justifyContent: 'center' },
-  glance: { paddingTop: 18, paddingHorizontal: 24, overflow: 'hidden' },
-  lyricsButton: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    alignItems: 'center',
-    justifyContent: 'center',
+  glance: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    paddingTop: 54,
+    paddingHorizontal: 16,
+    paddingBottom: 12,
+    borderBottomLeftRadius: 18,
+    borderBottomRightRadius: 18,
+    overflow: 'hidden',
   },
-  panel: { paddingHorizontal: 24, gap: 14 },
+  panel: { paddingHorizontal: 20, gap: 14 },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   titleText: { flex: 1, minWidth: 0 },
-  title: { fontFamily: fonts.display, fontSize: 25, lineHeight: 31, letterSpacing: -0.6 },
+  title: { fontFamily: fonts.display, fontSize: 27, lineHeight: 32, letterSpacing: -0.6 },
   artist: { fontSize: 15, fontWeight: '500', marginTop: 2 },
   upNext: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    height: 54,
+    height: 60,
     paddingLeft: 8,
     paddingRight: 14,
-    borderRadius: 14,
+    borderRadius: 18,
     marginTop: 2,
   },
   upNextSong: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 10 },
-  upNextArt: { width: 38, height: 38, borderRadius: 8 },
+  upNextArt: { width: 42, height: 42, borderRadius: 9 },
   upNextEmpty: { alignItems: 'center', justifyContent: 'center' },
   upNextText: { flex: 1, minWidth: 0 },
   upNextLabel: { fontSize: 11, fontWeight: '600' },
-  upNextName: { fontSize: 13.5, fontWeight: '600', marginTop: 1 },
+  upNextName: { fontSize: 15, fontWeight: '600', marginTop: 1 },
   upNextCount: { fontSize: 13, fontWeight: '600', fontVariant: ['tabular-nums'] },
 });

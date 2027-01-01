@@ -1,3 +1,4 @@
+import CreatorIntro from '@/components/CreatorIntro';
 import IncomingShareSheet, { ShareShortcuts } from '@/components/chat/IncomingShareSheet';
 import VoiceHandoff from '@/components/assistant/VoiceHandoff';
 import AppUpdateModal from '@/components/AppUpdateModal';
@@ -473,6 +474,7 @@ function RootLayoutNav() {
         </Stack>
       </BlurTargetView>
       <GlobalBottomDeck />
+      {ready && user?.userid ? <CreatorIntro key={user.userid} userid={user.userid} /> : null}
       <Player />
       <RoomSongSheet />
       <AppUpdateModal />

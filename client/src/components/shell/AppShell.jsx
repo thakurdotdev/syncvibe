@@ -1,3 +1,4 @@
+import { CreatorIntro } from '../Creator';
 import { Loader2 } from 'lucide-react';
 import { Suspense, useEffect, useRef } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
@@ -18,8 +19,13 @@ import { useShellLayout } from './useShellLayout';
 const FULL_HEIGHT_PREFIXES = [paths.rooms, paths.messages];
 
 const ProfileLoader = ({ children }) => {
-  useProfileSuspenseQuery();
-  return children;
+  const { data: user } = useProfileSuspenseQuery();
+  return (
+    <>
+      {children}
+      <CreatorIntro key={user?.userid} userid={user?.userid} />
+    </>
+  );
 };
 
 const PanelFallback = () => (

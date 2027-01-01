@@ -16,11 +16,12 @@ export default function AdminFeedbackScreen() {
   const api = useApi();
   const client = useQueryClient();
   const allowed = useAdminAccess().can('feedback.manage');
-  const [filter, setFilter] = useState<'new' | 'reviewed'>('new');
+  const [filter, setFilter] = useState<'new' | 'reviewed' | 'priority'>('new');
   const [expanded, setExpanded] = useState<number | null>(null);
   const query = useInfiniteQuery({
     queryKey: [...adminKeys.feedback, filter],
-    queryFn: ({ pageParam }) => adminApi.feedback(api, filter === 'reviewed', pageParam),
+    queryFn: ({ pageParam }) =>
+      adminApi.feedback(api, filter === 'reviewed', pageParam, filter === 'priority'),
     initialPageParam: null as number | null,
     getNextPageParam: (last) => last.nextBefore ?? undefined,
     enabled: allowed,
@@ -40,6 +41,7 @@ export default function AdminFeedbackScreen() {
           onChange={setFilter}
           options={[
             { value: 'new', label: 'New' },
+            { value: 'priority', label: 'Priority' },
             { value: 'reviewed', label: 'Reviewed' },
           ]}
         />
@@ -48,15 +50,31 @@ export default function AdminFeedbackScreen() {
         query={query}
         items={query.data?.pages.flatMap((page) => page.items) ?? []}
         keyOf={(item) => String(item.id)}
-        empty={filter === 'new' ? 'No new feedback.' : 'No reviewed feedback yet.'}
+        empty={
+          filter === 'priority'
+            ? 'No open priority requests.'
+            : filter === 'new'
+              ? 'No new feedback.'
+              : 'No reviewed feedback yet.'
+        }
         renderItem={({ item }) => (
           <View style={[styles.row, { borderColor: colors.hairline }]}>
             <Text style={[styles.title, { color: colors.foreground }]}>
-              {item.kind === 'bug' ? 'Bug report' : 'Suggestion'} #{item.id}
+              {item.supportUserId
+                ? 'Pro support'
+                : item.kind === 'bug'
+                  ? 'Bug report'
+                  : 'Suggestion'}{' '}
+              #{item.id}
             </Text>
             <Text style={{ color: colors.mutedForeground }}>
               {new Date(item.createdAt).toLocaleString()} · v{item.appVersion}
             </Text>
+            {item.contact && (
+              <Text selectable style={{ color: colors.foreground }}>
+                {item.contact.email}
+              </Text>
+            )}
             <Text selectable style={[styles.message, { color: colors.foreground }]}>
               {item.message}
             </Text>

@@ -215,7 +215,7 @@ const OfflineRow = ({ notice }: { notice: NonNullable<LinkNotice> }) => {
 };
 
 /**
- * Under the controls in the full player: which device plays, and the way to change it, or that
+ * In the full player header: which device plays, and the way to change it, or that
  * the connection is offline or weak. Hidden until the phone has connected once.
  */
 export const PlayingOnRow = memo(function PlayingOnRow() {
@@ -227,7 +227,11 @@ export const PlayingOnRow = memo(function PlayingOnRow() {
   const linkNotice = useLinkNotice();
   const hasSong = usePlayerStore((s) => Boolean(s.currentSong));
   if (!live)
-    return linkNotice?.kind === 'offline' && hasSong ? <OfflineRow notice={linkNotice} /> : null;
+    return linkNotice?.kind === 'offline' && hasSong ? (
+      <OfflineRow notice={linkNotice} />
+    ) : (
+      <Text style={[styles.localLabel, { color: colors.foreground }]}>Now playing</Text>
+    );
 
   if (!remote) {
     const weak = linkNotice?.kind === 'weak';
@@ -247,7 +251,7 @@ export const PlayingOnRow = memo(function PlayingOnRow() {
           <Text style={[styles.localLabel, { color: colors.mutedForeground }]} numberOfLines={1}>
             {label}
           </Text>
-          <Ionicons name='chevron-forward' size={14} color={colors.mutedForeground} />
+          <Ionicons name='chevron-down' size={14} color={colors.mutedForeground} />
         </PressableScale>
         <DeviceSheet isVisible={open} onClose={() => setOpen(false)} />
       </>

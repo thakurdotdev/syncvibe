@@ -10,7 +10,7 @@ const PrivacyPolicy = () => {
       <div className='max-w-4xl mx-auto px-6 py-14 lg:px-8 shadow-lg rounded-lg'>
         <header className='border-b pb-6 mb-6'>
           <h1 className='text-3xl font-bold '>Privacy Policy</h1>
-          <p className='mt-2 text-muted-foreground'>Last Updated: February 15, 2026</p>
+          <p className='mt-2 text-muted-foreground'>Last Updated: December 31, 2026</p>
         </header>
 
         <main className='space-y-6  leading-relaxed'>
@@ -32,7 +32,9 @@ const PrivacyPolicy = () => {
               </li>
               <li>
                 <strong>Usage Data:</strong> Information about how you interact with our website,
-                such as pages visited, features used, and music listening history.
+                such as pages visited, features used, and music listening history. For signed-in
+                accounts, we record the first creator introduction, manual dismissal, portfolio and
+                support clicks, and count paid orders within seven days of support.
               </li>
               <li>
                 <strong>Payment Information:</strong> Transaction details processed through

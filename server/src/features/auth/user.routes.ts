@@ -1,3 +1,5 @@
+import { requirePermission } from '@/middleware/admin.middleware';
+import { extras, changeStyle, trackCreator, report } from './creator.controller';
 import { Router } from 'express';
 import { authMiddleware } from '@/middleware/auth.middleware';
 import {
@@ -45,3 +47,8 @@ userRouter.post('/user/follow/:followid', authMiddleware, followUser);
 
 // Parameterized User Routes
 userRouter.get('/user/profile/:userid', authMiddleware, getUserDetails);
+
+userRouter.get('/profile/extras', authMiddleware, extras);
+userRouter.put('/profile/style', authMiddleware, changeStyle);
+userRouter.post('/creator/event', authMiddleware, trackCreator);
+userRouter.get('/creator/report', authMiddleware, requirePermission('dashboard.view'), report);
