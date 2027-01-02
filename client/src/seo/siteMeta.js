@@ -76,9 +76,8 @@ export const PLANS_DATA = [
   {
     code: 'PRO',
     name: 'Pro',
-    priceInr: 299,
-    priceLabel: '₹299',
-    periodLabel: 'a year',
+    priceLabel: 'See current pricing',
+    periodLabel: 'for one year',
     description: 'Bigger rooms, larger queues, and room chat with GIFs and sound clips.',
     features: [
       'Rooms with up to 10 listeners',
@@ -112,7 +111,7 @@ export const FAQS = [
   {
     question: 'What does Pro add?',
     answer:
-      'Rooms with up to 10 listeners and 50 queued songs, room chat with GIFs and sound clips, a Pro badge, and priority support. It costs ₹299 a year.',
+      'Rooms with up to 10 listeners and 50 queued songs, room chat with GIFs and sound clips, a Pro badge, and priority support. See Plans for current annual pricing.',
   },
   {
     question: 'Can I use SyncVibe on my own?',
@@ -165,7 +164,7 @@ export const ROUTE_SEO = {
     keywords: 'SyncVibe pricing, free listening rooms, SyncVibe Pro, room limits',
     title: 'Plans & Pricing — SyncVibe Free vs Pro',
     description:
-      'Compare SyncVibe Free (₹0 forever, 2 listeners, 3 queued songs) and SyncVibe Pro (₹299/year, up to 10 listeners, 50 queued songs, room chat, GIFs, and sound clips).',
+      'Compare SyncVibe Free (₹0 forever, 2 listeners, 3 queued songs) and SyncVibe Pro (annual, up to 10 listeners, 50 queued songs, room chat, GIFs, and sound clips).',
     robots: 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1',
     canonical: `${SITE_URL}/plans`,
     ogType: 'website',
@@ -400,7 +399,7 @@ function buildSoftwareAppNode() {
     screenshot: [OG_IMAGE.url, MOBILE_SCREENSHOT_URL],
     author: { '@id': `${AUTHOR.url}/#person` },
     publisher: { '@id': `${SITE_URL}/#organization` },
-    offers: PLANS_DATA.map((plan) => ({
+    offers: PLANS_DATA.filter((plan) => plan.priceInr != null).map((plan) => ({
       '@type': 'Offer',
       name: `${SITE_NAME} ${plan.name}`,
       price: String(plan.priceInr),

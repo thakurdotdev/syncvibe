@@ -10,10 +10,10 @@ export const paymentKeys = {
   history: () => [...paymentKeys.all, 'history'],
 };
 
-export const createPaymentOrder = async () => {
+export const createPaymentOrder = async ({ mode, amount }) => {
   const { data } = await axios.post(
     `${API_URL}/api/payments/create`,
-    {},
+    { mode, amount },
     { withCredentials: true }
   );
   return data;

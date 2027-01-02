@@ -13,7 +13,7 @@ No. Android and browser users can join the same room. On iPhone, use the browser
 ## Key Pages
 
 - [Home](https://syncvibe.thakur.dev/): Overview of SyncVibe, how synced music rooms work, features, platforms, pricing, and FAQ.
-- [Plans & Pricing](https://syncvibe.thakur.dev/plans): Comparison of SyncVibe Free (₹0 forever) and SyncVibe Pro (₹299/year one-time purchase).
+- [Plans & Pricing](https://syncvibe.thakur.dev/plans): Comparison of SyncVibe Free (₹0 forever) and SyncVibe Pro (one-time annual purchase).
 - [Download for Android](https://syncvibe.thakur.dev/download): Signed universal APK download for Android 8.0+ and install instructions.
 - [Release Notes](https://syncvibe.thakur.dev/releases): Android release history, file sizes, release notes, and SHA-256 checksums.
 - [Privacy Policy](https://syncvibe.thakur.dev/privacy-policy): Data collection, usage, Razorpay payment processing, and user rights.
@@ -28,7 +28,7 @@ No. Android and browser users can join the same room. On iPhone, use the browser
 - **Contact:** info@thakur.dev
 - **Platforms:** Web browser (desktop & mobile, including iPhone via browser) and Android app (`com.thakurdotdev.syncvibe`, Android 8.0+, universal signed APK). No native iOS app yet.
 - **Free plan:** ₹0 forever — rooms with 2 listeners, 3 songs in the room queue, synced playback and reactions, music streaming and playlists.
-- **Pro plan:** ₹299/year (one-time purchase via Razorpay, no auto-renewal, non-refundable) — up to 10 listeners per room, up to 50 songs in the room queue, room chat with GIFs and sound clips, Pro badge, priority support. Room limits follow the room creator, so friends can join on any plan.
+- **Pro plan:** Annual access (one-time purchase via Razorpay, no auto-renewal, non-refundable) — up to 10 listeners per room, up to 50 songs in the room queue, room chat with GIFs and sound clips, Pro badge, priority support. Room limits follow the room creator, so friends can join on any plan.
 
 ## Listening guides
 

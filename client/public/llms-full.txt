@@ -42,7 +42,7 @@ Room limits follow the person who created the room, so invited friends can join 
 
 | Feature | Free | Pro |
 | --- | --- | --- |
-| Price | ₹0 forever | ₹299 / year (one-time, no auto-renewal) |
+| Price | ₹0 forever | See the plans page for annual pricing (one-time, no auto-renewal) |
 | Listeners per room | 2 | Up to 10 |
 | Songs in room queue | 3 | Up to 50 |
 | Synced playback & reactions | Yes | Yes |
@@ -67,7 +67,7 @@ No. They can join from a browser or the Android app, on any plan. Room limits co
 Not yet. On an iPhone, open SyncVibe in your browser to listen and join rooms.
 
 ### What does Pro add?
-Rooms with up to 10 listeners and 50 queued songs, room chat with GIFs and sound clips, a Pro badge, and priority support. It costs ₹299 a year.
+Rooms with up to 10 listeners and 50 queued songs, room chat with GIFs and sound clips, a Pro badge, and priority support. See the plans page for current annual pricing.
 
 ### Can I use SyncVibe on my own?
 Yes. Stream music, build playlists, and pick up from your history without ever opening a room.

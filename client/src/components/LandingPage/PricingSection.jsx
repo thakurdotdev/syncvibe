@@ -1,3 +1,4 @@
+import { usePlansQuery } from '@/hooks/queries/useEntitlementQuery';
 import { Check } from 'lucide-react';
 import { memo } from 'react';
 import { Link } from 'react-router-dom';
@@ -21,9 +22,9 @@ const PLANS = [
   },
   {
     name: 'Pro',
-    price: '₹299',
+    price: '—',
     period: 'a year',
-    cta: ['Get Pro', '/plans'],
+    cta: ['View Pro', '/plans'],
     featured: true,
     features: [
       'Rooms with up to 10 listeners',
@@ -46,8 +47,8 @@ const Plan = ({ name, price, period, cta: [label, to], features, featured }) => 
           </span>
         )}
       </div>
-      <p className='mt-6 flex items-baseline gap-2'>
-        <span className='font-display text-5xl font-bold tracking-[-0.03em] sm:text-6xl'>
+      <p className='mt-6 flex flex-wrap items-baseline gap-2'>
+        <span className='font-display text-4xl font-bold tracking-[-0.03em] sm:text-5xl'>
           {price}
         </span>
         <span className='text-sm text-muted-foreground'>{period}</span>
@@ -76,26 +77,34 @@ const Plan = ({ name, price, period, cta: [label, to], features, featured }) => 
   </article>
 );
 
-const PricingSection = memo(() => (
-  <section id='pricing' className='scroll-mt-24 py-16 sm:py-24'>
-    <div className='mx-auto max-w-7xl px-4 sm:px-6'>
-      <div className='grid gap-10 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-16'>
-        <div>
-          <h2 className='section-title'>Free to listen together.</h2>
-          <p className='mt-5 max-w-md text-base leading-relaxed text-muted-foreground sm:text-lg'>
-            Pro is for bigger rooms. Limits follow the person who creates the room, so friends can
-            join on any plan.
-          </p>
-        </div>
-        <div className='grid gap-4 sm:grid-cols-2'>
-          {PLANS.map((plan) => (
-            <Plan key={plan.name} {...plan} />
-          ))}
+const PricingSection = memo(() => {
+  const { data } = usePlansQuery({ staleTime: 60000 });
+  const pro = data?.find((p) => p.code === 'PRO');
+  return (
+    <section id='pricing' className='scroll-mt-24 py-16 sm:py-24'>
+      <div className='mx-auto max-w-7xl px-4 sm:px-6'>
+        <div className='grid gap-10 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-16'>
+          <div>
+            <h2 className='section-title'>Free to listen together.</h2>
+            <p className='mt-5 max-w-md text-base leading-relaxed text-muted-foreground sm:text-lg'>
+              Pro is for bigger rooms. Limits follow the person who creates the room, so friends can
+              join on any plan.
+            </p>
+          </div>
+          <div className='grid gap-4 sm:grid-cols-2'>
+            {PLANS.map((plan) => (
+              <Plan
+                key={plan.name}
+                {...plan}
+                price={plan.featured && pro?.amount ? `₹${pro.amount / 100}` : plan.price}
+              />
+            ))}
+          </div>
         </div>
       </div>
-    </div>
-  </section>
-));
+    </section>
+  );
+});
 
 PricingSection.displayName = 'PricingSection';
 export default PricingSection;
