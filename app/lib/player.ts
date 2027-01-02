@@ -784,10 +784,15 @@ export function localVolume() {
   }
 }
 
+// The native player survives socket reconnects, including while muted.
+let beforeMute: number | undefined;
 function applyVolume(volume: number) {
   try {
+    const previous = localVolume();
     TrackPlayer.setVolume(volume);
-    return localVolume();
+    const applied = localVolume();
+    if (applied === 0 && previous) beforeMute = previous;
+    return applied;
   } catch {
     return undefined;
   }
@@ -884,6 +889,7 @@ const hello = async () => {
     const snapshot = await socket.timeout(HELLO_TIMEOUT_MS).emitWithAck('player:hello', {
       deviceId,
       volume: localVolume(),
+      beforeMute,
       resume: resumeOf(),
       queue: knownQueue(),
     });
