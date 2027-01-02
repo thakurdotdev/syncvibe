@@ -810,6 +810,7 @@ const hello = async () => {
     const snapshot = await socket.timeout(HELLO_TIMEOUT_MS).emitWithAck('player:hello', {
       deviceId,
       volume: player().volume,
+      beforeMute: player().volume === 0 ? player().lastAudibleVolume : undefined,
       resume: resumeOf(),
       queue: knownQueue(),
     });

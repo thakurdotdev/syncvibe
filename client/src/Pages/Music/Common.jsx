@@ -367,6 +367,7 @@ const OutputVolume = memo(({ deviceId, level, beforeMute, alwaysShowSlider, wide
                 variant='ghost'
                 size='icon'
                 className='h-8.5 w-8.5 transition-colors duration-200 text-muted-foreground hover:text-foreground hover:bg-muted rounded-full cursor-pointer'
+                disabled={Boolean(deviceId) && draft !== null}
                 onClick={toggleMute}
                 aria-label={isMuted ? 'Unmute' : 'Mute'}
               >
