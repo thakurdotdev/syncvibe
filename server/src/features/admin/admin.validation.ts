@@ -10,6 +10,7 @@ const MIN_SUSPENSION_MS = 60 * 1000;
 const MAX_SUSPENSION_MS = 5 * 365 * 24 * 60 * 60 * 1000;
 
 export const USER_FILTERS = [
+  'pro',
   'all',
   'active',
   'suspended',

@@ -48,6 +48,9 @@ declare global {
       RAZORPAY_TEST_API_KEY: string;
       RAZORPAY_TEST_API_SECRET: string;
       RAZORPAY_WEBHOOK_SECRET: string;
+      RAZORPAY_LIVE_API_KEY?: string;
+      RAZORPAY_LIVE_API_SECRET?: string;
+      RAZORPAY_LIVE_WEBHOOK_SECRET?: string;
 
       // Cloudflare TURN
       CLOUDFLARE_TURN_TOKEN_ID: string;

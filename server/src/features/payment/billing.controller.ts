@@ -1,28 +1,17 @@
 import type { Request, Response } from 'express';
-import { Op } from 'sequelize';
+import { activeProJoin } from './services/active-pro';
 import { AdminAuditLog, Payment, Plan, User, UserEntitlement } from '@/models/index';
 import sequelize from '@/utils/sequelize';
 import { accessStatus, billing } from '@/models/payment/billing.model';
-import { seal } from './services/credentials';
-import { validateLive, gateway } from './services/razorpay.service';
+
+import { validateLive, gateway, liveConfigured } from './services/razorpay.service';
 import { emitToUser } from '@/utils/socket-emitter';
 
 export async function getBilling(_req: Request, res: Response) {
   const settings = await billing();
   const { mode, amount, enabled, revision } = settings;
-  const pro = await Plan.findOne({ where: { code: 'PRO' } });
-  if (!pro) {
-    res.sendStatus(503);
-    return;
-  }
   const [members, liveTotal, testCount] = await Promise.all([
-    UserEntitlement.count({
-      where: {
-        planid: pro.planid,
-        status: accessStatus(mode),
-        [Op.or]: [{ expiresAt: null }, { expiresAt: { [Op.gt]: new Date() } }],
-      },
-    }),
+    User.count({ where: { isDeleted: false }, include: [activeProJoin(mode)] }),
     Payment.sum('amount', { where: { mode: 'live', status: 'PAID' } }),
     Payment.count({ where: { mode: 'test', status: 'PAID' } }),
   ]);
@@ -31,7 +20,7 @@ export async function getBilling(_req: Request, res: Response) {
     amount,
     enabled,
     revision,
-    liveConfigured: !!settings.credentials,
+    liveConfigured: liveConfigured(),
     members,
     liveTotal: liveTotal || 0,
     testCount,
@@ -41,28 +30,19 @@ export async function getBilling(_req: Request, res: Response) {
 export async function changeBilling(req: Request, res: Response) {
   const { action, revision, mode, amount, enabled, userid, days } = req.body ?? {};
   const actorId = req.user!.userid;
-  let encrypted: string | undefined;
-  if (action === 'credentials') {
-    const { key, secret, webhook } = req.body;
-    if (
-      ![key, secret, webhook].every((x) => typeof x === 'string' && x.length > 0 && x.length <= 256)
-    ) {
-      res.sendStatus(400);
-      return;
-    }
+  if (action === 'mode' && mode === 'live' && req.body.confirm === 'LIVE') {
     try {
-      const lastLive = await Payment.findOne({
+      if (!liveConfigured()) throw new Error('Missing Shipyard configuration');
+      const last = await Payment.findOne({
         where: { mode: 'live' },
         order: [['paymentid', 'DESC']],
         attributes: ['razorpayOrderId'],
       });
-      await validateLive({ key, secret, webhook }, lastLive?.razorpayOrderId);
-      encrypted = seal({ key, secret, webhook });
+      await validateLive(last?.razorpayOrderId);
     } catch {
-      res.status(400).json({
-        message:
-          'Check the live key pair and use a separate webhook secret of at least 16 characters.',
-      });
+      res
+        .status(409)
+        .json({ message: 'Check the live Razorpay environment variables in Shipyard.' });
       return;
     }
   }
@@ -73,11 +53,8 @@ export async function changeBilling(req: Request, res: Response) {
       let targetUserId: number | null = null;
       let targetLabel = 'Pro';
       const details: Record<string, unknown> = { mode: settings.mode };
-      if (action === 'credentials' && encrypted) {
-        if (settings.mode !== 'test') throw new Error('already configured');
-        settings.credentials = encrypted;
-      } else if (action === 'mode' && ['test', 'live'].includes(mode)) {
-        gateway(settings, mode);
+      if (action === 'mode' && ['test', 'live'].includes(mode)) {
+        gateway(mode);
         if (mode === 'live' && req.body.confirm !== 'LIVE') throw new Error('confirmation');
         details.next = mode;
         settings.mode = mode;

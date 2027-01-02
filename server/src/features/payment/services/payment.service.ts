@@ -37,7 +37,7 @@ async function reserve(userid: number, expectedMode: Mode, expectedAmount: numbe
     if (!settings.enabled || settings.amount !== expectedAmount || settings.mode !== expectedMode)
       throw new Error('Offer changed');
     const { mode, amount } = settings;
-    const { client, key } = gateway(settings, mode);
+    const { client, key } = gateway(mode);
     await lockAccount(userid, transaction);
     if (await getActiveEntitlement(userid, 'PRO', transaction, mode)) return null;
     const last = await Payment.findOne({
@@ -121,7 +121,7 @@ const checks = singleFlight<'OPEN' | 'FAILED' | 'PENDING' | 'PAID'>();
 export function reconcile(payment: Payment) {
   if (payment.status === 'PAID') return Promise.resolve('PAID' as const);
   return checks(payment.paymentid, async () => {
-    const { client } = gateway(await billing(), payment.mode);
+    const { client } = gateway(payment.mode);
     const { items } = await bounded(client.orders.fetchPayments(payment.razorpayOrderId));
     const result = resolveAttempts(payment, items);
     if (result.status === 'PAID') {

@@ -95,7 +95,7 @@ describe('parseUserListQuery', () => {
   });
 
   it('keeps dashboard drill-down filters when searching and paging', () => {
-    for (const filter of ['online', 'today'])
+    for (const filter of ['online', 'today', 'pro'])
       assert.equal(parseUserListQuery({ filter, page: '2', q: 'sample' }).filter, filter);
   });
   it('accepts recent activity and a known platform', () => {
