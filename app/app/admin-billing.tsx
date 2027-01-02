@@ -28,6 +28,7 @@ type Action = {
   title: string;
   description: string;
   body: Record<string, unknown>;
+  revision: number;
   danger?: boolean;
 };
 const endpoint = '/api/admin/billing';
@@ -62,7 +63,7 @@ export default function AdminBilling() {
     if (!data || !action || busy) return;
     setBusy(true);
     try {
-      await api.post(endpoint, { ...action.body, revision: data.revision });
+      await api.post(endpoint, { ...action.body, revision: action.revision });
       setPrice('');
       toast('Billing updated', { type: 'success' });
       for (const queryKey of [['admin'], ['membership'], ['extras']])
@@ -78,13 +79,14 @@ export default function AdminBilling() {
     }
   };
   const note = { color: c.mutedForeground, lineHeight: 20 };
-  const plan = (amount: number, enabled: boolean) =>
+  const plan = (amount: number, enabled: boolean, revision: number) =>
     setAction({
       title: enabled ? 'Update annual plan?' : 'Pause new purchases?',
       description: enabled
         ? `New annual checkouts will cost ₹${amount / 100}. Existing memberships keep their expiry dates.`
         : 'Existing members keep access. Open orders may still complete.',
       body: { action: 'plan', amount, enabled },
+      revision,
     });
   return (
     <View style={{ flex: 1, backgroundColor: c.background }}>
@@ -135,6 +137,7 @@ export default function AdminBilling() {
                       title: 'Add Pro access?',
                       description: `Add ${days} days for @${account} in ${data.mode} mode. No charge will be made.`,
                       body: { action: 'extend', userid, days: Number(days) },
+                      revision: data.revision,
                     })
                   }
                 />
@@ -148,6 +151,7 @@ export default function AdminBilling() {
                         title: 'End Pro access?',
                         description: `@${account} will lose Pro immediately. This does not issue a refund.`,
                         body: { action: 'revoke', userid },
+                        revision: data.revision,
                         danger: true,
                       })
                     }
@@ -186,6 +190,7 @@ export default function AdminBilling() {
                         mode: live ? 'test' : 'live',
                         confirm: live ? '' : 'LIVE',
                       },
+                      revision: data.revision,
                     })
                   }
                 />
@@ -206,7 +211,7 @@ export default function AdminBilling() {
                 icon='shopping-bag'
                 label={data.enabled ? 'Pause new purchases' : 'Resume purchases'}
                 detail={data.enabled ? 'Purchases enabled' : 'Purchases paused'}
-                onPress={() => plan(data.amount, !data.enabled)}
+                onPress={() => plan(data.amount, !data.enabled, data.revision)}
               />
               <View style={styles.form}>
                 <Input
@@ -226,7 +231,7 @@ export default function AdminBilling() {
                     Number(price) > 100000 ||
                     Number(price) * 100 === data.amount
                   }
-                  onPress={() => plan(Number(price) * 100, data.enabled)}
+                  onPress={() => plan(Number(price) * 100, data.enabled, data.revision)}
                 />
               </View>
             </SettingsGroup>

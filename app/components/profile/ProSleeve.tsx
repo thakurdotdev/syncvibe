@@ -58,7 +58,6 @@ export function Vinyl({ size = 254 }: { size?: number }) {
   const spin = useAnimatedStyle(() => ({ transform: [{ rotate: angle.get() + 'deg' }] }));
   return (
     <Animated.View style={[{ width: size, height: size }, spin]} pointerEvents='none'>
-      {' '}
       <Svg width={size} height={size} viewBox='0 0 254 254' accessible={false}>
         <Defs>
           <Shine id='vinyl' x1='0%' y1='0%' x2='100%' y2='100%'>
