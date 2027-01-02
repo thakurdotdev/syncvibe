@@ -52,10 +52,6 @@ export default function AdminBilling() {
   const [busy, setBusy] = useState(false);
   const [price, setPrice] = useState('');
   const [days, setDays] = useState('30');
-  const [key, setKey] = useState('');
-  const [replace, setReplace] = useState(false);
-  const [secret, setSecret] = useState('');
-  const [webhook, setWebhook] = useState('');
   const data = config.data;
   if (!allowed) return <Redirect href='/admin' />;
   const live = data?.mode === 'live';
@@ -66,13 +62,7 @@ export default function AdminBilling() {
     if (!data || !action || busy) return;
     setBusy(true);
     try {
-      const credentials = action.body.action === 'credentials';
-      await api.post(endpoint, {
-        ...action.body,
-        revision: data.revision,
-        ...(credentials ? { key: key.trim(), secret: secret.trim(), webhook: webhook.trim() } : {}),
-      });
-      setReplace(false);
+      await api.post(endpoint, { ...action.body, revision: data.revision });
       setPrice('');
       toast('Billing updated', { type: 'success' });
       for (const queryKey of [['admin'], ['membership'], ['extras']])
@@ -84,9 +74,6 @@ export default function AdminBilling() {
       });
       void config.refetch();
     } finally {
-      setSecret('');
-      setWebhook('');
-      setKey('');
       setBusy(false);
     }
   };
@@ -183,7 +170,7 @@ export default function AdminBilling() {
                 value={'₹' + (data.liveTotal / 100).toLocaleString('en-IN')}
               />
               <SettingsRow icon='layers' label='Test payments' value={String(data.testCount)} />
-              {data.liveConfigured && (
+              {(live || data.liveConfigured) && (
                 <SettingsRow
                   icon='repeat'
                   label={live ? 'Switch to test mode' : 'Enable live payments'}
@@ -209,9 +196,11 @@ export default function AdminBilling() {
                 icon='users'
                 label='Active memberships'
                 value={String(data.members)}
-                detail='Select a user’s Plan row to manage access.'
+                detail={
+                  live ? 'View active live Pro memberships' : 'View active test Pro memberships'
+                }
                 detailLines={2}
-                onPress={() => router.push('/admin-users')}
+                onPress={() => router.push({ pathname: '/admin-users', params: { filter: 'pro' } })}
               />
               <SettingsRow
                 icon='shopping-bag'
@@ -240,63 +229,6 @@ export default function AdminBilling() {
                   onPress={() => plan(Number(price) * 100, data.enabled)}
                 />
               </View>
-            </SettingsGroup>
-            <SettingsGroup title='Live credentials' card>
-              {data.liveConfigured && (!replace || live) ? (
-                <SettingsRow
-                  icon='lock'
-                  label='Live keys configured'
-                  detail={
-                    live ? 'Switch to test mode before replacing keys.' : 'Replace live credentials'
-                  }
-                  detailLines={2}
-                  onPress={live ? undefined : () => setReplace(true)}
-                />
-              ) : (
-                <View style={styles.form}>
-                  <Text selectable style={note}>
-                    Set up payment.captured and payment.failed in Razorpay live mode at{' '}
-                    {api.defaults.baseURL}/api/webhooks/razorpay. Use a separate signing secret.
-                    Saving keys keeps test mode on.
-                  </Text>
-                  <Input
-                    autoCapitalize='none'
-                    autoCorrect={false}
-                    placeholder='Live key ID'
-                    value={key}
-                    onChangeText={setKey}
-                  />
-                  <Input
-                    secureTextEntry
-                    autoCapitalize='none'
-                    autoCorrect={false}
-                    placeholder='Live key secret'
-                    value={secret}
-                    onChangeText={setSecret}
-                  />
-                  <Input
-                    secureTextEntry
-                    autoCapitalize='none'
-                    autoCorrect={false}
-                    placeholder='Live webhook secret'
-                    value={webhook}
-                    onChangeText={setWebhook}
-                  />
-                  <Button
-                    isLoading={busy}
-                    disabled={!key.startsWith('rzp_live_') || !secret || webhook.trim().length < 16}
-                    title='Verify and save'
-                    onPress={() =>
-                      setAction({
-                        title: 'Save live credentials?',
-                        description:
-                          'The server will verify the key pair. Double-check your webhook secret. The app cannot display saved secrets.',
-                        body: { action: 'credentials' },
-                      })
-                    }
-                  />
-                </View>
-              )}
             </SettingsGroup>
           </>
         )}

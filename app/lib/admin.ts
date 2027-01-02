@@ -115,6 +115,7 @@ export interface AdminDashboard {
 
 export type ActivityPlatform = 'app' | 'web';
 export type UserFilter =
+  | 'pro'
   | 'all'
   | 'active'
   | 'suspended'

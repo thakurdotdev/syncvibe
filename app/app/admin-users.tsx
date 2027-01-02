@@ -32,6 +32,7 @@ import {
 
 const FILTERS: { value: UserFilter; label: string }[] = [
   { value: 'all', label: 'All' },
+  { value: 'pro', label: 'Active Pro' },
   { value: 'online', label: 'Online' },
   { value: 'today', label: 'Joined today' },
   { value: 'active', label: 'Active this week' },
@@ -54,7 +55,12 @@ const openUser = (user: AdminUserSummary) =>
 
 export default function AdminUsersScreen() {
   const { filter } = useLocalSearchParams<{ filter?: string }>();
-  return <UserDirectory initial={filter === 'today' ? 'today' : 'all'} />;
+  return (
+    <UserDirectory
+      key={filter}
+      initial={FILTERS.find((item) => item.value === filter)?.value ?? 'all'}
+    />
+  );
 }
 export function UserDirectory({
   embedded = false,
@@ -120,7 +126,13 @@ export function UserDirectory({
 
   return (
     <View style={[styles.root, { backgroundColor: colors.background }]}>
-      {!embedded && <StackHeader title={filter === 'today' ? 'New users' : 'Users'} />}
+      {!embedded && (
+        <StackHeader
+          title={
+            filter === 'pro' ? 'Active memberships' : filter === 'today' ? 'New users' : 'Users'
+          }
+        />
+      )}
 
       <View style={styles.search}>
         <Input
