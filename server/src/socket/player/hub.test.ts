@@ -434,6 +434,26 @@ test('local mute keeps the previous level and rejects reports from replaced sock
   assert.deepEqual(last('player:devices').devices, [{ ...PHONE, volume: 0.37 }]);
 });
 
+test('a muted output retains its audible level on socket replacement and reconnect', async () => {
+  const { io, last } = setup();
+  await deviceHello(io, USER, { device: PHONE, socketId: 'first', volume: 0.37 });
+  reportVolume(io, USER, PHONE.deviceId, 'first', 0);
+  const muted = { device: PHONE, socketId: 'second', volume: 0 };
+  await deviceHello(io, USER, muted);
+  assert.equal(last('player:devices').devices[0].beforeMute, 0.37);
+  deviceGone(io, USER, PHONE.deviceId, 'second');
+  await deviceHello(io, USER, { ...muted, socketId: 'third', beforeMute: 0.37 });
+  assert.equal(last('player:devices').devices[0].beforeMute, 0.37);
+});
+
+test('invalid unmute levels are never sent to controllers', async () => {
+  const { io, last } = setup();
+  for (const beforeMute of [0, -1, 2, NaN, '0.4']) {
+    await deviceHello(io, USER, { device: WEB, socketId: 'tab', volume: 0, beforeMute });
+    assert.deepEqual(last('player:devices').devices, [{ ...WEB, volume: 0 }]);
+  }
+});
+
 test('a delayed seek cannot move another track or a new output', async () => {
   const { io, last } = setup();
   await deviceHello(io, USER, { device: PHONE, socketId: 'app' });

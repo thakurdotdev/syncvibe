@@ -227,6 +227,7 @@ export function reportVolume(
 }
 
 export interface Hello {
+  beforeMute?: unknown;
   volume?: unknown;
   device: DeviceInfo;
   socketId: string;
@@ -245,7 +246,13 @@ export const deviceHello = async (io: Server, userId: string, hello: Hello) => {
   const { device, socketId } = hello;
   let own = devices.get(userId);
   if (!own) devices.set(userId, (own = new Map()));
+  const previous = own.get(device.deviceId);
+  const beforeMute =
+    validVolume(hello.beforeMute) && hello.beforeMute > 0
+      ? hello.beforeMute
+      : previous?.volume || previous?.beforeMute;
   own.set(device.deviceId, {
+    ...(hello.volume === 0 && beforeMute ? { beforeMute } : {}),
     ...deviceInfo(device),
     socketId,
     ...(validVolume(hello.volume) ? { volume: hello.volume } : {}),

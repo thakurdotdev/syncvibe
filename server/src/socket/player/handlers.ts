@@ -68,7 +68,13 @@ export const setupPlayerHandlers = (io: Server, socket: Socket): void => {
   socket.on(
     'player:hello',
     async (
-      data: { volume?: unknown; deviceId?: unknown; resume?: unknown; queue?: unknown },
+      data: {
+        beforeMute?: unknown;
+        volume?: unknown;
+        deviceId?: unknown;
+        resume?: unknown;
+        queue?: unknown;
+      },
       ack: Ack<Record<string, unknown>>
     ) => {
       const who = identity();
@@ -83,6 +89,7 @@ export const setupPlayerHandlers = (io: Server, socket: Socket): void => {
           device: { deviceId, name: who.device.name, mobile: who.device.mobile },
           socketId: socket.id,
           volume: data.volume,
+          beforeMute: data.beforeMute,
           resume: resumeOf(data?.resume),
           queue: knownQueueOf(data?.queue),
         });
