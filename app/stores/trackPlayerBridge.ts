@@ -210,7 +210,7 @@ const saveNativeProgress = (playing: boolean) => {
 
 const RESUME_TICK_MS = 250;
 const RESUME_MAX_TICKS = 48; // ~12s: covers a slow network load
-const RESUME_TOLERANCE_S = 1.5;
+const RESUME_TOLERANCE_S = 0.12;
 
 let resumeGuard: { songId: string; target: number } | null = null;
 let resumeToken = 0;
@@ -698,11 +698,16 @@ export const bridgeNativeState = () => {
   if (!initialized) return { songId: null, positionSec: 0, playing: false, ready: false };
   try {
     const state = TrackPlayer.getPlaybackState();
+    const songId = TrackPlayer.getActiveMediaItem()?.mediaId ?? null;
+    const position = TrackPlayer.getProgress().position;
+    // A newly loaded output can still report zero before its handoff seek lands.
+    const landing =
+      resumeGuard?.songId === songId && position < resumeGuard.target - RESUME_TOLERANCE_S;
     return {
-      songId: TrackPlayer.getActiveMediaItem()?.mediaId ?? null,
-      positionSec: TrackPlayer.getProgress().position,
+      songId,
+      positionSec: landing && resumeGuard ? resumeGuard.target : position,
       playing: TrackPlayer.isPlaying(),
-      ready: state === 'ready',
+      ready: state === 'ready' && !landing,
       buffering: state === 'buffering',
     };
   } catch {
@@ -722,7 +727,7 @@ export const bridgeFollow = (
   jumped: boolean
 ) => {
   if (!initialized) {
-    if (playing) pendingPlay = { song, uid: userId, positionSec };
+    pendingPlay = playing ? { song, uid: userId, positionSec } : null;
     return;
   }
   stopGroupPlayback();
@@ -733,7 +738,7 @@ export const bridgeFollow = (
 
   if (TrackPlayer.getActiveMediaItem()?.mediaId === song.id) {
     const { position } = TrackPlayer.getProgress();
-    if (jumped && Math.abs(position - positionSec) > 1) {
+    if (jumped && Math.abs(position - positionSec) > RESUME_TOLERANCE_S) {
       cancelResumeGuard();
       TrackPlayer.seekTo(positionSec);
     }
@@ -752,7 +757,7 @@ export const bridgeFollow = (
   if (queued >= 0) {
     cancelResumeGuard();
     TrackPlayer.skipToIndex(queued);
-    if (positionSec > 1) enforceResume(song.id, positionSec);
+    if (positionSec > RESUME_TOLERANCE_S) enforceResume(song.id, positionSec);
     if (playing) TrackPlayer.play();
     else TrackPlayer.pause();
     if (song.id !== s.currentSong?.id) s.setCurrentSong(song);
@@ -767,7 +772,7 @@ export const bridgeFollow = (
     s.playlist.findIndex((entry) => entry.id === song.id)
   );
   const playlist = s.playlist.length ? s.playlist : [song];
-  if (positionSec > 1) setResumePoint(song.id, positionSec);
+  if (positionSec > RESUME_TOLERANCE_S) setResumePoint(song.id, positionSec);
   const resumed = loadPlaylist(playlist, index, playing);
   if (playing) recordSongStart(song, resumed);
   syncNativeQueue();
@@ -805,7 +810,9 @@ export const bridgeSeek = (seconds: number) => {
 
 /** Another device plays now: this phone stops, and its notification goes. */
 export const bridgeSilence = () => {
-  if (!initialized || store().activePlayerMode === 'group') return;
+  if (store().activePlayerMode === 'group') return;
+  pendingPlay = null;
+  if (!initialized) return;
   try {
     cancelResumeGuard();
     restoreAttempt += 1;

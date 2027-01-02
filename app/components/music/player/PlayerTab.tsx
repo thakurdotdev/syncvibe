@@ -185,6 +185,7 @@ export const PlayerTab = memo(function PlayerTab({
         </ArtworkCarousel>
       </Animated.View>
       <LyricsSheet
+        hasHinglish={Boolean(glance?.hinglish?.length)}
         isVisible={lyricsOpen}
         onClose={() => setLyricsOpen(false)}
         songId={lyrics.songId}

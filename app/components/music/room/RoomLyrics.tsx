@@ -45,6 +45,7 @@ export const RoomLyrics = memo(function RoomLyrics() {
         </Animated.View>
       )}
       <LyricsSheet
+        hasHinglish={Boolean(glance?.hinglish?.length)}
         isVisible={open}
         onClose={() => setOpen(false)}
         songId={lyrics.songId}
