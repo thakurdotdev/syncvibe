@@ -1,58 +1,9 @@
 import type { Request, Response } from 'express';
 import sequelize from '@/utils/sequelize';
 import { verifyWebhookSignature } from './services/razorpay.service';
-import { markPaymentPaid, markPaymentFailed } from './services/payment.service';
-import { createProEntitlement, getUserEntitlement } from '@/services/entitlement.service';
+import { settleCapture, markPaymentFailed } from './services/payment.service';
+
 import { emitToUser } from '@/utils/socket-emitter';
-
-const announcePaid = async (userid: number): Promise<void> => {
-  const entitlement = await getUserEntitlement(userid);
-  const plan = (entitlement as unknown as { plan?: { code: string; name: string } })?.plan;
-  emitToUser(userid, 'payment-success', {
-    status: 'PAID',
-    plan: plan ?? { code: 'PRO', name: 'Pro' },
-  });
-};
-
-const handlePaymentCaptured = async (
-  razorpayOrderId: string,
-  razorpayPaymentId: string,
-  res: Response
-): Promise<void> => {
-  const transaction = await sequelize.transaction();
-
-  try {
-    const { updated, payment } = await markPaymentPaid(
-      razorpayOrderId,
-      razorpayPaymentId,
-      transaction
-    );
-
-    if (updated) {
-      await createProEntitlement(payment.userid, payment.paymentid, transaction);
-    }
-
-    await transaction.commit();
-
-    // The payment is recorded; failing to tell the browser doesn't undo that.
-    await announcePaid(payment.userid).catch((error) =>
-      console.error('Webhook: announcing a payment failed:', error)
-    );
-
-    res.status(200).json({ message: updated ? 'Payment captured' : 'Already processed' });
-  } catch (error) {
-    await transaction.rollback();
-
-    if ((error as Error).message?.includes('not found')) {
-      console.warn('Webhook: Payment not found, ignoring:', razorpayOrderId);
-      res.status(200).json({ message: 'Payment not found, ignored' });
-      return;
-    }
-
-    console.error('Webhook payment.captured error:', error);
-    res.status(500).json({ message: 'Internal error' });
-  }
-};
 
 const handlePaymentFailed = async (razorpayOrderId: string, res: Response): Promise<void> => {
   const transaction = await sequelize.transaction();
@@ -62,7 +13,11 @@ const handlePaymentFailed = async (razorpayOrderId: string, res: Response): Prom
     await transaction.commit();
 
     if (updated && payment) {
-      emitToUser(payment.userid, 'payment-failed', { status: 'FAILED', message: 'Payment failed' });
+      emitToUser(payment.userid, 'payment-failed', {
+        status: 'FAILED',
+        paymentId: payment.paymentid,
+        message: 'Payment failed',
+      });
     }
 
     res.status(200).json({ message: updated ? 'Payment failure recorded' : 'Already processed' });
@@ -131,7 +86,17 @@ export const handleRazorpayWebhook = async (req: Request, res: Response): Promis
   }
 
   if (event === 'payment.captured') {
-    await handlePaymentCaptured(razorpayOrderId, razorpayPaymentId, res);
+    try {
+      const { updated } = await settleCapture(
+        razorpayOrderId,
+        razorpayPaymentId,
+        Number(paymentEntity.amount),
+        String(paymentEntity.currency)
+      );
+      res.json({ message: updated ? 'Payment captured' : 'Already processed' });
+    } catch {
+      res.status(500).json({ message: 'Could not reconcile capture' });
+    }
     return;
   }
 
