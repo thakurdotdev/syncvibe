@@ -1,5 +1,5 @@
 import he from 'he';
-import { ChevronDown, ChevronUp, Music2, Speaker, WifiOff } from 'lucide-react';
+import { ChevronUp, Music2 } from 'lucide-react';
 import { useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { SheetTitle } from '@/components/ui/sheet';
@@ -7,42 +7,14 @@ import LikeButton from '@/components/Music/LikeButton';
 import LyricsUnder, { useShownLyrics } from '@/components/Lyrics/LyricsUnder';
 import { ownPosition, seekOwn } from '@/components/Lyrics/positions';
 import { usePlayerStore } from '@/stores/playerStore';
-import { usePlayerSessionStore, usePlayingOn, useLinkNotice } from '@/stores/playerSessionStore';
+import { usePlayerSessionStore, useLinkNotice } from '@/stores/playerSessionStore';
 import { paths } from '@/lib/paths';
 import { MusicControls, ProgressBarMusic } from '../Common';
 import { DevicePicker, PlayingOnNotice } from './DevicePicker';
 import './phonePlayer.css';
 
 export function PhoneDevice() {
-  const live = usePlayerSessionStore((s) => s.live);
-  const { remote } = usePlayingOn();
-  const notice = useLinkNotice();
-  const label = (
-    <>
-      {notice?.kind === 'offline' ? (
-        <WifiOff aria-label='Offline' size={15} />
-      ) : (
-        <Speaker size={15} />
-      )}
-      <span className='truncate'>{remote?.name || 'This phone'}</span>
-    </>
-  );
-  const style =
-    'pointer-events-auto flex h-11 min-w-0 max-w-[55%] items-center gap-1.5 text-sm font-semibold text-foreground/70';
-  return live ? (
-    <DevicePicker side='bottom' align='center'>
-      <button
-        type='button'
-        className={style}
-        aria-label={`Playing on ${remote?.name || 'this phone'}. Choose a device`}
-      >
-        {label}
-        <ChevronDown size={16} />
-      </button>
-    </DevicePicker>
-  ) : (
-    <span className={style}>{label}</span>
-  );
+  return <DevicePicker phone />;
 }
 
 function ArtworkLyrics({ song, next }) {
@@ -63,7 +35,6 @@ function ArtworkLyrics({ song, next }) {
 }
 
 export default function PhonePlayer({ song, onQueue, onClose, count }) {
-  const { remote } = usePlayingOn();
   const needsTap = usePlayerSessionStore((s) => s.needsTap);
   const notice = useLinkNotice();
   const list = usePlayerStore((s) => s.playlist);
@@ -166,9 +137,7 @@ export default function PhonePlayer({ song, onQueue, onClose, count }) {
             <ProgressBarMusic isTimeVisible remaining />
           </div>
           <MusicControls size='phone' />
-          {(remote || needsTap || notice?.lostRemote || notice?.kind === 'weak') && (
-            <PlayingOnNotice />
-          )}
+          {(needsTap || notice?.lostRemote || notice?.kind === 'weak') && <PlayingOnNotice />}
           <button
             type='button'
             aria-label='Open queue'

@@ -33,8 +33,8 @@ const SLOW_PING_MS = 1500;
 /** How often the playing device says where it is, so remotes stay right through stalls. */
 const REPORT_EVERY_MS = 10000;
 /** A seek on another device moves this one only if it's this far off. */
-const SEEK_THRESHOLD_MS = 1000;
-const SEEK_SEND_DELAY_MS = 200;
+const SEEK_THRESHOLD_MS = 120;
+const SEEK_SEND_DELAY_MS = 80;
 /** Past this far into a song, "previous" restarts it (as in server/src/socket/player/session.ts). */
 const RESTART_THRESHOLD_MS = 3000;
 
@@ -52,6 +52,23 @@ let helloTimer = null;
  * older than them and isn't followed, so it can't undo what you just did.
  */
 let holds = 0;
+// A socket can reconnect before its previous requests settle.
+let connection = 0;
+let joining = false;
+
+function resetConnection() {
+  connection++;
+  joining = false;
+  syncing = null;
+  if (seekTimer) clearTimeout(seekTimer);
+  if (helloTimer) clearTimeout(helloTimer);
+  if (pinger) clearTimeout(pinger);
+  seekTimer = helloTimer = pinger = null;
+  holds = 0;
+  pending = null;
+  intent = null;
+  lead = null;
+}
 /**
  * What a remote shows of a change it asked for, until it's answered: `playing`, and the position
  * from `at` (this device's clock).
@@ -121,15 +138,18 @@ const weakLink = () => {
 };
 
 const send = async (command, { quiet = command.type === 'report' } = {}) => {
+  const generation = connection;
   if (!socket?.connected) {
     if (!quiet) toast.error("You're offline");
     return null;
   }
   try {
     const reply = await socket.timeout(COMMAND_TIMEOUT_MS).emitWithAck('player:cmd', command);
+    if (connection !== generation) return null;
     if (!reply?.ok && !quiet) toast.error(reply?.error || "That didn't work");
     return reply;
   } catch {
+    if (connection !== generation) return null;
     weakLink();
     if (!quiet) toast.error("Couldn't reach your devices. Check your connection.");
     return null;
@@ -146,7 +166,7 @@ const showQueue = () => {
 };
 
 const askToTap = (error) => {
-  if (error?.name === 'NotAllowedError') {
+  if (isActive() && error?.name === 'NotAllowedError') {
     setSession({ needsTap: true });
     // Remotes shouldn't show it playing when it isn't.
     void send({ type: 'pause' });
@@ -197,7 +217,9 @@ const followAsRemote = (playback, song) => {
 
 const follow = () => {
   const { playback, live } = session();
-  if (!live || !playback || holds > 0) return;
+  if (!live || !playback) return;
+  // A delayed acknowledgement must never keep a previous output playing after handoff.
+  if (holds > 0 && !(followed.active && playback.active && !isActive())) return;
   if (lead) {
     // Unchanged since this tab moved on by itself: tell the server instead of going back. Not
     // if its song has left the queue meanwhile; then the server's is all there is.
@@ -235,27 +257,35 @@ const follow = () => {
 };
 
 const applyPlayback = (playback) => {
-  if (!playback) return;
+  if (!session().live || !playback) return;
   const held = session().playback;
   if (held && playback.rev < held.rev) return;
   seedClock(playback.serverTime);
+  if (
+    seekTimer &&
+    (held?.itemId !== playback.itemId || held?.active?.deviceId !== playback.active?.deviceId)
+  ) {
+    clearTimeout(seekTimer);
+    seekTimer = null;
+    intent = null;
+  }
   setSession({ playback });
-  if (playback.queueRev > session().queueRev) void resync();
+  if (playback.queueRev > session().queueRev) void resync(playback.queueRev);
   follow();
 };
 
 const applyQueue = (queue) => {
   // `unchanged`: the server saw this tab already holds it.
-  if (!queue || queue.unchanged || queue.rev < session().queueRev) return;
+  if (!session().live || !queue || queue.unchanged || queue.rev < session().queueRev) return;
   setSession({ items: queue.items, queueRev: queue.rev });
   showQueue();
 };
 
 const applyEdit = ({ rev, edit }) => {
   const { items, queueRev } = session();
-  if (rev <= queueRev) return;
+  if (!session().live || rev <= queueRev) return;
   // Missed one: only the whole queue is safe now.
-  if (rev !== queueRev + 1) return void resync();
+  if (rev !== queueRev + 1) return void resync(rev);
   let next = items;
   if (edit.type === 'add')
     next = [...items.slice(0, edit.index), ...edit.items, ...items.slice(edit.index)];
@@ -265,8 +295,8 @@ const applyEdit = ({ rev, edit }) => {
   } else if (edit.type === 'order') {
     const byId = new Map(items.map((item) => [item.id, item]));
     next = edit.ids.map((id) => byId.get(id)).filter(Boolean);
-    if (next.length !== edit.ids.length) return void resync();
-  } else return void resync();
+    if (next.length !== edit.ids.length) return void resync(rev);
+  } else return void resync(rev);
   setSession({ items: next, queueRev: rev });
   showQueue();
 };
@@ -279,34 +309,58 @@ const applySnapshot = (snapshot) => {
   return true;
 };
 
+// Edits may arrive after the server took its snapshot but before that snapshot arrives.
 let syncing = null;
-const resync = () => {
-  if (!socket?.connected) return Promise.resolve();
-  syncing ??= socket
-    .timeout(HELLO_TIMEOUT_MS)
-    .emitWithAck('player:sync', { queue: knownQueue() })
-    .then(applySnapshot)
-    .catch(weakLink)
-    .finally(() => (syncing = null));
-  return syncing;
+const resync = async (queue, playback = 0) => {
+  if (!socket?.connected || !session().live) return;
+  if (syncing) {
+    syncing.queue = Math.max(syncing.queue, queue);
+    syncing.playback = Math.max(syncing.playback, playback);
+    return;
+  }
+  const generation = connection;
+  const devices = session().devices;
+  const target = { queue, playback };
+  syncing = target;
+  try {
+    const snapshot = await socket
+      .timeout(HELLO_TIMEOUT_MS)
+      .emitWithAck('player:sync', { queue: knownQueue() });
+    if (generation !== connection || !snapshot || snapshot.error) return;
+    if (devices !== session().devices) snapshot.devices = session().devices;
+    applySnapshot(snapshot);
+  } catch {
+    if (generation === connection) weakLink();
+    return;
+  } finally {
+    if (syncing === target) syncing = null;
+  }
+  if (
+    (target.queue > queue && target.queue > session().queueRev) ||
+    (target.playback > playback && target.playback > (session().playback?.rev ?? 0))
+  ) {
+    void resync(target.queue, target.playback);
+  }
 };
 
 const ping = async () => {
   schedulePing();
   if (!socket?.connected || !session().live) return;
+  const generation = connection;
   const sentAt = Date.now();
   try {
     const reply = await socket.timeout(COMMAND_TIMEOUT_MS).emitWithAck('player:ping', {});
+    if (generation !== connection) return;
     const receivedAt = Date.now();
     addClockSample(sentAt, reply.serverTime, receivedAt);
     if (session().live) setLink(receivedAt - sentAt > SLOW_PING_MS ? 'weak' : 'online');
     schedulePing();
     const { playback, queueRev } = session();
     if (reply.revs && (reply.revs.playback > (playback?.rev ?? 0) || reply.revs.queue > queueRev)) {
-      void resync();
+      void resync(reply.revs.queue, reply.revs.playback);
     } else if (lead) reportPosition();
   } catch {
-    weakLink();
+    if (generation === connection) weakLink();
   }
 };
 
@@ -332,7 +386,16 @@ const itemIdOf = (songId) => session().items.find((item) => item.song.id === son
 export const reportPosition = () => {
   const { playback } = session();
   const audio = getAudioElement();
-  if (!isActive() || !audio || !playback || !followed.active || !followed.songId) return;
+  if (
+    holds ||
+    seekTimer ||
+    !isActive() ||
+    !audio ||
+    !playback ||
+    !followed.active ||
+    !followed.songId
+  )
+    return;
   const itemId = itemIdOf(followed.songId);
   if (!itemId) return;
   void send({
@@ -355,16 +418,24 @@ export const reportPosition = () => {
  * came: its next report tells the server.
  */
 const act = async (command, local) => {
+  const generation = connection;
   holds += 1;
   const rev = session().playback?.rev;
   const movedAudio = local?.() === true;
   const reply = await send(command, { quiet: movedAudio });
-  // Never below 0: signing out meanwhile starts over.
+  if (generation !== connection) return null;
   holds = Math.max(0, holds - 1);
   if (!reply && movedAudio && isActive()) lead = { rev };
   if (holds > 0) return reply;
   intent = null;
-  settle(reply);
+  // Play and pause never move the playhead. Apply a concurrent seek before reporting.
+  if (
+    reply?.ok &&
+    (command.type === 'play' || command.type === 'pause') &&
+    followed.jumps !== session().playback?.jumps
+  )
+    follow();
+  else settle(reply);
   return reply;
 };
 
@@ -583,10 +654,20 @@ const routes = {
     usePlayerStore.setState({ currentTime: seconds });
     // Dragging the bar seeks many times a second; the server needs only where it stops.
     clearTimeout(seekTimer);
-    seekTimer = setTimeout(
-      () => void act({ type: 'seek', positionMs: Math.round(seconds * 1000) }, () => isActive()),
-      SEEK_SEND_DELAY_MS
-    );
+    const { itemId, active: output } = session().playback ?? {};
+    seekTimer = setTimeout(() => {
+      seekTimer = null;
+      if (!itemId || !session().live) return;
+      void act(
+        {
+          type: 'seek',
+          itemId,
+          deviceId: output?.deviceId,
+          positionMs: Math.round(seconds * 1000),
+        },
+        () => isActive()
+      );
+    }, SEEK_SEND_DELAY_MS);
   },
   addToQueue: (songs) => {
     const list = (Array.isArray(songs) ? songs : [songs]).filter(Boolean);
@@ -642,14 +723,23 @@ const route = (action, ...args) => {
 
 // ── Devices ─────────────────────────────────────────────────────────────────
 
+export const changeRemoteVolume = (deviceId, volume) => {
+  if (remoteDeviceOf(session())?.deviceId !== deviceId) return;
+  return send({ type: 'volume', deviceId, volume });
+};
+
 /** "Play here" or "play there". Starts playing if it was paused and you chose this tab. */
 export const transferTo = async (deviceId) => {
   const here = deviceId === session().deviceId;
   // Inside the click: lets this tab start sound when the answer comes back.
-  if (here)
-    getAudioElement()
-      ?.play()
-      .catch(() => {});
+  if (here && !isActive()) {
+    const audio = getAudioElement();
+    // Prime the browser inside the gesture without playing a stale track while we wait.
+    if (audio && audio.paused) {
+      audio.play().catch(() => {});
+      audio.pause();
+    }
+  }
   return send({ type: 'transfer', deviceId, playing: here });
 };
 
@@ -683,7 +773,11 @@ const seedFromLocal = () => {
   const { playlist, currentSong, currentTime } = player();
   if (!playlist.length || !currentSong) return;
   const index = playlist.findIndex((song) => song.id === currentSong.id);
-  void loadSongs(playlist, index, { positionMs: Math.round(currentTime * 1000), playing: false });
+  void loadSongs(playlist, index, {
+    seed: true,
+    positionMs: Math.round(currentTime * 1000),
+    playing: false,
+  });
 };
 
 const sameSongs = (songs, items) =>
@@ -705,43 +799,61 @@ const offlineListOf = (snapshot, list, heldQueueRev) => {
 
 const hello = async () => {
   clearTimeout(helloTimer);
-  if (!socket?.connected) return;
+  if (!socket?.connected || joining) return;
+  const generation = connection;
+  joining = true;
   const deviceId = getDeviceId();
   const heldQueueRev = session().queueRev;
   // Before the answer replaces it with the server's.
   const { playlist, currentSong } = player();
   try {
-    const snapshot = await socket
-      .timeout(HELLO_TIMEOUT_MS)
-      .emitWithAck('player:hello', { deviceId, resume: resumeOf(), queue: knownQueue() });
-    if (!snapshot || snapshot.error) return;
+    const snapshot = await socket.timeout(HELLO_TIMEOUT_MS).emitWithAck('player:hello', {
+      deviceId,
+      volume: player().volume,
+      resume: resumeOf(),
+      queue: knownQueue(),
+    });
+    if (connection !== generation) return;
+    if (!snapshot || snapshot.error) throw new Error('Player session unavailable');
+    // A restored server may have older revisions. Hello is authoritative for this connection.
+    if (
+      (session().playback?.rev ?? 0) > snapshot.playback.rev ||
+      session().queueRev > snapshot.queue.rev
+    ) {
+      setSession({ playback: null, queueRev: snapshot.queue.unchanged ? session().queueRev : 0 });
+    }
     setSession({ deviceId, live: true, link: 'online', lostRemote: null });
     lead = null;
-    const empty = !snapshot.queue?.unchanged && snapshot.queue?.items?.length === 0;
+    const empty = snapshot.queue?.rev === 1 && snapshot.queue?.items?.length === 0;
+    if (empty) seedFromLocal();
     const offline = offlineListOf(snapshot, { playlist, currentSong }, heldQueueRev);
     // Held, so following the server's older list doesn't stop the song this tab is playing.
     if (offline) holds += 1;
     applySnapshot(snapshot);
-    if (empty) seedFromLocal();
+
     if (offline) {
       const index = offline.playlist.findIndex((song) => song.id === offline.currentSong.id);
       await loadSongs(offline.playlist, index, {
-        positionMs: currentPositionMs(),
+        positionMs: Math.round((getAudioElement()?.currentTime ?? 0) * 1000),
         playing: playingHere(),
       });
+      if (connection !== generation) return;
       holds = Math.max(0, holds - 1);
       settle({ ok: true });
     }
     void ping();
   } catch {
+    if (connection !== generation) return;
     // Still connected but no answer: try again. Until then the player works on its own.
     weakLink();
     helloTimer = setTimeout(() => void hello(), HELLO_RETRY_MS);
+  } finally {
+    if (connection === generation) joining = false;
   }
 };
 
 const goOffline = () => {
-  clearTimeout(helloTimer);
+  resetConnection();
   const { live, lostRemote } = session();
   const remote = remoteDeviceOf(session());
   // Offline twice over (the network, then the socket): the first knew which device it was.
@@ -753,7 +865,7 @@ const goOffline = () => {
 
 /** The browser knows the network went before the socket does: stop waiting on it. */
 const onBrowserOffline = () => {
-  if (session().live || session().link) goOffline();
+  if (session().live || session().link || joining) goOffline();
 };
 
 const onBrowserOnline = () => {
@@ -789,12 +901,7 @@ const onVisible = () => {
  */
 export const leavePlayer = () => {
   if (isActive()) void send({ type: 'release' }, { quiet: true });
-  clearTimeout(helloTimer);
-  helloTimer = null;
-  pending = null;
-  holds = 0;
-  intent = null;
-  lead = null;
+  resetConnection();
   setSession({ live: false, devices: [], link: null, lostRemote: null });
 };
 
@@ -810,10 +917,41 @@ export const bindPlayerSocket = (newSocket) => {
     'player:playback': applyPlayback,
     'player:queue': applyQueue,
     'player:queue-edit': applyEdit,
+    'player:volume': ({ deviceId, volume }, ack) => {
+      const audio = getAudioElement();
+      if (
+        !isActive() ||
+        session().deviceId !== deviceId ||
+        !audio ||
+        !Number.isFinite(volume) ||
+        volume < 0 ||
+        volume > 1
+      )
+        return ack(null);
+      try {
+        player().handleVolumeChange(volume);
+        if (Math.abs(audio.volume - volume) > 0.001) {
+          player().setVolume(audio.volume);
+          return ack(null);
+        }
+        ack(audio.volume);
+      } catch {
+        ack(null);
+      }
+    },
     'player:devices': ({ devices }) => setSession({ devices: devices ?? [] }),
   };
   Object.entries(handlers).forEach(([event, handler]) => newSocket.on(event, handler));
   if (newSocket.connected) void hello();
+  let volumeTimer;
+  const unsubscribeVolume = usePlayerStore.subscribe((next, before) => {
+    if (next.volume === before.volume) return;
+    clearTimeout(volumeTimer);
+    volumeTimer = setTimeout(() => {
+      if (newSocket.connected && session().live)
+        newSocket.emit('player:volume-state', player().volume);
+    }, 250);
+  });
   setPlayerRouter(route);
   startTimers();
   document.addEventListener('visibilitychange', onVisible);
@@ -825,13 +963,12 @@ export const bindPlayerSocket = (newSocket) => {
     document.removeEventListener('visibilitychange', onVisible);
     window.removeEventListener('offline', onBrowserOffline);
     window.removeEventListener('online', onBrowserOnline);
+    clearTimeout(volumeTimer);
+    unsubscribeVolume();
     setPlayerRouter(null);
     stopTimers();
+    resetConnection();
     socket = null;
-    pending = null;
-    holds = 0;
-    intent = null;
-    lead = null;
     followed = { songId: null, jumps: null, active: false };
     usePlayerSessionStore.setState({
       live: false,

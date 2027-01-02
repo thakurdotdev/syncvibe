@@ -1,6 +1,7 @@
+import { usePlayerSessionStore } from '@/stores/playerSessionStore';
 import he from 'he';
 import { ChevronRight, MicVocal, Music } from 'lucide-react';
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { SheetTitle } from '@/components/ui/sheet';
@@ -17,20 +18,17 @@ import { DevicePicker, PlayingOnNotice } from './DevicePicker';
 
 const useCrossfadeImage = (src) => {
   const [images, setImages] = useState({ current: src, previous: null, transitioning: false });
-  const timeoutRef = useRef(null);
+  if (src && src !== images.current) {
+    setImages({ current: src, previous: images.current, transitioning: true });
+  }
 
   useEffect(() => {
-    if (src && src !== images.current) {
-      setImages((prev) => ({ current: src, previous: prev.current, transitioning: true }));
-      if (timeoutRef.current) clearTimeout(timeoutRef.current);
-      timeoutRef.current = setTimeout(() => {
-        setImages((prev) => ({ ...prev, previous: null, transitioning: false }));
-      }, 500);
-    }
-    return () => {
-      if (timeoutRef.current) clearTimeout(timeoutRef.current);
-    };
-  }, [src]);
+    if (!images.transitioning) return;
+    const timer = setTimeout(() => {
+      setImages((prev) => ({ ...prev, previous: null, transitioning: false }));
+    }, 500);
+    return () => clearTimeout(timer);
+  }, [images.current, images.transitioning]);
 
   return images;
 };
@@ -167,6 +165,7 @@ const CoverWithLyrics = memo(
 CoverWithLyrics.displayName = 'CoverWithLyrics';
 
 const NowPlayingTab = memo(({ currentSong }) => {
+  const live = usePlayerSessionStore((s) => s.live);
   const songImage = useMemo(
     () => currentSong?.image?.[2]?.link || currentSong?.image?.[1]?.link,
     [currentSong]
@@ -191,7 +190,7 @@ const NowPlayingTab = memo(({ currentSong }) => {
   const decodedName = useMemo(() => he.decode(currentSong?.name || ''), [currentSong?.name]);
   const decodedAlbum = useMemo(
     () => (currentSong?.album?.name ? he.decode(currentSong.album.name) : ''),
-    [currentSong?.album?.name]
+    [currentSong]
   );
 
   const handleArtistClick = useCallback(
@@ -211,7 +210,7 @@ const NowPlayingTab = memo(({ currentSong }) => {
         navigate(`/album/${currentSong.album_id}`, { state: currentSong.album_id });
       }
     },
-    [currentSong?.album_id, navigate]
+    [currentSong, navigate]
   );
 
   return (
@@ -246,8 +245,8 @@ const NowPlayingTab = memo(({ currentSong }) => {
           <CoverWithLyrics
             images={images}
             name={decodedName}
-            coverSize='min(36vw, 48vh, 400px)'
-            smallCoverSize='min(34vw, 40vh, 360px)'
+            coverSize='min(36vw, 48vh, 400px, calc(100vw - 736px))'
+            smallCoverSize='min(34vw, 40vh, 360px, calc(100vw - 736px))'
             lyricsWidth='min(36vw, 400px)'
             songId={currentSong?.id}
             nextSongId={nextSong?.id}
@@ -306,9 +305,17 @@ const NowPlayingTab = memo(({ currentSong }) => {
             <MusicControls size='large' />
 
             {/* Volume and where it plays; the rest is in the ⋯ menu */}
-            <div className='flex items-center justify-between pt-1 px-1 border-t border-border/40'>
-              <VolumeControl showVolume={true} alwaysShowSlider={true} />
-              <div className='flex items-center gap-1'>
+            <div className='@container flex items-center justify-between pt-1 px-1 border-t border-border/40'>
+              <div className={live ? 'hidden @min-[400px]:block' : 'min-w-0 flex-1 max-w-40'}>
+                <VolumeControl showVolume alwaysShowSlider wide={!live} />
+              </div>
+              <div
+                className={
+                  live
+                    ? 'flex w-full items-center justify-between gap-1 @min-[400px]:w-auto'
+                    : 'flex items-center gap-1'
+                }
+              >
                 <LyricsToggle />
                 <LikeButton song={currentSong} />
                 <DevicePicker />

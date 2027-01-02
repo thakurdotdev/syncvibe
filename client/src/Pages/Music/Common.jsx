@@ -15,7 +15,9 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { memo, useState } from 'react';
+import { changeRemoteVolume } from '@/lib/player';
+import { usePlayerSessionStore, usePlayingOn } from '@/stores/playerSessionStore';
+import { memo, useState, useRef } from 'react';
 import ShareDrawer from '@/components/Posts/ShareDrawer';
 import { Button } from '@/components/ui/button';
 import { Slider } from '@/components/ui/slider';
@@ -316,18 +318,48 @@ export const MusicControls = memo(({ size = 'default', showExtras = true }) => {
   );
 });
 
-export const VolumeControl = memo(({ showVolume = false, alwaysShowSlider = false }) => {
-  const handleVolumeChange = usePlayerStore((s) => s.handleVolumeChange);
-  const volume = usePlayerStore((s) => s.volume);
-  const lastAudibleVolume = usePlayerStore((s) => s.lastAudibleVolume);
-  const isMuted = volume === 0;
-  const toggleMute = () => handleVolumeChange(isMuted ? lastAudibleVolume : 0);
+export const VolumeControl = memo(
+  ({ showVolume = false, alwaysShowSlider = false, wide = false }) => {
+    const { remote, offline } = usePlayingOn();
+    const output = usePlayerSessionStore((s) =>
+      s.devices.find((d) => d.deviceId === remote?.deviceId)
+    );
+    if (!showVolume || offline || (remote && output?.volume === undefined)) return null;
+    return (
+      <OutputVolume
+        key={remote?.deviceId ?? 'local'}
+        deviceId={remote?.deviceId}
+        level={output?.volume}
+        beforeMute={output?.beforeMute}
+        alwaysShowSlider={alwaysShowSlider}
+        wide={wide}
+      />
+    );
+  }
+);
 
-  if (!showVolume) return null;
+const OutputVolume = memo(({ deviceId, level, beforeMute, alwaysShowSlider, wide }) => {
+  const changeLocal = usePlayerStore((s) => s.handleVolumeChange);
+  const local = usePlayerStore((s) => s.volume);
+  const lastAudibleVolume = usePlayerStore((s) => s.lastAudibleVolume);
+  const [draft, setDraft] = useState(null);
+  const request = useRef(0);
+  const dragging = useRef(false);
+  const volume = deviceId ? (draft ?? level) : local;
+  const isMuted = volume === 0;
+  const commit = async (value) => {
+    if (!deviceId) return changeLocal(value);
+    const id = ++request.current;
+    setDraft(value);
+    await changeRemoteVolume(deviceId, value);
+    if (request.current === id) setDraft(null);
+  };
+  const toggleMute = () =>
+    void commit(isMuted ? (deviceId ? (beforeMute ?? 0.5) : lastAudibleVolume) : 0);
 
   return (
     <TooltipProvider delayDuration={300}>
-      <div className='flex items-center gap-2 group'>
+      <div className={cn('flex items-center gap-2 group', wide && 'w-full')}>
         <Tooltip>
           <TooltipTrigger asChild>
             <motion.div whileHover={{ scale: 1.1 }} whileTap={{ scale: 0.9 }}>
@@ -358,11 +390,17 @@ export const VolumeControl = memo(({ showVolume = false, alwaysShowSlider = fals
           </TooltipContent>
         </Tooltip>
         <div
+          onPointerUp={() => {
+            if (dragging.current) setDraft(null);
+            dragging.current = false;
+          }}
           className={cn(
             'transition-all duration-300',
-            alwaysShowSlider
-              ? 'w-24 sm:w-28 opacity-100'
-              : 'w-0 overflow-hidden group-hover:w-20 opacity-0 group-hover:opacity-100'
+            wide
+              ? 'flex-1'
+              : alwaysShowSlider
+                ? 'w-24 sm:w-28 opacity-100'
+                : 'w-0 overflow-hidden group-hover:w-20 opacity-0 group-hover:opacity-100'
           )}
         >
           <Slider
@@ -371,12 +409,33 @@ export const VolumeControl = memo(({ showVolume = false, alwaysShowSlider = fals
             max={1}
             step={0.01}
             className={cn(
-              'w-full cursor-pointer',
+              'h-10 w-full cursor-pointer',
               '[&>span:first-child]:h-[3px] [&>span:first-child]:bg-muted [&>span:first-child]:rounded-full',
               '[&>span:first-child>span]:bg-primary [&>span:first-child>span]:rounded-full',
               '**:[[role=slider]]:h-2.5 **:[[role=slider]]:w-2.5 **:[[role=slider]]:bg-primary **:[[role=slider]]:border-0'
             )}
-            onValueChange={([value]) => handleVolumeChange(value)}
+            aria-label={deviceId ? 'Remote player volume' : 'Player volume'}
+            onPointerDownCapture={() => {
+              dragging.current = true;
+            }}
+            onValueChange={([value]) => {
+              if (deviceId && dragging.current) {
+                request.current++;
+                setDraft(value);
+              } else if (!deviceId) changeLocal(value);
+            }}
+            onPointerCancel={() => {
+              dragging.current = false;
+              setDraft(null);
+            }}
+            onValueCommit={
+              deviceId
+                ? ([value]) => {
+                    dragging.current = false;
+                    void commit(value);
+                  }
+                : undefined
+            }
           />
         </div>
       </div>
