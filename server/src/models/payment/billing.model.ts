@@ -6,7 +6,6 @@ export class Billing extends Model {
   declare mode: Mode;
   declare amount: number;
   declare enabled: boolean;
-  declare credentials: string | null;
   declare revision: number;
 }
 Billing.init(
@@ -15,7 +14,6 @@ Billing.init(
     mode: DataTypes.TEXT,
     amount: DataTypes.INTEGER,
     enabled: DataTypes.BOOLEAN,
-    credentials: DataTypes.TEXT,
     revision: DataTypes.INTEGER,
   },
   { sequelize, tableName: 'billing_settings', timestamps: false }

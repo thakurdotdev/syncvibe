@@ -1,5 +1,4 @@
-import type { Billing, Mode } from '@/models/payment/billing.model';
-import { open, type Credentials } from './credentials';
+import type { Mode } from '@/models/payment/billing.model';
 import Razorpay from 'razorpay';
 import crypto from 'node:crypto';
 
@@ -8,40 +7,45 @@ const razorpay = new Razorpay({
   key_secret: process.env.RAZORPAY_TEST_API_SECRET,
 });
 
-export function gateway(settings: Billing, mode: Mode) {
+export function liveConfigured() {
+  const {
+    RAZORPAY_LIVE_API_KEY: key,
+    RAZORPAY_LIVE_API_SECRET: secret,
+    RAZORPAY_LIVE_WEBHOOK_SECRET: webhook,
+  } = process.env;
+  return !!(
+    key?.startsWith('rzp_live_') &&
+    secret?.trim() &&
+    (webhook?.trim().length ?? 0) >= 16 &&
+    webhook !== process.env.RAZORPAY_WEBHOOK_SECRET
+  );
+}
+
+export function gateway(mode: Mode) {
   if (mode === 'test') {
     const key = process.env.RAZORPAY_TEST_API_KEY;
     if (!key?.startsWith('rzp_test_')) throw new Error('Test key required');
     return { key, client: razorpay };
   }
-  if (!settings.credentials) throw new Error('Live credentials missing');
-  const { key, secret } = open(settings.credentials);
-  if (!key.startsWith('rzp_live_')) throw new Error('Live key required');
-  return { key, client: new Razorpay({ key_id: key, key_secret: secret }) };
+  if (!liveConfigured()) throw new Error('Live configuration missing');
+  const key = process.env.RAZORPAY_LIVE_API_KEY!;
+  return {
+    key,
+    client: new Razorpay({ key_id: key, key_secret: process.env.RAZORPAY_LIVE_API_SECRET! }),
+  };
 }
 
-export async function validateLive({ key, secret, webhook }: Credentials, priorOrder?: string) {
-  if (
-    !/^rzp_live_[a-zA-Z0-9]+$/.test(key) ||
-    !secret ||
-    webhook.length < 16 ||
-    webhook === process.env.RAZORPAY_WEBHOOK_SECRET
-  )
-    throw new Error('Invalid live configuration');
-  const client = new Razorpay({ key_id: key, key_secret: secret });
-  // A rotated key must still read this merchant's outstanding orders.
+export async function validateLive(priorOrder?: string) {
+  const { client } = gateway('live');
   if (priorOrder) await client.orders.fetch(priorOrder);
   else await client.orders.all({ count: 1 });
 }
 
-export function webhookMode(settings: Billing, rawBody: Buffer, signature: string): Mode | null {
+export function webhookMode(rawBody: Buffer, signature: string): Mode | null {
   const test = process.env.RAZORPAY_WEBHOOK_SECRET;
+  const live = process.env.RAZORPAY_LIVE_WEBHOOK_SECRET;
   if (test && verifyWebhookSignature(rawBody, signature, test)) return 'test';
-  if (
-    settings.credentials &&
-    verifyWebhookSignature(rawBody, signature, open(settings.credentials).webhook)
-  )
-    return 'live';
+  if (live && live !== test && verifyWebhookSignature(rawBody, signature, live)) return 'live';
   return null;
 }
 

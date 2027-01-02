@@ -8,6 +8,8 @@ import {
   SongLike,
   User,
 } from '@/models';
+import { billing } from '@/models/payment/billing.model';
+import { activeProJoin } from '@/features/payment/services/active-pro';
 import { getIO } from '@/utils/socket-emitter';
 import { onlinePeople } from '../live.logic';
 import { auth } from '@/features/auth/auth';
@@ -151,6 +153,7 @@ export const listUsers = async ({
   if (filter === 'active' || platform) order.unshift([activityAt, 'DESC NULLS LAST']);
 
   const { rows, count } = await User.findAndCountAll({
+    include: filter === 'pro' ? [activeProJoin((await billing()).mode)] : undefined,
     attributes: [...LIST_ATTRIBUTES, ...ANALYTICS_ATTRIBUTES],
     where: {
       [Op.and]: [

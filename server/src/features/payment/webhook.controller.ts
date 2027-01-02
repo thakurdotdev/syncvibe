@@ -1,6 +1,6 @@
 import type { Request, Response } from 'express';
 import sequelize from '@/utils/sequelize';
-import { billing, type Mode } from '@/models/payment/billing.model';
+import type { Mode } from '@/models/payment/billing.model';
 import { webhookMode } from './services/razorpay.service';
 import { settleCapture, markPaymentFailed, getPaymentByOrderId } from './services/payment.service';
 
@@ -51,7 +51,7 @@ export const handleRazorpayWebhook = async (req: Request, res: Response): Promis
 
   let mode: Mode | null;
   try {
-    mode = webhookMode(await billing(), rawBody, signature);
+    mode = webhookMode(rawBody, signature);
     if (!mode) {
       res.status(400).json({ message: 'Invalid signature' });
       return;
