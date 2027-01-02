@@ -280,6 +280,7 @@ function RootLayoutNav() {
           <Stack.Screen name='admin-releases' options={{ headerShown: false }} />
           <Stack.Screen name='profile-settings' options={{ headerShown: false }} />
           <Stack.Screen name='profile-design' options={{ headerShown: false }} />
+          <Stack.Screen name='admin-billing' options={{ headerShown: false }} />
           <Stack.Screen name='admin-themes' options={{ headerShown: false }} />
           <Stack.Screen name='admin-feedback' options={{ headerShown: false }} />
           <Stack.Screen
@@ -460,6 +461,7 @@ function RootLayoutNav() {
               title: 'Appearance',
             }}
           />
+          <Stack.Screen name='plans' options={{ headerShown: false }} />
           <Stack.Screen
             name='security'
             options={{

@@ -580,3 +580,15 @@ export const voiceGlow = {
 
 // Artwork is independent of the selected app palette.
 export const artworkOverlay = { text: '#FFFFFF', shade: '#000000' } as const;
+
+// Printed sleeve and vinyl stay consistent across app themes.
+export const proArtwork = {
+  paper: '#F8F4E9',
+  orange: '#FF6238',
+  enamel: '#BC3416',
+  ink: '#161613',
+  reflection: '#72726C',
+  light: '#B53515',
+  dark: '#FF865F',
+  foil: ['#E94D20', '#161613', '#E4A119', '#237862'],
+} as const;

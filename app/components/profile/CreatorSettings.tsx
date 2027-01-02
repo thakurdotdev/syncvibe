@@ -2,7 +2,7 @@ import { Input } from '../ui/input';
 import { Button } from '../ui/button';
 import { CURRENT_APP_VERSION } from '@/stores/appUpdateStore';
 import { toast } from '@/context/ToastContext';
-import { AppState, Linking, View } from 'react-native';
+import { AppState, View } from 'react-native';
 import { useCallback, useState } from 'react';
 import { router, useFocusEffect } from 'expo-router';
 import { useQuery, useMutation } from '@tanstack/react-query';
@@ -31,7 +31,6 @@ export function useFocusedExtras(userid: number) {
   const { refetch } = query;
   useFocusEffect(
     useCallback(() => {
-      // Checkout runs in the browser while the profile or editor remains mounted.
       void refetch({ cancelRefetch: false });
       const subscription = AppState.addEventListener('change', (state) => {
         if (state === 'active') void refetch();
@@ -69,14 +68,14 @@ export default function CreatorSettings({ userid, admin }: { userid: number; adm
         label='Settings'
         onPress={() => router.push('/profile-settings')}
       />
-      {data && !data.pro && (
+      {data && (
         <SettingsRow
-          icon='heart'
-          label='Support SyncVibe'
-          detail='Explore Pro on the web'
+          icon='star'
+          label='SyncVibe Pro'
+          detail={data.pro ? 'View membership' : 'Explore benefits and upgrade'}
           onPress={() => {
-            void recordCreator('support');
-            void Linking.openURL('https://syncvibe.thakur.dev/plans').catch(() => {});
+            if (!data.pro) void recordCreator('support');
+            router.push('/plans');
           }}
         />
       )}

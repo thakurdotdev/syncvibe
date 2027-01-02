@@ -363,6 +363,14 @@ export default function AdminScreen() {
                   can('audit.view') ||
                   can('feedback.manage')) && (
                   <SettingsGroup title='Administration' card>
+                    {can('billing.manage') && (
+                      <SettingsRow
+                        icon='credit-card'
+                        label='Billing'
+                        detail='Razorpay, Pro pricing and memberships'
+                        onPress={() => router.push('/admin-billing')}
+                      />
+                    )}
                     {can('themes.manage') && (
                       <SettingsRow
                         icon='image'

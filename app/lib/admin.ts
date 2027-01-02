@@ -21,6 +21,7 @@ export type AdminPermission =
   | 'app.crashes'
   | 'app.releases'
   | 'themes.manage'
+  | 'billing.manage'
   | 'feedback.manage'
   | 'assistant.manage'
   | 'music.manage';
@@ -114,6 +115,7 @@ export interface AdminDashboard {
 
 export type ActivityPlatform = 'app' | 'web';
 export type UserFilter =
+  | 'pro'
   | 'all'
   | 'active'
   | 'suspended'
@@ -168,7 +170,7 @@ export interface AdminUserDetail {
     messagesSent: number;
     conversations: number;
   };
-  plan: { code: string; name: string; expiresAt: string | null } | null;
+  plan: { code: string; mode?: 'test' | 'live'; name: string; expiresAt: string | null } | null;
   /** Null without users.view_private. */
   sessions: DeviceSession[] | null;
   /** False for your own account and the owner's: the server refuses actions on them. */
