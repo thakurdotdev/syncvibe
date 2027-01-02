@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, mock, test } from 'node:test';
 import type { Server } from 'socket.io';
-import { deviceGone, deviceHello, LOST_GRACE_MS, resetHub, runCommand } from './hub';
+import { deviceGone, deviceHello, reportVolume, LOST_GRACE_MS, resetHub, runCommand } from './hub';
 import { queueHash } from './session';
 import { sessionStore } from './store';
 
@@ -352,4 +352,132 @@ test('a fixed mix rejects autoplay additions until the next queue or explicit op
   await command(fixed);
   await command({ type: 'load', songs: [song('three')] });
   assert.equal(playback().autoplay, false);
+});
+
+test('volume targets the active socket only and shares the confirmed level without changing playback', async () => {
+  const { io, last, events } = setup();
+  await deviceHello(io, USER, { device: PHONE, socketId: 'phone', volume: 0.8 });
+  await deviceHello(io, USER, { device: WEB, socketId: 'web' });
+  await runCommand(io, USER, PHONE, { type: 'load', songs: [song('a')] });
+  const before = events('player:playback').length;
+  const requests: unknown[] = [];
+  Object.assign(io, {
+    sockets: {
+      sockets: new Map([
+        [
+          'phone',
+          {
+            timeout: () => ({
+              emitWithAck: async (...args: unknown[]) => {
+                requests.push(args);
+                return 0.42;
+              },
+            }),
+          },
+        ],
+      ]),
+    },
+  });
+  const cmd = { type: 'volume', deviceId: PHONE.deviceId, volume: 0.43 };
+  for (const volume of [-1, 1.1, NaN, Infinity, undefined])
+    assert.equal((await runCommand(io, USER, WEB, { ...cmd, volume })).ok, false);
+  assert.equal((await runCommand(io, 'another', WEB, cmd)).ok, false);
+  assert.equal((await runCommand(io, USER, PHONE, { ...cmd, deviceId: WEB.deviceId })).ok, false);
+  assert.equal((await runCommand(io, USER, WEB, cmd)).ok, true);
+  assert.deepEqual(requests, [['player:volume', { deviceId: PHONE.deviceId, volume: 0.43 }]]);
+  assert.deepEqual(last('player:devices').devices, [{ ...PHONE, volume: 0.42 }, WEB]);
+  assert.equal(events('player:playback').length, before);
+  await runCommand(io, USER, WEB, { type: 'transfer', deviceId: WEB.deviceId });
+  assert.equal((await runCommand(io, USER, PHONE, { ...cmd, deviceId: WEB.deviceId })).ok, false);
+});
+
+test('volume rejects a late acknowledgement after the output reconnects', async () => {
+  const { io, last } = setup();
+  await deviceHello(io, USER, { device: PHONE, socketId: 'old', volume: 1 });
+  await runCommand(io, USER, PHONE, { type: 'load', songs: [song('a')] });
+  Object.assign(io, {
+    sockets: {
+      sockets: new Map([
+        [
+          'old',
+          {
+            timeout: () => ({
+              emitWithAck: async () => {
+                await deviceHello(io, USER, { device: PHONE, socketId: 'new', volume: 0.7 });
+                return 0;
+              },
+            }),
+          },
+        ],
+      ]),
+    },
+  });
+  assert.equal(
+    (await runCommand(io, USER, PHONE, { type: 'volume', deviceId: PHONE.deviceId, volume: 0 })).ok,
+    false
+  );
+  assert.equal(last('player:devices').devices[0].volume, 0.7);
+});
+
+test('local mute keeps the previous level and rejects reports from replaced sockets', async () => {
+  const { io, last, events } = setup();
+  await deviceHello(io, USER, { device: PHONE, socketId: 'live', volume: 0.37 });
+  const report = (socketId: string, value: unknown) =>
+    reportVolume(io, USER, PHONE.deviceId, socketId, value);
+  report('old', 0.8);
+  report('live', NaN);
+  report('live', '0.7');
+  assert.equal(events('player:devices').length, 1);
+  report('live', 0);
+  assert.deepEqual(last('player:devices').devices, [{ ...PHONE, volume: 0, beforeMute: 0.37 }]);
+  report('live', 0.37);
+  assert.deepEqual(last('player:devices').devices, [{ ...PHONE, volume: 0.37 }]);
+});
+
+test('a delayed seek cannot move another track or a new output', async () => {
+  const { io, last } = setup();
+  await deviceHello(io, USER, { device: PHONE, socketId: 'app' });
+  await deviceHello(io, USER, { device: WEB, socketId: 'browser' });
+  await runCommand(io, USER, PHONE, { type: 'load', songs: [song('a'), song('b')] });
+  const itemId = last('player:playback').itemId;
+  const scrub = { type: 'seek', deviceId: PHONE.deviceId, itemId, positionMs: 50000 };
+  await runCommand(io, USER, WEB, { type: 'transfer', deviceId: WEB.deviceId });
+  assert.equal((await runCommand(io, USER, PHONE, scrub)).ok, false);
+  await runCommand(io, USER, WEB, { type: 'next', itemId });
+  assert.equal((await runCommand(io, USER, WEB, { ...scrub, deviceId: WEB.deviceId })).ok, false);
+  assert.equal(last('player:playback').song.id, 'b');
+  assert.equal(last('player:playback').timeline.positionMs, 0);
+  // Legacy clients can still seek without a target.
+  assert.ok((await runCommand(io, USER, WEB, { type: 'seek', positionMs: 375 })).ok);
+  assert.equal(last('player:playback').timeline.positionMs, 375);
+});
+
+test('simultaneous cold starts seed a paused queue only once', async () => {
+  const { io, last } = setup();
+  const seed = { type: 'load', playing: false, seed: true, songs: [song('a')], positionMs: 11000 };
+  const [first, second] = await Promise.all([
+    runCommand(io, USER, PHONE, seed),
+    runCommand(io, USER, WEB, { ...seed, songs: [song('b')] }),
+  ]);
+  assert.ok(first.ok);
+  assert.deepEqual(second, { ok: true, ignored: true });
+  assert.equal(last('player:playback').song.id, 'a');
+  assert.equal(last('player:playback').timeline.positionMs, 11000);
+  assert.equal(last('player:playback').timeline.playing, false);
+});
+
+test('a replaced socket cannot resume playback when a cold load completes', async () => {
+  const { io } = setup();
+  const initial = await deviceHello(io, USER, { device: PHONE, socketId: 'old' });
+  await runCommand(io, USER, PHONE, { type: 'load', songs: [song('a')] });
+  const held = await deviceHello(io, USER, { device: PHONE, socketId: 'old' });
+  assert.ok(held.playback.rev > initial.playback.rev);
+  const old = deviceHello(io, USER, {
+    device: PHONE,
+    socketId: 'old',
+    resume: { rev: held.playback.rev, songId: 'a', positionMs: 60000, playing: false },
+  });
+  const fresh = deviceHello(io, USER, { device: PHONE, socketId: 'new' });
+  await old;
+  assert.equal((await fresh).playback.timeline.playing, true);
 });
