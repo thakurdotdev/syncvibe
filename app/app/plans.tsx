@@ -1,5 +1,6 @@
 import { isAxiosError } from 'axios';
 import { checkoutMarker, recoveryState, type PaymentStatus } from '@/lib/paymentRecovery';
+import { PaymentHistory, type PaymentRecord } from '@/components/profile/PaymentHistory';
 import { PaymentSuccess } from '@/components/profile/PaymentSuccess';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { EASE_OUT } from '@/lib/motion';
@@ -114,11 +115,19 @@ function MembershipScreen({ id, email, name }: { id: number; email: string; name
     refetchInterval: (query) =>
       query.state.data?.pending && Date.now() < checkingUntil ? 3000 : false,
   });
+  const history = useQuery({
+    queryKey: ['payment-history', id],
+    retry: 1,
+    refetchOnMount: 'always',
+    queryFn: async () => (await api.get<PaymentRecord[]>('/api/payments/history')).data,
+  });
+  const refetchHistory = history.refetch;
   useEffect(() => {
     mounted.current = true;
     const refreshPayment = () => {
       setCheckingUntil(Date.now() + 45000);
       void refetch();
+      void refetchHistory();
     };
     socket?.on('membership-changed', refreshPayment);
     socket?.on('payment-success', refreshPayment);
@@ -133,7 +142,7 @@ function MembershipScreen({ id, email, name }: { id: number; email: string; name
       socket?.off('payment-failed', refreshPayment);
       sub.remove();
     };
-  }, [refetch, socket]);
+  }, [refetch, refetchHistory, socket]);
   useEffect(() => {
     if (data) void client.invalidateQueries({ queryKey: ['extras', id] });
   }, [client, id, data]);
@@ -236,7 +245,7 @@ function MembershipScreen({ id, email, name }: { id: number; email: string; name
         );
       }
     } finally {
-      await refetch();
+      await Promise.all([refetch(), refetchHistory()]);
       locked.current = false;
       setBusy(false);
     }
@@ -349,6 +358,13 @@ function MembershipScreen({ id, email, name }: { id: number; email: string; name
             </View>
           ))}
         </View>
+        <PaymentHistory
+          items={history.data}
+          isLoading={history.isLoading}
+          isError={history.isError}
+          isFetching={history.isFetching}
+          onRetry={() => void refetchHistory()}
+        />
       </ScrollView>
     </View>
   );
