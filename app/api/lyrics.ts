@@ -7,8 +7,8 @@ export interface LyricLine {
 }
 
 export type Lyrics =
-  | { kind: 'synced'; lines: LyricLine[]; source: string }
-  | { kind: 'plain'; text: string; source: string }
+  | { kind: 'synced'; lines: LyricLine[]; hinglish?: LyricLine[]; source: string }
+  | { kind: 'plain'; text: string; hinglish?: string; source: string }
   | { kind: 'none' };
 
 export const getLyrics = async (songId: string): Promise<Lyrics> =>

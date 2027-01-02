@@ -3,6 +3,7 @@ import { allowCommand } from '../group-music/commands';
 import type { SocketIdentity } from '../auth';
 import {
   deviceGone,
+  reportVolume,
   deviceHello,
   playerRoom,
   revsOf,
@@ -67,7 +68,13 @@ export const setupPlayerHandlers = (io: Server, socket: Socket): void => {
   socket.on(
     'player:hello',
     async (
-      data: { deviceId?: unknown; resume?: unknown; queue?: unknown },
+      data: {
+        beforeMute?: unknown;
+        volume?: unknown;
+        deviceId?: unknown;
+        resume?: unknown;
+        queue?: unknown;
+      },
       ack: Ack<Record<string, unknown>>
     ) => {
       const who = identity();
@@ -81,6 +88,8 @@ export const setupPlayerHandlers = (io: Server, socket: Socket): void => {
         const snapshot = await deviceHello(io, userId, {
           device: { deviceId, name: who.device.name, mobile: who.device.mobile },
           socketId: socket.id,
+          volume: data.volume,
+          beforeMute: data.beforeMute,
           resume: resumeOf(data?.resume),
           queue: knownQueueOf(data?.queue),
         });
@@ -105,6 +114,13 @@ export const setupPlayerHandlers = (io: Server, socket: Socket): void => {
     const who = identity();
     if (!who || !socket.data.playerDeviceId) return reply(ack, { serverTime: Date.now() });
     reply(ack, { serverTime: Date.now(), revs: await revsOf(String(who.userId)) });
+  });
+
+  socket.on('player:volume-state', (value: unknown) => {
+    const who = identity();
+    const device = deviceOf();
+    if (who && device && allowCommand(socket))
+      reportVolume(io, String(who.userId), device.deviceId, socket.id, value);
   });
 
   socket.on('player:cmd', async (command: PlayerCommand, ack: Ack<CommandResult>) => {

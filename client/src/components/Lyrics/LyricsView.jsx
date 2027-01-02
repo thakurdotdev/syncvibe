@@ -1,3 +1,4 @@
+import { useUiStore } from '@/stores/uiStore';
 import { LyricsEditor } from './LyricsEditor';
 import { MicVocal } from 'lucide-react';
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
@@ -95,8 +96,8 @@ const LyricsView = ({
   const { user } = useProfile();
   const [editing, setEditing] = useState(false);
   const canEdit = user?.adminPermissions?.includes('music.manage');
-  const [original, setOriginal] = useState(false);
-  const alternate = !original && data?.hinglish;
+  const original = useUiStore((s) => s.originalLyrics);
+  const alternate = !original && data?.hinglish?.length ? data.hinglish : null;
   const lines = !editing && data?.kind === 'synced' ? alternate || data.lines : null;
   const [current, setCurrent] = useState(-1);
   const [linesFor, setLinesFor] = useState(songId);
@@ -194,15 +195,6 @@ const LyricsView = ({
             onClick={() => setEditing(true)}
           >
             Edit lyrics
-          </button>
-        )}
-        {data.hinglish && (
-          <button
-            type='button'
-            className='mb-3 rounded-full btn-surface px-3 py-2 text-sm'
-            onClick={() => setOriginal(!original)}
-          >
-            {original ? 'Show Hinglish' : 'Show original'}
           </button>
         )}
         {lines ? (

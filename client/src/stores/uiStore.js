@@ -19,6 +19,8 @@ export const useUiStore = create(
       setPlayerSheetOpen: (playerSheetOpen) => set({ playerSheetOpen }),
 
       /** Two lines of the lyrics under the cover (the mic button in the player). */
+      originalLyrics: false,
+      setOriginalLyrics: (originalLyrics) => set({ originalLyrics }),
       showLyrics: true,
       setShowLyrics: (showLyrics) => set({ showLyrics }),
     }),
@@ -27,6 +29,7 @@ export const useUiStore = create(
       partialize: (s) => ({
         sidebarCollapsed: s.sidebarCollapsed,
         searchScope: s.searchScope,
+        originalLyrics: s.originalLyrics,
         showLyrics: s.showLyrics,
       }),
     }

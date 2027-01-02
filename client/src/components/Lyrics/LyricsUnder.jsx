@@ -8,8 +8,13 @@ import LyricsSheet from './LyricsSheet';
 /** A song's lyrics when there are some to show under its cover (and they're switched on). */
 export const useShownLyrics = (songId) => {
   const showLyrics = useUiStore((s) => s.showLyrics);
+  const original = useUiStore((s) => s.originalLyrics);
   const { data } = useLyrics(songId, showLyrics);
-  return showLyrics && (data?.kind === 'synced' || data?.kind === 'plain') ? data : null;
+  if (!showLyrics || !data || data.kind === 'none') return null;
+  if (original || !data.hinglish?.length) return data;
+  return data.kind === 'synced'
+    ? { ...data, lines: data.hinglish }
+    : { ...data, text: data.hinglish };
 };
 
 /**
@@ -50,7 +55,7 @@ const LyricsUnder = ({
           <div className={className} style={{ minHeight: glanceHeight(size) }}>
             {lyrics?.kind === 'synced' ? (
               <LyricsGlance
-                lines={lyrics.hinglish || lyrics.lines}
+                lines={lyrics.lines}
                 getPosition={getPosition}
                 active={active}
                 size={size}
@@ -64,6 +69,7 @@ const LyricsUnder = ({
         </div>
       </div>
       <LyricsSheet
+        hasHinglish={Boolean(lyrics?.hinglish?.length)}
         open={open}
         onOpenChange={setOpen}
         songId={songId}

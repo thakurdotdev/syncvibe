@@ -1,4 +1,5 @@
 import { getLyrics, reportLyrics, type Lyrics } from '@/api/lyrics';
+import { useLyricsPrefs } from '@/stores/lyricsPrefsStore';
 import { toast } from '@/context/ToastContext';
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 
@@ -15,8 +16,21 @@ const options = (songId: string) => ({
   gcTime: 30 * 60 * 1000,
 });
 
-export const useLyrics = (songId: string | undefined, enabled = true) =>
-  useQuery({ ...options(songId ?? ''), enabled: Boolean(songId) && enabled });
+// Select only for display so the cache keeps both scripts, including after a report.
+function preferHinglish(data: Lyrics): Lyrics {
+  if (data.kind === 'synced' && data.hinglish?.length) return { ...data, lines: data.hinglish };
+  if (data.kind === 'plain' && data.hinglish) return { ...data, text: data.hinglish };
+  return data;
+}
+
+export const useLyrics = (songId: string | undefined, enabled = true) => {
+  const original = useLyricsPrefs((s) => s.originalLyrics);
+  return useQuery({
+    ...options(songId ?? ''),
+    enabled: Boolean(songId) && enabled,
+    select: original ? undefined : preferHinglish,
+  });
+};
 
 /** Loads a song's lyrics ahead, so they're there the moment it starts. */
 export const prefetchLyrics = (client: QueryClient, songId: string | undefined) => {

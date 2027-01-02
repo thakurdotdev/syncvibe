@@ -1,5 +1,5 @@
 import TrackPlayer from '@rntp/player';
-import { remoteProgress, seekPlayer } from '@/lib/player';
+import { changeDeviceVolume, remoteProgress, seekPlayer } from '@/lib/player';
 import { useGroupSessionStore } from '@/stores/groupMusic/groupSessionStore';
 import { usePlayerStore } from '@/stores/playerStore';
 import { remoteDeviceOf, sessionState } from '@/stores/playerSessionStore';
@@ -72,7 +72,7 @@ export async function adjustPlayer(action: PlayerAdjustment, active: () => boole
       throw new Error('Volume can only be adjusted on this phone.');
     if (!Number.isInteger(action.percent) || action.percent < 0 || action.percent > 100)
       throw new Error('Choose a volume from 0 to 100 percent.');
-    TrackPlayer.setVolume(action.percent / 100);
+    await changeDeviceVolume(sessionState().deviceId, action.percent / 100);
     if (Math.round(TrackPlayer.getVolume() * 100) !== action.percent)
       throw new Error('Couldn’t confirm the volume.');
     return 'Player volume · ' + action.percent + '%';

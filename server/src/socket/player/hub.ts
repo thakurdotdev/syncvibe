@@ -50,6 +50,8 @@ export const LOST_GRACE_MS = 20000;
 const IDLE_EVICT_MS = 10 * 60 * 1000;
 
 interface ConnectedDevice extends DeviceInfo {
+  beforeMute?: number;
+  volume?: number;
   socketId: string;
 }
 
@@ -141,7 +143,11 @@ export const queueOf = (session: PlayerSession) => ({
 });
 
 export const devicesListOf = (userId: string) => ({
-  devices: [...devicesOf(userId).values()].map(deviceInfo),
+  devices: [...devicesOf(userId).values()].map((device) => ({
+    ...deviceInfo(device),
+    ...(device.volume === undefined ? {} : { volume: device.volume }),
+    ...(device.volume === 0 && device.beforeMute ? { beforeMute: device.beforeMute } : {}),
+  })),
 });
 
 /** The queue a device says it holds, from its last connection. */
@@ -201,7 +207,28 @@ const cancelTimer = (timers: Map<string, NodeJS.Timeout>, key: string) => {
   timers.delete(key);
 };
 
+export const validVolume = (value: unknown): value is number =>
+  typeof value === 'number' && value >= 0 && value <= 1;
+
+// Volume belongs to a live output, never to the account's playback timeline.
+export function reportVolume(
+  io: Server,
+  userId: string,
+  deviceId: string,
+  socketId: string,
+  volume: unknown
+) {
+  const target = devicesOf(userId).get(deviceId);
+  if (!target || target.socketId !== socketId || !validVolume(volume) || volume === target.volume)
+    return;
+  if (volume === 0 && target.volume) target.beforeMute = target.volume;
+  target.volume = volume;
+  tellDevices(io, userId);
+}
+
 export interface Hello {
+  beforeMute?: unknown;
+  volume?: unknown;
   device: DeviceInfo;
   socketId: string;
   resume?: Resume;
@@ -219,10 +246,25 @@ export const deviceHello = async (io: Server, userId: string, hello: Hello) => {
   const { device, socketId } = hello;
   let own = devices.get(userId);
   if (!own) devices.set(userId, (own = new Map()));
-  own.set(device.deviceId, { ...deviceInfo(device), socketId });
+  const previous = own.get(device.deviceId);
+  const beforeMute =
+    validVolume(hello.beforeMute) && hello.beforeMute > 0
+      ? hello.beforeMute
+      : previous?.volume || previous?.beforeMute;
+  own.set(device.deviceId, {
+    ...(hello.volume === 0 && beforeMute ? { beforeMute } : {}),
+    ...deviceInfo(device),
+    socketId,
+    ...(validVolume(hello.volume) ? { volume: hello.volume } : {}),
+  });
   cancelTimer(evictTimers, userId);
 
   const session = await getSession(userId);
+  // A cold load can outlive the socket that requested it.
+  if (devicesOf(userId).get(device.deviceId)?.socketId !== socketId) {
+    scheduleEvict(userId);
+    return snapshotOf(session, hello.queue);
+  }
   if (session.active?.deviceId === device.deviceId) cancelTimer(lostTimers, userId);
   const loss = lossChanges.get(userId);
   if (loss?.deviceId === device.deviceId) lossChanges.delete(userId);
@@ -309,6 +351,8 @@ const scheduleEvict = (userId: string) => {
 // --- Commands ---
 
 export interface PlayerCommand {
+  seed?: boolean;
+  volume?: number;
   type: string;
   itemId?: string;
   itemIds?: unknown[];
@@ -412,6 +456,28 @@ export const runCommand = async (
       return started(io, session, moved, play(session, now));
     }
 
+    case 'volume': {
+      if (!validVolume(command.volume) || !command.deviceId) return fail('invalid');
+      const id = command.deviceId;
+      if (session.active?.deviceId !== id) return fail('not-active');
+      const target = devicesOf(userId).get(id);
+      if (!target || target.volume === undefined) return fail('offline-device');
+      const output = io.sockets.sockets.get(target.socketId);
+      if (!output) return fail('offline-device');
+      try {
+        const applied: unknown = await output.timeout(3500).emitWithAck('player:volume', {
+          deviceId: id,
+          volume: command.volume,
+        });
+        if (devicesOf(userId).get(id) !== target || session.active?.deviceId !== id)
+          return fail('stale');
+        if (!validVolume(applied)) return fail('invalid');
+        reportVolume(io, userId, id, target.socketId, applied);
+        return { ok: true };
+      } catch {
+        return fail('offline-device');
+      }
+    }
     case 'sleep': {
       const duration = command.minutes;
       if (duration === undefined || !Number.isInteger(duration) || duration < 0 || duration > 999)
@@ -446,6 +512,12 @@ export const runCommand = async (
       return done(io, session, pause(session, now));
 
     case 'seek':
+      // A scrub can arrive after a skip or handoff. Older clients omit both targets.
+      if (
+        (command.itemId && command.itemId !== session.currentId) ||
+        (command.deviceId && command.deviceId !== session.active?.deviceId)
+      )
+        return fail('stale');
       return done(io, session, seek(session, Number(command.positionMs), now));
 
     case 'next':
@@ -479,6 +551,8 @@ export const runCommand = async (
     }
 
     case 'load': {
+      if (command.seed && (session.revs.queue !== 1 || session.items.length))
+        return { ok: true, ignored: true };
       const songs = Array.isArray(command.songs) ? command.songs : [command.song];
       if (!songs.some(isSong)) return fail('invalid');
       clearSleep(userId);

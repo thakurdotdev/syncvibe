@@ -449,7 +449,7 @@ export const usePlayerStore = create(
         const url = getAudioUrl(song);
         // Already loaded (preloaded while nobody played): keep it, so starting is instant.
         if (audioElement.src !== url) audioElement.src = url;
-        if (Math.abs(audioElement.currentTime - positionSec) > 1) {
+        if (Math.abs(audioElement.currentTime - positionSec) > 0.12) {
           audioElement.currentTime = positionSec;
         }
         set({ currentTime: positionSec });

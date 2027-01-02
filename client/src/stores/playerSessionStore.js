@@ -15,7 +15,7 @@ export const usePlayerSessionStore = create(() => ({
   /** Queue items `{ id, song }` in play order, as of `queueRev`. */
   items: [],
   queueRev: 0,
-  /** Your devices online now: `{ deviceId, name, mobile }`. */
+  /** Your devices online now: `{ deviceId, name, mobile, volume? }`. */
   devices: [],
   /** Playback moved here, but the browser won't start sound until the page is tapped. */
   needsTap: false,

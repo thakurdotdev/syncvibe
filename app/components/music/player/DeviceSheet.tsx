@@ -1,405 +1,283 @@
 import SwipeableModal from '@/components/SwipeableModal';
 import PressableScale from '@/components/ui/PressableScale';
-import { SheetLayout } from '@/components/security/SheetLayout';
+import { CachedImage } from '@/components/ui/CachedImage';
 import { useTheme } from '@/context/ThemeContext';
-import { transferTo } from '@/lib/player';
-import { BUTTON_PRESS_SCALE, ROW_PRESS_SCALE } from '@/lib/motion';
+import { changeDeviceVolume, localVolume, transferTo } from '@/lib/player';
+import { blurredArt } from '@/lib/artwork';
+import { alpha } from '@/lib/color';
 import {
   useLinkNotice,
   usePlayerSessionStore,
   usePlayingOn,
-  type LinkNotice,
   type PlayerDevice,
 } from '@/stores/playerSessionStore';
 import { usePlayerStore } from '@/stores/playerStore';
 import Feather from '@expo/vector-icons/Feather';
-import Ionicons from '@expo/vector-icons/Ionicons';
-import { memo, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
-
-/*
- * Which of your devices plays. Every device you're signed in on with SyncVibe open is listed;
- * choosing one moves playback there from the same spot.
- */
+import MaterialIcons from '@expo/vector-icons/MaterialIcons';
+import { memo, useCallback, useRef, useState } from 'react';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import Animated, { useReducedMotion } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { CustomSlider } from '../MusicCards';
+import { PlayingBars } from '../PlayingBars';
 
 const iconOf = (device: PlayerDevice) => (device.mobile ? 'smartphone' : 'monitor');
-const kindOf = (device: PlayerDevice) => (device.mobile ? 'Phone' : 'Browser');
 
-/** The device that plays, at the top: what it's doing, not a choice. */
-const ActiveDevice = ({
-  device,
-  isThis,
-  playing,
-  offline,
+function ArtworkTint() {
+  const uri = usePlayerStore((s) => s.currentSong?.image?.[0]?.link);
+  return uri ? <CachedImage {...blurredArt(uri, 40)} style={styles.tint} /> : null;
+}
+
+function OutputVolume({
+  id,
+  level,
+  local,
+  beforeMute,
 }: {
-  device: PlayerDevice;
-  isThis: boolean;
-  playing: boolean;
-  offline: boolean;
-}) => {
+  id: string;
+  level?: number;
+  local: boolean;
+  beforeMute?: number;
+}) {
   const { colors } = useTheme();
-  const state = offline ? 'Disconnected · paused' : playing ? 'Playing' : 'Paused';
+  const previous = useRef(0.5);
+  const [localLevel, setLocalLevel] = useState(() => (local ? localVolume() : undefined));
+  const value = level ?? localLevel;
+  const [reset, setReset] = useState(0);
+  const [saving, setSaving] = useState(false);
+  const change = useCallback(
+    async (next: number) => {
+      if (saving || value === undefined) return;
+      if (value > 0) previous.current = value;
+      setSaving(true);
+      try {
+        await changeDeviceVolume(id, Math.round(next * 100) / 100);
+        if (local) setLocalLevel(localVolume());
+      } finally {
+        // CustomSlider holds its last gesture until the value changes, including on failed sends.
+        setReset((n) => n + 1);
+        setSaving(false);
+      }
+    },
+    [id, local, saving, value]
+  );
+  if (value === undefined) return null;
   return (
-    <View
-      style={[styles.activeCard, { backgroundColor: colors.card, borderColor: colors.hairline }]}
-      accessible
-      accessibilityLabel={`Playing on ${isThis ? 'this phone' : device.name}. ${state}`}
-    >
-      <View
-        style={[styles.activeIcon, { backgroundColor: offline ? colors.muted : colors.foreground }]}
+    <View style={styles.volume} pointerEvents={saving ? 'none' : 'auto'}>
+      <PressableScale
+        style={styles.mute}
+        accessibilityRole='button'
+        accessibilityLabel={value ? 'Mute' : 'Unmute'}
+        onPress={() => void change(value ? 0 : (beforeMute ?? previous.current))}
       >
-        <Feather
-          name={offline ? 'wifi-off' : iconOf(device)}
-          size={19}
-          color={offline ? colors.mutedForeground : colors.background}
-        />
-      </View>
-      <View style={styles.text}>
-        <Text style={[styles.name, { color: colors.foreground }]} numberOfLines={1}>
-          {isThis ? 'This phone' : device.name}
-        </Text>
-        <Text style={[styles.detail, { color: colors.mutedForeground }]} numberOfLines={1}>
-          {offline ? state : `${isThis ? device.name : kindOf(device)} · ${state}`}
-        </Text>
-      </View>
-      <Feather
-        name={offline ? 'volume-x' : 'volume-2'}
-        size={18}
-        color={offline ? colors.mutedForeground : colors.foreground}
-      />
-    </View>
-  );
-};
-
-const DeviceRow = ({
-  device,
-  isThis,
-  onPick,
-}: {
-  device: PlayerDevice;
-  isThis: boolean;
-  onPick: (id: string) => void;
-}) => {
-  const { colors } = useTheme();
-  const action = isThis ? 'Play here' : 'Play there';
-  return (
-    <PressableScale
-      onPress={() => onPick(device.deviceId)}
-      scaleTo={ROW_PRESS_SCALE}
-      accessibilityRole='button'
-      accessibilityLabel={`${action}: ${isThis ? 'this phone' : device.name}`}
-      style={styles.row}
-    >
-      <View style={[styles.rowIcon, { backgroundColor: colors.muted }]}>
-        <Feather name={iconOf(device)} size={17} color={colors.mutedForeground} />
-      </View>
-      <View style={styles.text}>
-        <Text style={[styles.rowName, { color: colors.foreground }]} numberOfLines={1}>
-          {isThis ? 'This phone' : device.name}
-        </Text>
-        <Text style={[styles.detail, { color: colors.mutedForeground }]} numberOfLines={1}>
-          {isThis ? device.name : kindOf(device)}
-        </Text>
-      </View>
-      <View style={[styles.pill, { borderColor: colors.hairline, backgroundColor: colors.card }]}>
-        <Text style={[styles.pillText, { color: colors.foreground }]}>{action}</Text>
-      </View>
-    </PressableScale>
-  );
-};
-
-const DeviceSheet = ({ isVisible, onClose }: { isVisible: boolean; onClose: () => void }) => {
-  const { colors } = useTheme();
-  const devices = usePlayerSessionStore((s) => s.devices);
-  const deviceId = usePlayerSessionStore((s) => s.deviceId);
-  const active = usePlayerSessionStore((s) => s.playback?.active ?? null);
-  const playing = usePlayerSessionStore((s) => Boolean(s.playback?.timeline.playing));
-  const { offline } = usePlayingOn();
-
-  // The device playing on top; the rest with this phone first, then by name.
-  const activeId = active?.deviceId;
-  const activeDevice = activeId ? (devices.find((d) => d.deviceId === activeId) ?? active) : null;
-  const others = devices
-    .filter((d) => d.deviceId !== activeId)
-    .sort((a, b) => {
-      if (a.deviceId === deviceId) return -1;
-      if (b.deviceId === deviceId) return 1;
-      return a.name.localeCompare(b.name);
-    });
-
-  const pick = (id: string) => {
-    onClose();
-    if (id !== activeId) void transferTo(id);
-  };
-
-  return (
-    <SwipeableModal isVisible={isVisible} onClose={onClose} maxHeight='80%' dragAnywhere>
-      <SheetLayout
-        icon='speaker'
-        title='Play on'
-        description={
-          others.length > 0
-            ? 'Your music moves to the device you choose, from the same spot.'
-            : undefined
+        <Feather name={value ? 'volume-2' : 'volume-x'} size={18} color={colors.foreground} />
+      </PressableScale>
+      <View
+        style={styles.flex}
+        accessible
+        accessibilityRole='adjustable'
+        accessibilityLabel='Player volume'
+        accessibilityValue={{ min: 0, max: 100, now: Math.round(value * 100) }}
+        accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+        onAccessibilityAction={(e) =>
+          void change(
+            Math.min(
+              1,
+              Math.max(0, value + (e.nativeEvent.actionName === 'increment' ? 0.05 : -0.05))
+            )
+          )
         }
       >
-        {activeDevice ? (
-          <View>
-            <Text style={[styles.section, { color: colors.mutedForeground }]}>Playing on</Text>
-            <ActiveDevice
-              device={activeDevice}
-              isThis={activeId === deviceId}
-              playing={playing}
-              offline={offline}
-            />
-          </View>
-        ) : null}
-        {others.length > 0 ? (
-          <View>
-            <Text style={[styles.section, { color: colors.mutedForeground }]}>
-              {activeDevice ? 'Move it to' : 'Your devices'}
-            </Text>
-            {others.map((device) => (
-              <DeviceRow
-                key={device.deviceId}
-                device={device}
-                isThis={device.deviceId === deviceId}
-                onPick={pick}
-              />
-            ))}
-          </View>
-        ) : (
-          <View style={[styles.empty, { borderColor: colors.hairline }]}>
-            <View style={[styles.emptyIcon, { backgroundColor: colors.muted }]}>
-              <Feather name='monitor' size={20} color={colors.mutedForeground} />
-            </View>
-            <Text style={[styles.rowName, { color: colors.foreground }]}>
-              No other devices right now
-            </Text>
-            <Text style={[styles.emptyText, { color: colors.mutedForeground }]}>
-              Open SyncVibe in a browser or on another phone, signed in, and you can play there from
-              here.
-            </Text>
-          </View>
-        )}
-      </SheetLayout>
-    </SwipeableModal>
-  );
-};
-
-/** Offline: music plays on this phone on its own, and what that means for the one it was on. */
-const OfflineRow = ({ notice }: { notice: NonNullable<LinkNotice> }) => {
-  const { colors } = useTheme();
-  const detail = notice.lostRemote
-    ? `Can't reach ${notice.lostRemote.name}. Play starts here.`
-    : 'Playing on this phone until you’re back';
-  return (
-    <View
-      accessible
-      accessibilityRole='text'
-      accessibilityLiveRegion='polite'
-      accessibilityLabel={`You're offline. ${detail}`}
-      style={[
-        styles.remote,
-        styles.offline,
-        { backgroundColor: colors.muted, borderColor: colors.hairline },
-      ]}
-    >
-      <Feather name='wifi-off' size={15} color={colors.mutedForeground} />
-      <Text style={[styles.remoteLabel, { color: colors.foreground }]} numberOfLines={1}>
-        You’re offline
-        <Text style={{ color: colors.mutedForeground }}> · {detail}</Text>
-      </Text>
+        <CustomSlider
+          key={reset}
+          value={value}
+          maxValue={1}
+          onSeek={change}
+          trackHeight={5}
+          thumbSize={13}
+          trackColor={colors.foreground}
+          inactiveTrackColor={alpha(colors.foreground, 0.16)}
+        />
+      </View>
     </View>
   );
-};
+}
 
-/**
- * In the full player header: which device plays, and the way to change it, or that
- * the connection is offline or weak. Hidden until the phone has connected once.
- */
 export const PlayingOnRow = memo(function PlayingOnRow() {
   const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
+  const reduced = useReducedMotion();
   const [open, setOpen] = useState(false);
+  const [moving, setMoving] = useState(false);
   const live = usePlayerSessionStore((s) => s.live);
-  const deviceCount = usePlayerSessionStore((s) => s.devices.length);
+  const devices = usePlayerSessionStore((s) => s.devices);
   const { remote, offline, deviceId } = usePlayingOn();
-  const linkNotice = useLinkNotice();
-  const hasSong = usePlayerStore((s) => Boolean(s.currentSong));
-  if (!live)
-    return linkNotice?.kind === 'offline' && hasSong ? (
-      <OfflineRow notice={linkNotice} />
-    ) : (
-      <Text style={[styles.localLabel, { color: colors.foreground }]}>Now playing</Text>
+  const notice = useLinkNotice();
+  const playing = usePlayerSessionStore((s) => s.playback?.timeline.playing);
+  const localPlaying = usePlayerStore((s) => s.isPlaying);
+  const running = !offline && (live ? (playing ?? localPlaying) : localPlaying);
+  const activeId = remote?.deviceId ?? deviceId;
+  const current = devices.find((d) => d.deviceId === activeId);
+  const others = devices
+    .filter((d) => d.deviceId !== activeId)
+    .sort((a, b) =>
+      a.deviceId === deviceId ? -1 : b.deviceId === deviceId ? 1 : a.name.localeCompare(b.name)
     );
-
-  if (!remote) {
-    const weak = linkNotice?.kind === 'weak';
-    const devicesLabel = deviceCount > 1 ? `This phone · ${deviceCount} devices` : 'This phone';
-    const label = weak ? 'This phone · Weak connection' : devicesLabel;
-    return (
-      <>
-        <PressableScale
-          onPress={() => setOpen(true)}
-          scaleTo={ROW_PRESS_SCALE}
-          accessibilityRole='button'
-          accessibilityLabel={`Playing on this phone${weak ? '. Weak connection: changes sync when they can' : ''}. Choose a device`}
-          style={styles.local}
-          hitSlop={6}
-        >
-          <Feather name={weak ? 'clock' : 'speaker'} size={14} color={colors.mutedForeground} />
-          <Text style={[styles.localLabel, { color: colors.mutedForeground }]} numberOfLines={1}>
-            {label}
-          </Text>
-          <Ionicons name='chevron-down' size={14} color={colors.mutedForeground} />
-        </PressableScale>
-        <DeviceSheet isVisible={open} onClose={() => setOpen(false)} />
-      </>
-    );
-  }
-
-  const label = offline ? `${remote.name} disconnected` : remote.name;
+  const name = remote?.name || 'This phone';
+  const warning = offline || notice?.kind === 'offline';
+  const pick = async (id: string) => {
+    if (moving) return;
+    setOpen(false);
+    setMoving(true);
+    try {
+      await transferTo(id);
+    } finally {
+      setMoving(false);
+    }
+  };
   return (
     <>
-      <View
-        style={[
-          styles.remote,
-          {
-            backgroundColor: offline ? colors.muted : `${colors.foreground}0F`,
-            borderColor: offline ? colors.hairline : `${colors.foreground}33`,
-          },
-        ]}
+      <PressableScale
+        style={styles.trigger}
+        onPress={() => setOpen(true)}
+        accessibilityRole='button'
+        accessibilityLabel={name + '. Choose a device'}
       >
-        <PressableScale
-          onPress={() => setOpen(true)}
-          scaleTo={ROW_PRESS_SCALE}
-          accessibilityRole='button'
-          accessibilityLabel={`${offline ? label : `Playing on ${label}`}. Choose a device`}
-          style={styles.remoteMain}
-          hitSlop={4}
+        <Animated.View
+          style={[
+            styles.cap,
+            {
+              width: moving ? 52 : remote ? 148 : others.length ? 52 : 44,
+              backgroundColor:
+                remote || others.length || moving ? alpha(colors.foreground, 0.08) : 'transparent',
+              transitionProperty: 'width',
+              transitionDuration: reduced ? 0 : 280,
+            },
+          ]}
         >
-          <View>
-            <Feather
-              name={offline ? 'wifi-off' : iconOf(remote)}
-              size={15}
-              color={offline ? colors.mutedForeground : colors.foreground}
-            />
-            {!offline ? <View style={[styles.liveDot, { backgroundColor: colors.live }]} /> : null}
-          </View>
-          <Text style={[styles.remoteLabel, { color: colors.foreground }]} numberOfLines={1}>
-            {offline ? (
-              <>
-                {label}
-                <Text style={{ color: colors.mutedForeground }}> · paused</Text>
-              </>
-            ) : (
-              <>
-                <Text style={{ color: colors.mutedForeground }}>Playing on </Text>
-                {label}
-              </>
-            )}
+          {remote && <ArtworkTint />}
+          {moving ? (
+            <ActivityIndicator size='small' color={colors.foreground} />
+          ) : warning ? (
+            <Feather name='wifi-off' color={colors.mutedForeground} size={17} />
+          ) : remote ? (
+            <>
+              {running && <PlayingBars color={colors.foreground} active />}
+              <Feather name={iconOf(remote)} size={16} color={colors.foreground} />
+              <Text numberOfLines={1} style={[styles.capText, { color: colors.foreground }]}>
+                {name}
+              </Text>
+            </>
+          ) : others.length ? (
+            <MaterialIcons name='devices' size={18} color={colors.foreground} />
+          ) : (
+            <Feather name='smartphone' size={17} color={colors.mutedForeground} />
+          )}
+        </Animated.View>
+      </PressableScale>
+      <SwipeableModal
+        isVisible={open}
+        onClose={() => setOpen(false)}
+        maxHeight='80%'
+        scrollable
+        useScrollView
+      >
+        <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom + 12, 20) }]}>
+          <Text style={[styles.title, { color: colors.foreground }]} accessibilityRole='header'>
+            Play on
           </Text>
-        </PressableScale>
-        <PressableScale
-          onPress={() => deviceId && void transferTo(deviceId)}
-          scaleTo={BUTTON_PRESS_SCALE}
-          accessibilityRole='button'
-          accessibilityLabel='Play on this phone'
-          style={[styles.hereBtn, { backgroundColor: colors.card, borderColor: colors.hairline }]}
-          hitSlop={4}
-        >
-          <Text style={[styles.hereText, { color: colors.foreground }]}>Play here</Text>
-        </PressableScale>
-      </View>
-      <DeviceSheet isVisible={open} onClose={() => setOpen(false)} />
+          <View style={[styles.active, { backgroundColor: colors.raised }]}>
+            <ArtworkTint />
+            <View style={styles.row}>
+              <Feather
+                name={warning ? 'wifi-off' : remote ? iconOf(remote) : 'smartphone'}
+                size={20}
+                color={colors.foreground}
+              />
+              <View style={styles.flex}>
+                <Text style={[styles.name, { color: colors.foreground }]} numberOfLines={1}>
+                  {name}
+                </Text>
+                <Text style={[styles.status, { color: colors.mutedForeground }]}>
+                  {offline
+                    ? 'Disconnected'
+                    : notice?.kind === 'weak'
+                      ? 'Weak connection'
+                      : running
+                        ? 'Playing now'
+                        : 'Paused'}
+                </Text>
+              </View>
+              {running && <PlayingBars color={colors.foreground} active={open} />}
+            </View>
+            {open && !offline && activeId && (
+              <OutputVolume
+                key={activeId}
+                id={activeId}
+                local={!remote}
+                level={current?.volume}
+                beforeMute={current?.beforeMute}
+              />
+            )}
+          </View>
+          {others.map((d) => (
+            <PressableScale
+              key={d.deviceId}
+              accessibilityRole='button'
+              disabled={moving}
+              onPress={() => void pick(d.deviceId)}
+              style={[styles.row, styles.other, { backgroundColor: colors.raised }]}
+            >
+              <Feather name={iconOf(d)} color={colors.mutedForeground} size={20} />
+              <Text
+                numberOfLines={1}
+                style={[styles.name, styles.flex, { color: colors.foreground }]}
+              >
+                {d.deviceId === deviceId ? 'This phone' : d.name}
+              </Text>
+            </PressableScale>
+          ))}
+          {!others.length && (
+            <Text style={[styles.hint, { color: colors.mutedForeground }]}>
+              {live ? 'Open SyncVibe on another device to connect.' : 'Offline'}
+            </Text>
+          )}
+        </View>
+      </SwipeableModal>
     </>
   );
 });
 
 const styles = StyleSheet.create({
-  section: { fontSize: 12, fontWeight: '600', letterSpacing: 0.3, marginBottom: 8 },
-  activeCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    padding: 12,
-    borderRadius: 16,
-    borderWidth: StyleSheet.hairlineWidth,
-  },
-  activeIcon: {
-    width: 42,
-    height: 42,
-    borderRadius: 13,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  text: { flex: 1, minWidth: 0 },
-  name: { fontSize: 15.5, fontWeight: '600' },
-  detail: { fontSize: 12.5, marginTop: 1 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, paddingVertical: 6 },
-  rowIcon: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  rowName: { fontSize: 15, fontWeight: '500' },
-  pill: {
-    borderRadius: 999,
-    borderWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-  },
-  pillText: { fontSize: 12.5, fontWeight: '600' },
-  empty: {
-    alignItems: 'center',
-    gap: 6,
-    paddingVertical: 18,
-    paddingHorizontal: 16,
-    borderRadius: 16,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderStyle: 'dashed',
-  },
-  emptyIcon: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 4,
-  },
-  emptyText: { fontSize: 13, lineHeight: 18, textAlign: 'center' },
-  local: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    alignSelf: 'center',
-    paddingVertical: 4,
-    paddingHorizontal: 10,
+  flex: { flex: 1 },
+  trigger: { minHeight: 44, justifyContent: 'center', alignItems: 'center', maxWidth: '100%' },
+  cap: {
+    height: 34,
     maxWidth: '100%',
-  },
-  localLabel: { fontSize: 13, fontWeight: '600', flexShrink: 1 },
-  remote: {
+    paddingHorizontal: 10,
+    borderRadius: 18,
+    overflow: 'hidden',
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    borderRadius: 999,
-    borderWidth: StyleSheet.hairlineWidth,
-    paddingLeft: 14,
-    paddingRight: 5,
-    paddingVertical: 5,
+    justifyContent: 'center',
+    gap: 7,
   },
-  offline: { paddingRight: 14, paddingVertical: 9 },
-  remoteMain: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 9 },
-  liveDot: { position: 'absolute', top: -3, right: -4, width: 6, height: 6, borderRadius: 3 },
-  remoteLabel: { flex: 1, fontSize: 13, fontWeight: '600' },
-  hereBtn: {
-    borderRadius: 999,
-    borderWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 13,
-    paddingVertical: 6,
+  capText: { flexShrink: 1, fontSize: 13, fontWeight: '600' },
+  tint: { ...StyleSheet.absoluteFill, opacity: 0.23 },
+  sheet: { paddingHorizontal: 16, gap: 8 },
+  title: { fontSize: 21, fontWeight: '700', marginBottom: 6, marginLeft: 4 },
+  active: { borderRadius: 20, overflow: 'hidden', paddingVertical: 6 },
+  row: {
+    paddingHorizontal: 16,
+    minHeight: 58,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
   },
-  hereText: { fontSize: 12.5, fontWeight: '600' },
+  name: { fontSize: 15, fontWeight: '600' },
+  status: { fontSize: 13, marginTop: 2 },
+  other: { borderRadius: 16 },
+  volume: { flexDirection: 'row', alignItems: 'center', paddingLeft: 5, paddingRight: 22, gap: 9 },
+  mute: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  hint: { fontSize: 13, textAlign: 'center', padding: 8 },
 });

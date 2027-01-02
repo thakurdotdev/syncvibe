@@ -14,6 +14,8 @@ export interface PlayerDevice {
   deviceId: string;
   name: string;
   mobile: boolean;
+  volume?: number;
+  beforeMute?: number;
 }
 
 export interface QueueItem {
