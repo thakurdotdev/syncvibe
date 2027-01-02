@@ -201,6 +201,12 @@ export default function AdminUserScreen() {
             <SettingsRow
               icon='star'
               label='Plan'
+              onPress={
+                can('billing.manage')
+                  ? () =>
+                      router.push({ pathname: '/admin-billing', params: { id: String(userid) } })
+                  : undefined
+              }
               detail={
                 data.plan
                   ? `${data.plan.name}${data.plan.expiresAt ? ` · until ${formatDateTime(data.plan.expiresAt)}` : ''}`
