@@ -1,47 +1,57 @@
 import type { Request, Response } from 'express';
-import { Op } from 'sequelize';
-import { Plan, Payment } from '@/models/index';
-import { createPaymentOrder } from './services/payment.service';
-import { getActiveEntitlement, getUserEntitlement } from '@/services/entitlement.service';
 
-const PENDING_ORDER_TIMEOUT_MINUTES = 10;
+import { Plan, Payment } from '@/models/index';
+import { reserveOrder, reconcile } from './services/payment.service';
+import { getUserEntitlement } from '@/services/entitlement.service';
 
 export const createOrder = async (req: Request, res: Response): Promise<void> => {
   try {
-    const userid = req.user!.userid;
-
-    const existingPro = await getActiveEntitlement(userid, 'PRO');
-    if (existingPro) {
+    const reservation = await reserveOrder(req.user!.userid);
+    if (!reservation) {
       res.status(400).json({ message: 'You already have an active PRO subscription' });
       return;
     }
-
-    const pendingOrder = await Payment.findOne({
-      where: {
-        userid,
-        status: 'CREATED',
-        createdAt: { [Op.gt]: new Date(Date.now() - PENDING_ORDER_TIMEOUT_MINUTES * 60 * 1000) },
-      },
-      order: [['createdAt', 'DESC']],
+    const { payment, resumed } = reservation;
+    if (resumed) {
+      const status = await reconcile(payment);
+      if (status === 'PAID' || status === 'PENDING') {
+        res.status(409).json({
+          paymentId: payment.paymentid,
+          status,
+          message: status === 'PAID' ? 'Payment confirmed' : 'Payment awaiting confirmation',
+        });
+        return;
+      }
+    }
+    res.json({
+      paymentId: payment.paymentid,
+      orderId: payment.razorpayOrderId,
+      amount: payment.amount,
+      currency: payment.currency,
+      key: process.env.RAZORPAY_TEST_API_KEY,
+      resumed,
     });
+  } catch {
+    res.status(503).json({ message: 'Unable to prepare checkout' });
+  }
+};
 
-    if (pendingOrder) {
-      res.json({
-        paymentId: pendingOrder.paymentid,
-        orderId: pendingOrder.razorpayOrderId,
-        amount: pendingOrder.amount,
-        currency: pendingOrder.currency,
-        key: process.env.RAZORPAY_TEST_API_KEY,
-        resumed: true,
-      });
+export const checkPayment = async (req: Request, res: Response): Promise<void> => {
+  const paymentid = Number(req.params.id);
+  if (!Number.isSafeInteger(paymentid) || paymentid < 1) {
+    res.sendStatus(400);
+    return;
+  }
+  try {
+    const payment = await Payment.findOne({ where: { userid: req.user!.userid, paymentid } });
+    if (!payment) {
+      res.sendStatus(404);
       return;
     }
-
-    const orderData = await createPaymentOrder(userid);
-    res.json(orderData);
-  } catch (error) {
-    console.error('Failed to create payment order:', error);
-    res.status(500).json({ message: 'Failed to create payment order' });
+    const status = await reconcile(payment);
+    res.json({ status, paymentId: paymentid });
+  } catch {
+    res.status(503).json({ message: 'Could not confirm payment' });
   }
 };
 

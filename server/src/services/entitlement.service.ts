@@ -1,3 +1,4 @@
+import { nextExpiry } from '@/features/payment/services/payment.logic';
 import { Op, type Transaction } from 'sequelize';
 import { UserEntitlement, Plan } from '@/models/index';
 
@@ -7,11 +8,16 @@ export interface PlanLimits {
   realtimeSyncEnabled: boolean;
 }
 
-export const getActiveEntitlement = async (userid: number | string, planCode: string) => {
-  const plan = await Plan.findOne({ where: { code: planCode } });
+export const getActiveEntitlement = async (
+  userid: number | string,
+  planCode: string,
+  transaction?: Transaction
+) => {
+  const plan = await Plan.findOne({ where: { code: planCode }, transaction });
   if (!plan) return null;
 
   return UserEntitlement.findOne({
+    transaction,
     where: {
       userid: Number(userid),
       planid: plan.planid,
@@ -40,19 +46,23 @@ export const createProEntitlement = async (
       userid: numericUserId,
       planid: plan.planid,
       status: 'ACTIVE',
-      [Op.or]: [{ expiresAt: null }, { expiresAt: { [Op.gt]: new Date() } }],
     },
     transaction,
     lock: transaction ? transaction.LOCK.UPDATE : undefined,
   });
 
+  const now = new Date();
+  const expiresAt = nextExpiry(now, existing?.expiresAt ?? undefined);
   if (existing) {
+    // The partial unique index includes expired rows still marked ACTIVE.
+    if (existing.paymentid !== paymentid && existing.expiresAt) {
+      if (existing.expiresAt <= now) existing.startsAt = now;
+      existing.expiresAt = expiresAt;
+      existing.paymentid = paymentid;
+      await existing.save({ transaction });
+    }
     return { created: false, entitlement: existing };
   }
-
-  const now = new Date();
-  const expiresAt = new Date(now);
-  expiresAt.setFullYear(expiresAt.getFullYear() + 1);
 
   const entitlement = await UserEntitlement.create(
     {
