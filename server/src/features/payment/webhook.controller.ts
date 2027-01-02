@@ -1,7 +1,8 @@
 import type { Request, Response } from 'express';
 import sequelize from '@/utils/sequelize';
-import { verifyWebhookSignature } from './services/razorpay.service';
-import { settleCapture, markPaymentFailed } from './services/payment.service';
+import { billing, type Mode } from '@/models/payment/billing.model';
+import { webhookMode } from './services/razorpay.service';
+import { settleCapture, markPaymentFailed, getPaymentByOrderId } from './services/payment.service';
 
 import { emitToUser } from '@/utils/socket-emitter';
 
@@ -48,9 +49,10 @@ export const handleRazorpayWebhook = async (req: Request, res: Response): Promis
     return;
   }
 
+  let mode: Mode | null;
   try {
-    const isValid = verifyWebhookSignature(rawBody, signature);
-    if (!isValid) {
+    mode = webhookMode(await billing(), rawBody, signature);
+    if (!mode) {
       res.status(400).json({ message: 'Invalid signature' });
       return;
     }
@@ -91,7 +93,8 @@ export const handleRazorpayWebhook = async (req: Request, res: Response): Promis
         razorpayOrderId,
         razorpayPaymentId,
         Number(paymentEntity.amount),
-        String(paymentEntity.currency)
+        String(paymentEntity.currency),
+        mode
       );
       res.json({ message: updated ? 'Payment captured' : 'Already processed' });
     } catch {
@@ -101,6 +104,11 @@ export const handleRazorpayWebhook = async (req: Request, res: Response): Promis
   }
 
   if (event === 'payment.failed') {
+    const order = await getPaymentByOrderId(razorpayOrderId);
+    if (order?.mode !== mode) {
+      res.sendStatus(400);
+      return;
+    }
     await handlePaymentFailed(razorpayOrderId, res);
     return;
   }

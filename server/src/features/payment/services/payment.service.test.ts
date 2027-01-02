@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 // Exercise the real services with isolated model and gateway doubles, never a live account.
 process.env.DATABASE_URL = 'postgres://localhost:1/payment_test';
-process.env.RAZORPAY_TEST_API_KEY = 'test-only';
+process.env.RAZORPAY_TEST_API_KEY = 'rzp_test_mock';
 process.env.RAZORPAY_TEST_API_SECRET = 'test-only';
 
 test('two devices, lost webhook, replay and a second distinct capture', async (t) => {
@@ -12,6 +12,8 @@ test('two devices, lost webhook, replay and a second distinct capture', async (t
   const { razorpay } = await import('./razorpay.service');
   const { reserveOrder, reconcile, settleCapture, markPaymentFailed } =
     await import('./payment.service');
+  const { Billing } = await import('@/models/payment/billing.model');
+  t.mock.method(Billing, 'findByPk', () => ({ mode: 'test', enabled: true, amount: 29900 }));
   const tx = { LOCK: { UPDATE: 'UPDATE' } };
   t.mock.method(db, 'transaction', (run: (transaction: typeof tx) => unknown) => run(tx));
   t.mock.method(User, 'findOne', () => ({ userid: 17 }));
@@ -61,16 +63,16 @@ test('two devices, lost webhook, replay and a second distinct capture', async (t
   assert.equal(await reserveOrder(17), null);
   const firstExpiry = access?.expiresAt.getTime();
   assert.ok(firstExpiry);
-  assert.equal((await settleCapture('order_1', 'pay_1', 29900, 'INR')).updated, false);
+  assert.equal((await settleCapture('order_1', 'pay_1', 29900, 'INR', 'test')).updated, false);
   assert.equal(access?.expiresAt.getTime(), firstExpiry);
   assert.equal((await markPaymentFailed('order_1')).updated, false);
   payments.push({ ...payments[0]!, paymentid: 2, razorpayOrderId: 'order_2', status: 'CREATED' });
-  await settleCapture('order_2', 'pay_2', 29900, 'INR');
+  await settleCapture('order_2', 'pay_2', 29900, 'INR', 'test');
   assert.ok(access && access.expiresAt.getTime() > firstExpiry);
   assert.equal(access.paymentid, 2);
   access.expiresAt = new Date(0);
   payments.push({ ...payments[0]!, paymentid: 3, razorpayOrderId: 'order_3', status: 'CREATED' });
-  await settleCapture('order_3', 'pay_3', 29900, 'INR');
+  await settleCapture('order_3', 'pay_3', 29900, 'INR', 'test');
   assert.ok(access.expiresAt.getTime() > Date.now());
   assert.equal(access.paymentid, 3);
 });
