@@ -21,6 +21,7 @@ export const PERMISSIONS = [
   'assistant.manage',
   'feedback.manage',
   'themes.manage',
+  'billing.manage',
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];

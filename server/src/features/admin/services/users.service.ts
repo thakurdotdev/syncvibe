@@ -236,7 +236,12 @@ const planOf = async (userid: number) => {
   const entitlement = await getUserEntitlement(userid);
   const plan = (entitlement as unknown as { plan?: { code: string; name: string } } | null)?.plan;
   return plan && entitlement
-    ? { code: plan.code, name: plan.name, expiresAt: entitlement.expiresAt }
+    ? {
+        code: plan.code,
+        name: plan.name,
+        mode: entitlement.status === 'LIVE_ACTIVE' ? 'live' : 'test',
+        expiresAt: entitlement.expiresAt,
+      }
     : null;
 };
 

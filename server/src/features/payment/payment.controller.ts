@@ -1,3 +1,4 @@
+import { billing } from '@/models/payment/billing.model';
 import type { Request, Response } from 'express';
 
 import { Plan, Payment } from '@/models/index';
@@ -6,7 +7,14 @@ import { getUserEntitlement } from '@/services/entitlement.service';
 
 export const createOrder = async (req: Request, res: Response): Promise<void> => {
   try {
-    const reservation = await reserveOrder(req.user!.userid);
+    const mode = req.body?.mode ?? 'test';
+    const amount = req.body?.amount ?? 29900;
+    const current = await billing();
+    if (!current.enabled || current.mode !== mode || current.amount !== amount) {
+      res.status(409).json({ message: 'Checkout changed. Refresh plans before continuing.' });
+      return;
+    }
+    const reservation = await reserveOrder(req.user!.userid, mode, amount);
     if (!reservation) {
       res.status(400).json({ message: 'You already have an active PRO subscription' });
       return;
@@ -23,12 +31,17 @@ export const createOrder = async (req: Request, res: Response): Promise<void> =>
         return;
       }
     }
+    if (payment.mode !== mode || payment.amount !== amount) {
+      res.sendStatus(409);
+      return;
+    }
     res.json({
+      mode,
       paymentId: payment.paymentid,
       orderId: payment.razorpayOrderId,
       amount: payment.amount,
       currency: payment.currency,
-      key: process.env.RAZORPAY_TEST_API_KEY,
+      key: reservation.key,
       resumed,
     });
   } catch {
@@ -49,7 +62,7 @@ export const checkPayment = async (req: Request, res: Response): Promise<void> =
       return;
     }
     const status = await reconcile(payment);
-    res.json({ status, paymentId: paymentid });
+    res.json({ status, paymentId: paymentid, mode: payment.mode, amount: payment.amount });
   } catch {
     res.status(503).json({ message: 'Could not confirm payment' });
   }
@@ -59,7 +72,18 @@ export const getEntitlement = async (req: Request, res: Response): Promise<void>
   try {
     const userid = req.user!.userid;
     const entitlement = await getUserEntitlement(userid);
-    res.json(entitlement ?? { plan: { code: 'FREE', name: 'Free' } });
+    const { mode, amount, enabled } = await billing();
+    const purchase = entitlement?.paymentid
+      ? await Payment.findOne({
+          where: { userid, paymentid: entitlement.paymentid },
+          attributes: ['mode', 'amount'],
+        })
+      : null;
+    res.set('Cache-Control', 'no-store').json({
+      ...(entitlement?.toJSON() ?? { plan: { code: 'FREE', name: 'Free' } }),
+      offer: { mode, amount, enabled },
+      purchase,
+    });
   } catch (error) {
     console.error('Failed to fetch entitlement:', error);
     res.status(500).json({ message: 'Failed to fetch entitlement' });
@@ -69,7 +93,10 @@ export const getEntitlement = async (req: Request, res: Response): Promise<void>
 export const getPlans = async (_req: Request, res: Response): Promise<void> => {
   try {
     const plans = await Plan.findAll({ order: [['planid', 'ASC']] });
-    res.json(plans);
+    const { mode, amount, enabled } = await billing();
+    res
+      .set('Cache-Control', 'no-store')
+      .json(plans.map((p) => (p.code === 'PRO' ? { ...p.toJSON(), mode, amount, enabled } : p)));
   } catch (error) {
     console.error('Failed to fetch plans:', error);
     res.status(500).json({ message: 'Failed to fetch plans' });
@@ -84,6 +111,7 @@ export const getPaymentHistory = async (req: Request, res: Response): Promise<vo
       order: [['createdAt', 'DESC']],
       attributes: [
         'paymentid',
+        'mode',
         'razorpayOrderId',
         'razorpayPaymentId',
         'amount',

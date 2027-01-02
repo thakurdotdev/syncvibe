@@ -136,7 +136,7 @@ function renderPlansBody() {
   const rows = PLANS_DATA.map(
     (p) => `
       <article class="rounded-2xl border border-border p-6">
-        <h2>${escapeHtml(p.name)} — ${escapeHtml(p.priceLabel)}${p.priceInr > 0 ? '/year' : ' forever'}</h2>
+        <h2>${escapeHtml(p.name)} — ${escapeHtml(p.priceLabel)}${p.code === 'PRO' ? ' for one year' : ' forever'}</h2>
         <p>${escapeHtml(p.description)}</p>
         <ul>${p.features.map((f) => `<li>${escapeHtml(f)}</li>`).join('')}</ul>
       </article>`

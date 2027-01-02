@@ -40,7 +40,7 @@ const planFeatures = {
 
 const planMeta = {
   FREE: { price: 0, description: 'Get started with basic features' },
-  PRO: { price: 299, description: 'Unlock the full SyncVibe experience', popular: true },
+  PRO: { description: 'Unlock the full SyncVibe experience', popular: true },
 };
 
 export default function PlansPage() {
@@ -53,7 +53,12 @@ export default function PlansPage() {
   const { data: entitlement, isLoading: entitlementLoading } = useEntitlementQuery({
     enabled: !!user,
   });
-  const { data: dbPlans, isLoading: plansLoading } = usePlansQuery();
+  const {
+    data: dbPlans,
+    isLoading: plansLoading,
+    refetch: refreshPlans,
+  } = usePlansQuery({ refetchOnMount: 'always' });
+  const offer = dbPlans?.find((p) => p.code === 'PRO');
   const createOrderMutation = useCreatePaymentOrderMutation();
   const [processingPlan, setProcessingPlan] = useState(null);
 
@@ -63,8 +68,12 @@ export default function PlansPage() {
   useEffect(() => {
     if (!socket) return;
 
-    const handlePaymentSuccess = () => {
-      toast.success('Payment successful! PRO features activated.');
+    const handlePaymentSuccess = (payment) => {
+      toast.success(
+        payment?.mode === 'test'
+          ? 'Test payment confirmed. No money was charged.'
+          : 'Payment confirmed.'
+      );
       queryClient.invalidateQueries({ queryKey: paymentKeys.entitlement() });
       queryClient.invalidateQueries({ queryKey: ['extras'] });
       setProcessingPlan(null);
@@ -116,7 +125,16 @@ export default function PlansPage() {
         return;
       }
 
-      const orderData = await createOrderMutation.mutateAsync();
+      const orderData = await createOrderMutation.mutateAsync({
+        mode: offer.mode,
+        amount: offer.amount,
+      });
+      if (
+        orderData.mode !== offer.mode ||
+        orderData.amount !== offer.amount ||
+        orderData.currency !== 'INR'
+      )
+        throw new Error('Checkout changed');
 
       const options = {
         key: orderData.key,
@@ -150,6 +168,7 @@ export default function PlansPage() {
       });
       razorpay.open();
     } catch (error) {
+      void refreshPlans();
       toast.error(error?.response?.data?.message || 'Failed to create order');
       setProcessingPlan(null);
     }
@@ -158,6 +177,7 @@ export default function PlansPage() {
   const plans = (dbPlans || []).map((plan) => ({
     ...plan,
     ...planMeta[plan.code],
+    price: plan.code === 'PRO' ? (plan.amount ? plan.amount / 100 : null) : 0,
     features: planFeatures[plan.code] || [],
   }));
 
@@ -188,7 +208,7 @@ export default function PlansPage() {
               {plan.popular && (
                 <Badge className='absolute -top-3 left-1/2 -translate-x-1/2 bg-primary'>
                   <Crown className='h-3 w-3 mr-1' />
-                  Most Popular
+                  {plan.mode === 'test' ? 'Test mode' : 'Annual plan'}
                 </Badge>
               )}
 
@@ -202,7 +222,9 @@ export default function PlansPage() {
 
               <CardContent className='text-center pb-4'>
                 <div className='mb-6'>
-                  <span className='text-4xl font-bold'>₹{plan.price}</span>
+                  <span className='text-4xl font-bold'>
+                    {plan.price == null ? '—' : `₹${plan.price}`}
+                  </span>
                   {plan.price > 0 && <span className='text-muted-foreground'>/year</span>}
                 </div>
 
@@ -220,7 +242,12 @@ export default function PlansPage() {
                 <Button
                   className='w-full'
                   variant={isCurrentPlan ? 'outline-solid' : plan.popular ? 'default' : 'secondary'}
-                  disabled={isCurrentPlan || isProcessing || isLoading}
+                  disabled={
+                    isCurrentPlan ||
+                    isProcessing ||
+                    isLoading ||
+                    (plan.code === 'PRO' && !plan.enabled)
+                  }
                   onClick={() => handleUpgrade(plan.code)}
                 >
                   {isProcessing
@@ -229,7 +256,11 @@ export default function PlansPage() {
                       ? 'Current Plan'
                       : plan.code === 'FREE'
                         ? 'Free Forever'
-                        : 'Upgrade to PRO'}
+                        : !plan.enabled
+                          ? 'Purchases paused'
+                          : plan.mode === 'test'
+                            ? 'Try test checkout'
+                            : 'Upgrade to PRO'}
                 </Button>
               </CardFooter>
             </Card>
@@ -238,7 +269,9 @@ export default function PlansPage() {
       </div>
 
       <p className='text-center text-xs text-muted-foreground mt-8'>
-        Payments are processed securely via Razorpay. All purchases are final and non-refundable.
+        {offer?.mode === 'test'
+          ? 'Razorpay test mode · No money is charged.'
+          : 'One payment for a year of Pro. No automatic renewal. All purchases are final and non-refundable.'}
       </p>
       <div className='flex items-center justify-center gap-4 mt-3 text-xs text-muted-foreground'>
         <Link

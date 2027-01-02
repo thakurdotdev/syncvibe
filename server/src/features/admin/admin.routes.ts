@@ -1,3 +1,4 @@
+import { getBilling, changeBilling } from '@/features/payment/billing.controller';
 import { listThemes, saveTheme } from '@/features/auth/themes.controller';
 import { rateLimit } from 'express-rate-limit';
 import { Router } from 'express';
@@ -36,6 +37,15 @@ adminRouter.use('/admin', (_req, res, next) => {
   res.set('Cache-Control', 'private, no-store');
   next();
 });
+
+adminRouter.get('/admin/billing', authMiddleware, requirePermission('billing.manage'), getBilling);
+adminRouter.post(
+  '/admin/billing',
+  authMiddleware,
+  requirePermission('billing.manage'),
+  rateLimit({ windowMs: 60000, max: 12, keyGenerator: (req) => String(req.user!.userid) }),
+  changeBilling
+);
 
 adminRouter.get('/admin/me', authMiddleware, getAdminMe);
 adminRouter.get(

@@ -12,6 +12,7 @@ class Payment extends Model<InferAttributes<Payment>, InferCreationAttributes<Pa
   declare userid: number;
   declare razorpayOrderId: string;
   declare razorpayPaymentId: string | null;
+  declare mode: CreationOptional<'test' | 'live'>;
   declare amount: number;
   declare currency: CreationOptional<string>;
   declare status: CreationOptional<string>;
@@ -41,6 +42,7 @@ Payment.init(
       allowNull: true,
       unique: true,
     },
+    mode: { type: DataTypes.TEXT, allowNull: false, defaultValue: 'test' },
     amount: {
       type: DataTypes.INTEGER,
       allowNull: false,

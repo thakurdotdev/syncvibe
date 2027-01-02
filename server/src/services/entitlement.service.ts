@@ -1,3 +1,4 @@
+import { billing, accessStatus, visibleStatuses, type Mode } from '@/models/payment/billing.model';
 import { nextExpiry } from '@/features/payment/services/payment.logic';
 import { Op, type Transaction } from 'sequelize';
 import { UserEntitlement, Plan } from '@/models/index';
@@ -11,7 +12,8 @@ export interface PlanLimits {
 export const getActiveEntitlement = async (
   userid: number | string,
   planCode: string,
-  transaction?: Transaction
+  transaction?: Transaction,
+  mode?: Mode
 ) => {
   const plan = await Plan.findOne({ where: { code: planCode }, transaction });
   if (!plan) return null;
@@ -21,7 +23,7 @@ export const getActiveEntitlement = async (
     where: {
       userid: Number(userid),
       planid: plan.planid,
-      status: 'ACTIVE',
+      status: visibleStatuses(mode ?? (await billing(transaction)).mode),
       [Op.or]: [{ expiresAt: null }, { expiresAt: { [Op.gt]: new Date() } }],
     },
     include: [{ model: Plan, as: 'plan' }],
@@ -31,7 +33,8 @@ export const getActiveEntitlement = async (
 export const createProEntitlement = async (
   userid: number | string,
   paymentid: number,
-  transaction: Transaction | null = null
+  transaction: Transaction,
+  mode: Mode
 ) => {
   // In the caller's transaction: it already holds a connection, and waiting for a second one
   // from a small pool can stall every payment being processed.
@@ -45,7 +48,7 @@ export const createProEntitlement = async (
     where: {
       userid: numericUserId,
       planid: plan.planid,
-      status: 'ACTIVE',
+      status: accessStatus(mode),
     },
     transaction,
     lock: transaction ? transaction.LOCK.UPDATE : undefined,
@@ -69,7 +72,7 @@ export const createProEntitlement = async (
       userid: numericUserId,
       planid: plan.planid,
       paymentid,
-      status: 'ACTIVE',
+      status: accessStatus(mode),
       startsAt: now,
       expiresAt,
     },
@@ -91,11 +94,14 @@ export const getUserEntitlement = async (userid: number | string) => {
   return UserEntitlement.findOne({
     where: {
       userid: Number(userid),
-      status: 'ACTIVE',
+      status: visibleStatuses((await billing()).mode),
       [Op.or]: [{ expiresAt: null }, { expiresAt: { [Op.gt]: new Date() } }],
     },
     include: [{ model: Plan, as: 'plan' }],
-    order: [['createdAt', 'DESC']],
+    order: [
+      ['status', 'DESC'],
+      ['createdAt', 'DESC'],
+    ],
   });
 };
 
